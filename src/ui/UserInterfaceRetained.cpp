@@ -579,7 +579,8 @@ bool ValidVoteCatalog(const std::string& text) {
 bool ValidOperation(const Action& action) {
 	if (action.operation == "player.setup.apply") return ValidPlayerSetupAction(action);
 	if (action.operation.starts_with("settings.system.")) { std::string error; return UI_SettingsOperation(action,error); }
-	if (action.operation == "ui.dismiss" || action.operation == "ui.numberDrafts.focus") return action.arguments.empty();
+	if (action.operation == "ui.dismiss" || action.operation == "ui.numberDrafts.focus" ||
+		action.operation == "ui.numberDrafts.commit") return action.arguments.empty();
 	if (action.operation == "ui.state.set") {
 		// A field writes its own document state: a literal key, which
 		// ValidateApplication checks against the document, the control's own
@@ -648,7 +649,8 @@ bool ValidInvocation(const ActionInvocation& invocation, std::string& error) {
 		PlayerSetupRequest request; return ResolvePlayerSetupRequest(invocation.arguments,request,error);
 	}
 	if (invocation.operation.starts_with("settings.system.")) return UI_SettingsInvocation(invocation,error);
-	if ((invocation.operation == "ui.dismiss" || invocation.operation == "ui.numberDrafts.focus") && invocation.arguments.empty()) return true;
+	if ((invocation.operation == "ui.dismiss" || invocation.operation == "ui.numberDrafts.focus" ||
+		invocation.operation == "ui.numberDrafts.commit") && invocation.arguments.empty()) return true;
 	if (invocation.operation == "ui.state.set") {
 		const auto key = invocation.arguments.find("key"), value = invocation.arguments.find("value"), event = invocation.arguments.find("event");
 		if (key != invocation.arguments.end() && value != invocation.arguments.end() &&
@@ -1183,6 +1185,23 @@ struct idUserInterfaceRetained::Impl {
 			Error(error); return false;
 		}
 		return SyncNumberDrafts();
+	}
+	// The typed draft entered, as Enter in its field would: a SAVE GAME or
+	// Connect button submits the text the field shows (the stock edit
+	// windows' text is live). The field's action joins the queue behind this
+	// batch, as the field's own commit queues it.
+	// A draft that cannot be entered (empty, invalid, composing) keeps the
+	// focus instead, where the field says why.
+	bool CommitNumberDraft() {
+		if (!FocusNumberDraft()) return false;
+		NumberDraftSummary summary; if (!QueryNumberDrafts(summary)) return false;
+		if (summary.blocking.empty()) return true;
+		const auto& control = summary.blocking.front().control;
+		const auto widget = RuntimeView()->GetWidgetState(control);
+		if (!widget || !widget->number) return true;
+		std::string error;
+		if (RuntimeView()->CommitNumberEdit(control,widget->number->identity,error,RetainedUI_PresentationTime())) CollectActions(true);
+		return true;
 	}
 	bool ConflictsWithNumberDraft(const PendingAction& pending, const NumberDraftSummary& summary) const {
 		if (summary.blocking.empty()) return false;
@@ -2066,8 +2085,8 @@ bool idUserInterfaceRetained::DispatchApplicationActions(const char* command, bo
 			}
 		}
 		const auto& invocation = pending.invocation;
-		if (invocation.operation == "ui.numberDrafts.focus") {
-			const bool accepted = impl->FocusNumberDraft();
+		if (invocation.operation == "ui.numberDrafts.focus" || invocation.operation == "ui.numberDrafts.commit") {
+			const bool accepted = invocation.operation == "ui.numberDrafts.commit" ? impl->CommitNumberDraft() : impl->FocusNumberDraft();
 			if (pending.proposalToken) impl->RuntimeView()->AcknowledgeControlProposal(pending.control,pending.proposalToken,accepted);
 			continue;
 		}

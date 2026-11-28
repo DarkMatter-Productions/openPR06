@@ -813,7 +813,7 @@
    "operation": "ui.state.set",
    "arguments": {"key": "join.address", "value": {"input": "value"}, "event": "joinAddressEntered"}
   },
-  "editAddress": {"operation": "ui.numberDrafts.focus", "arguments": {}},
+  "editAddress": {"operation": "ui.numberDrafts.commit", "arguments": {}},
   "joinConnect": {"operation": "session.menu", "arguments": {"command": "joinConnect"}},
   "multiplayerBack": {"operation": "session.menu", "arguments": {"command": "multiplayerBack"}},
   "soundSlideIn": {"operation": "session.menu", "arguments": {"command": "soundSlideIn"}},

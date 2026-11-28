@@ -35,7 +35,7 @@
    "operation": "ui.state.set",
    "arguments": {"key": "str_entry", "value": {"input": "value"}, "event": "msgEntered"}
   },
-  "editEntry": {"operation": "ui.numberDrafts.focus", "arguments": {}}
+  "editEntry": {"operation": "ui.numberDrafts.commit", "arguments": {}}
  },
  "events": {
   "msgPickLeft": [

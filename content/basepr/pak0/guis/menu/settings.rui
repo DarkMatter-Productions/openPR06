@@ -1270,7 +1270,7 @@
    "operation": "ui.state.set",
    "arguments": {"key": "saveProfileName", "value": {"input": "value"}, "event": "profileNameEntered"}
   },
-  "editProfileName": {"operation": "ui.numberDrafts.focus", "arguments": {}},
+  "editProfileName": {"operation": "ui.numberDrafts.commit", "arguments": {}},
   "profileScan": {"operation": "session.menu", "arguments": {"command": "profileScan"}},
   "set.g_useDDA": {
    "input": "boolean",
@@ -1843,12 +1843,11 @@
   "profileLoadRequested": [{"op": "action", "action": "soundClick"}, {"op": "action", "action": "profileLoad"}],
   "profileDeleteRequested": [{"op": "action", "action": "soundClick"}, {"op": "action", "action": "profileDelete"}],
   "profileSaveRequested": [
-   {"op": "action", "action": "soundClick"},
    {
     "op": "if",
     "condition": {"state": "ui.numberDraftsPending"},
     "then": [{"op": "action", "action": "editProfileName"}],
-    "else": [{"op": "action", "action": "profileSave"}]
+    "else": [{"op": "action", "action": "soundClick"}, {"op": "action", "action": "profileSave"}]
    }
   ],
   "profileRow0": [

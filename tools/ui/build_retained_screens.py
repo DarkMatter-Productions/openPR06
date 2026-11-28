@@ -1461,11 +1461,11 @@ def save_game_document() -> dict:
     # Entering the name writes it into save.name, then saves under it.
     doc.actions["rename"] = {"input": "string", "operation": "ui.state.set",
                              "arguments": {"key": "save.name", "value": {"input": "value"}, "event": "nameEntered"}}
-    doc.actions["editName"] = {"operation": "ui.numberDrafts.focus", "arguments": {}}
+    doc.actions["editName"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
     doc.events["nameEntered"] = [{"op": "action", "action": "save"}]
     click = doc.session("soundClick")
-    # Save saves under the entered name. A name typed but not entered takes
-    # the focus back, where Enter saves under it.
+    # Save saves under the entered name. A name typed but not yet entered is
+    # entered first (nameEntered then saves); one that cannot be takes the focus.
     doc.events["saveRequested"] = [{"op": "action", "action": click}, {"op": "if", "condition": {"state": "ui.numberDraftsPending"},
                                    "then": [{"op": "action", "action": "editName"}], "else": [{"op": "action", "action": "save"}]}]
     page_x, page_y = 80, 50
@@ -2481,14 +2481,15 @@ def profiles_page(doc: Document, side: dict, origin) -> tuple[list[dict], str]:
     click = doc.session("soundClick")
     doc.actions["profileRename"] = {"input": "string", "operation": "ui.state.set",
                                     "arguments": {"key": "saveProfileName", "value": {"input": "value"}, "event": "profileNameEntered"}}
-    doc.actions["editProfileName"] = {"operation": "ui.numberDrafts.focus", "arguments": {}}
+    doc.actions["editProfileName"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
     doc.events["profileNameEntered"] = [{"op": "action", "action": click}, {"op": "action", "action": "profileSave"}]
     doc.events["profileLoadRequested"] = [{"op": "action", "action": click}, {"op": "action", "action": "profileLoad"}]
     doc.events["profileDeleteRequested"] = [{"op": "action", "action": click}, {"op": "action", "action": "profileDelete"}]
-    # A name typed but not entered takes the focus back, where Enter stores under it.
-    doc.events["profileSaveRequested"] = [{"op": "action", "action": click}, {"op": "if", "condition": {"state": "ui.numberDraftsPending"},
+    # A name typed but not yet entered is entered first (profileNameEntered then
+    # stores it); one that cannot be takes the focus.
+    doc.events["profileSaveRequested"] = [{"op": "if", "condition": {"state": "ui.numberDraftsPending"},
                                           "then": [{"op": "action", "action": "editProfileName"}],
-                                          "else": [{"op": "action", "action": "profileSave"}]}]
+                                          "else": [{"op": "action", "action": click}, {"op": "action", "action": "profileSave"}]}]
     ground_own, ground_parts = script_blocks(windows["OCP_ProfileListBG"][1])
     ground = place(script_rect(ground_own))
     lx, ly, lw, lh = script_rect(script_blocks(next(b for k, _, b in ground_parts if k == "listDef"))[0])
@@ -3831,7 +3832,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     doc.state["ui.numberDraftsPending"] = {"type": "boolean", "initial": False}
     doc.actions["enter.join.address"] = {"input": "string", "operation": "ui.state.set",
                                          "arguments": {"key": "join.address", "value": {"input": "value"}, "event": "joinAddressEntered"}}
-    doc.actions["editAddress"] = {"operation": "ui.numberDrafts.focus", "arguments": {}}
+    doc.actions["editAddress"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
     connect = doc.session("joinConnect")
     doc.events["joinAddressEntered"] = [{"op": "action", "action": click}, {"op": "action", "action": connect}]
     doc.events["joinConnectPick"] = [{"op": "if", "condition": {"state": "ui.numberDraftsPending"},
@@ -4690,7 +4691,7 @@ def message_box_document() -> dict:
     # Entering the prompt's text writes it, then answers OK.
     doc.actions["enterEntry"] = {"input": "string", "operation": "ui.state.set",
                                  "arguments": {"key": "str_entry", "value": {"input": "value"}, "event": "msgEntered"}}
-    doc.actions["editEntry"] = {"operation": "ui.numberDrafts.focus", "arguments": {}}
+    doc.actions["editEntry"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
     doc.events["msgEntered"] = [{"op": "action", "action": "msgLeft"}]
 
     def title(ident: str, key: str, state: str | None) -> list[dict]:

@@ -352,7 +352,7 @@
    "operation": "ui.state.set",
    "arguments": {"key": "save.name", "value": {"input": "value"}, "event": "nameEntered"}
   },
-  "editName": {"operation": "ui.numberDrafts.focus", "arguments": {}},
+  "editName": {"operation": "ui.numberDrafts.commit", "arguments": {}},
   "soundClick": {"operation": "session.menu", "arguments": {"command": "soundClick"}},
   "select": {
    "operation": "session.menu",

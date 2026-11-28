@@ -168,6 +168,15 @@ Game page saves when its name is entered. Loading rejects an undeclared,
 CVar-bound, settings or number-draft key, a type mismatch and an event the
 document lacks. The session reads the state when it acts, as the Load Game
 page's selection is read.
+
+A button that submits a field's text uses the adapter operation
+`ui.numberDrafts.commit` (no arguments) while `ui.numberDraftsPending` is set:
+it focuses the first blocking draft and commits it as Enter would, so the
+field's action and event run next. A draft that cannot be committed (empty
+without `allowEmpty`, or composing) keeps the focus, where its validation
+shows. SAVE GAME, the Controls profile Save, Connect to IP and the message
+box's OK use it; without it, a typed name that was never entered saved
+nothing. `ui.numberDrafts.focus` only returns the focus, for Keep Editing.
 `tools/tests/native/UiTextFieldTest.cpp` drives the role through the real
 Runtime and Rml document.
 
