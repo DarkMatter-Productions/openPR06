@@ -84,6 +84,8 @@ def main():
     subprocess.run([str(exe), *fixtures, *lengthless], cwd=scratch, check=True)
     source = (ROOT / 'src/sound/OpenAL/AL_SoundVoice.cpp').read_text()
     production = '\n'.join(body(source, signature) for signature in [
+        # openPR06: every queue upload goes through the s_retailUpsampling helper
+        'static void SoundVoice_BufferData(',
         'void idSoundVoice_OpenAL::ResetQueuedBufferState()', 'void idSoundVoice_OpenAL::AdvanceQueuedBuffer()',
         'bool idSoundVoice_OpenAL::GetPlayableBufferRange(', 'bool idSoundVoice_OpenAL::SetNextQueuedSampleStart(',
         'int idSoundVoice_OpenAL::StreamBlockFrames(', 'bool idSoundVoice_OpenAL::PrepareStreamBlock(',

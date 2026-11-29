@@ -85,6 +85,7 @@ static const int	SSF_NO_PORTAL_FLOW =	BIT( 18 );	// noportalflow: the emitter's 
 static const int	SSF_VO =				BIT( 22 ); // VO - direct a portion of the sound through the center channel (set automatically on shaders that contain files that start with "sound/vo/")
 static const int	SSF_VOICEAMPLITUDE =	SSF_VO;	 // Prey jawflap/amplitude-query alias
 static const int	SSF_MUSIC =				BIT( 23 ); // Music - Muted when the player is playing his own music
+static const int	SSF_CREATURE_SPEECH =	BIT( 24 ); // A hostile creature speaks (the game sets it): captioned only from a transcript, never a marker or script line
 
 typedef struct
 {

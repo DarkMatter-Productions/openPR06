@@ -38,7 +38,7 @@ a protected master bus, streaming), not with any one game's tuning, which is not
 | Unpositioned sounds | Equal to every speaker | Non-spatialized | Rendered as a point straight ahead | Full spread around the listener |
 | Stereo and music | Straight to left and right | Non-diegetic bus | Virtual speakers, so through HRTF on headphones | Direct channels (`s_directStereo`) |
 | Speaker layout and HRTF | XAudio2 device channels | Endpoint layout, binaural option | 5.1 forced everywhere; `s_openALHRTF 1` ignored | Device layout by default; HRTF a choice, off by default; reopen keeps both |
-| Resampling | XAudio2 SRC | High-quality SRC | OpenAL Soft cubic spline | 23rd order sinc (`s_resampler`) |
+| Resampling | XAudio2 SRC | High-quality SRC | OpenAL Soft cubic spline | 23rd order sinc (`s_resampler`); the original mixer's sample repetition as an option (`s_retailUpsampling`) |
 | Master bus | XAudio2 mastering voice | Limiter / HDR | No limiter on float devices | OpenAL Soft limiter (`s_outputLimiter`) |
 | Distance filtering | None | Attenuation low-pass | None | Air absorption from the room preset (`s_airAbsorption`) |
 | Gain headroom | Unclamped sounds above unity | Bus headroom | Clamped to 1 by `AL_MAX_GAIN` | 16x headroom |
@@ -302,7 +302,8 @@ and tests.
   `jobs_enable 0`, the main thread decodes as before. A failed decode takes the normal
   synchronous probe, so fallbacks to other variants and the default are unchanged.
   The October 21 follow-up also reserves compressed input, fixed decoder arenas and pending PCM against
-  `s_decodeMemoryMB` (64 MiB by default). Admission joins older work before growing
+  `s_decodeMemoryMB` (64 MiB by default on desktops and 48 MiB on phones since November 28; see
+  [Android memory notices and device classes](#android-memory-notices-and-device-classes-november-28)). Admission joins older work before growing
   a reservation. Reservations survive worker completion until join/cancellation;
   oversized individual samples warn and follow normal loader fallback. This is a
   transient Vorbis allocation bound, not a limit on resident OpenAL data. Long
@@ -332,7 +333,7 @@ and tests.
 Ogg tracks above 512 KiB of decoded PCM now use the engine filesystem directly,
 including PK4 members and localized voice fallback. Each playing voice owns a
 2 MiB decoder arena, 64 KiB input cache and three 4,096-frame PCM buffers. The
-`s_streamMemoryMB` admission limit defaults to 32 MiB and includes conservative
+`s_streamMemoryMB` admission limit defaults to 32 MiB (24 MiB on phones with 4 GiB or less) and includes conservative
 VFS and scratch reservations. Stop, cancellation and sample purge release them.
 `s_streamThresholdKB` controls selection on load; zero restores full decoding.
 
@@ -770,6 +771,49 @@ measures the response on the staged library, with the 11th order sinc as the
 control. `tools/tests/sound_vr_hrtf.py` pins the HRTF rule, the hold, the defaults
 and the migration.
 
+### The original mixer's upsampling as an option (November 29)
+
+Ported from openQ4 (b99bfbfd0, b59b337ab). `s_retailUpsampling 1` (off by
+default, archived, applied on `s_restart`) brings 11.025 and 22.05 kHz sounds up
+to 44.1 kHz by repeating each sample four times or twice, which is what the
+Doom 3 lineage mixer that retail Prey shipped did (`UpSamplePCMTo44kHz` and
+`UpSampleOGGTo44kHz` in the SDK's SIMD code). `s_resampler` then only takes
+44.1 kHz to the output rate. OpenAL Soft's `Nearest` resampler is not the same
+thing: it holds samples straight to a 48 kHz output and folds the images above
+24 kHz back into the audible band.
+
+Repeating a 22.05 kHz sample twice is a two-sample average at 44.1 kHz,
+`cos(pi f / 44100)`: the sound keeps a little more of its own treble than the
+23rd order sinc leaves it (-1.9 dB at 9 kHz against -3.8 dB), and its mirror
+image above 11.025 kHz stands only a few dB under it. That image is the bright,
+gritty edge of the original game.
+
+It happens only where PCM is handed to OpenAL (`src/sound/SoundSampleRepeat.h`):
+a resident sample's buffer is uploaded repeated and remembers its factor
+(`idSoundSample_OpenAL::openalRepeat`), the two sample positions a voice gives
+OpenAL for such a buffer are multiplied by it, and every queue buffer goes
+through `SoundVoice_BufferData`, sized by the repeated bytes. Lengths, offsets,
+envelopes, stream positions and saved games stay at the sound's own rate. The
+hardware latches the setting when the device starts
+(`idSoundHardware_OpenAL::SampleRepeat`). 22 kHz sounds take twice their sound
+memory and 11 kHz sounds four times. openPR06 has no menu row for it yet; the
+retained session verb `audioRetailUpsampling` exists for one.
+`tools/tests/sound_resampler.py` compiles the rule, pins the wiring and, on the
+OpenAL library, checks a repeated tone's droop and image.
+
+### Device-class audio budgets and Android memory notices (November 29)
+
+Ported from openQ4 (097dfd439, AUD-03). `src/sound/SoundMemoryClass.h` declares
+payload, decode and stream budgets and a provider allowance for desktops, phones
+above 4 GiB and phones with 4 GiB or less. `s_audioMemoryMB`, `s_decodeMemoryMB`
+and `s_streamMemoryMB` default to `0`, the class's figure (256 MiB of payloads on
+a desktop, as before); `s_audioMemoryClass` overrides the detected class, and
+`listSounds` prints it (`AUDIO_MEMORY_CLASS`). On Android the activity hands
+`onTrimMemory`'s level to the engine before SDL queues its level-less
+`SDL_EVENT_LOW_MEMORY`, the lifecycle watcher answers a notice seen on the engine
+thread at once, and the level decides what is freed
+(`SoundTrimIdleSecondsForLevel` in `SoundMemoryTrim.h`).
+
 ## Deferred
 
 - **A menu row for `vr_hrtf`.** It is a console setting; openPR06 has no VR
@@ -825,6 +869,9 @@ and the migration.
   `tools/tests/sound_screen_shake.py` (camera strength, range and aggregation),
   `tools/tests/macos_openal_provider_policy.py`, `tools/tests/ui_performance_presets.py` and the
   in-engine `performancePresetSelfTest`.
+- `tools/tests/audio_memory_class.py` (device classes, budgets, Android trim levels and the
+  activity's hand-over) and `tools/tests/android_emulator_smoke.py --mode memory` (real
+  activity-manager notices on the emulator, one sent mid-load in the background).
 - `tools/tests/sound_resampler.py` (the resampler `auto` picks on each OpenAL Soft release, and
   on the staged library the treble it keeps at 22.05 kHz, with the short sinc as a control).
 - The log reports `OpenAL voices: source radius on, direct stereo on (remixed), resampler 23rd

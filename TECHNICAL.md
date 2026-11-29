@@ -152,9 +152,9 @@ Inherited from openQ4; all off by default.
 - `r_hdrToneMap 0|1` — HDR filmic tone mapping and colour correction.
 - `r_ssao 0|1` — screen-space ambient occlusion.
 - `r_crt 0|1` — CRT monitor filter. `r_crtChromatic` adds a colour-channel offset (default `0`).
+- `r_softParticles -1|0|1` — fade smoke, dust and bursts softly where they meet walls and floors. `-1`, the default, turns it on from the Performance preset up and leaves it off on Minimum, Low Power and Low. `r_softParticleFadeDistance` sets the fade distance in world units (default `64`).
 - `r_enhancedMaterials 0|1` — enhanced GLSL interaction shading for existing materials. Tune with `r_enhancedMaterialNormalScale`, `r_enhancedMaterialSpecularBoost` and `r_enhancedMaterialFresnel`.
 
-`r_softParticles 0|1` (default `1`) fades eligible particles where they meet opaque geometry; `r_softParticleFadeDistance` sets the fade distance in world units (default `64`).
 
 ### Shadows
 

@@ -434,6 +434,15 @@ R_RenderWorld_FinalizeLoadedWorld
 ================
 */
 static void R_RenderWorld_FinalizeLoadedWorld( idRenderWorldLocal &world ) {
+	// A file with portals between areas but no node tree cannot be given the
+	// single empty area below: the portals would keep naming areas the new
+	// one-element array does not have, and the first portal state change
+	// wrote past it.
+	if ( world.numInterAreaPortals > 0 && world.areaNodes == NULL ) {
+		world.mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
+		common->Error( "idRenderWorldLocal: '%s' has %i inter-area portals but no area nodes",
+			world.mapName.c_str(), world.numInterAreaPortals );
+	}
 	if ( !world.numPortalAreas || world.areaNodes == NULL ) {
 		world.ClearWorld();
 	}
@@ -1774,6 +1783,12 @@ idRenderModel *idRenderWorldLocal::ParseShadowModel( Lexer *src ) {
 	R_AllocStaticTriSurfIndexes( tri, tri->numIndexes );
 	for ( j = 0 ; j < tri->numIndexes ; j++ ) {
 		tri->indexes[j] = src->ParseInt();
+		// the model surfaces and the generated cache's reader refuse an index
+		// outside the vertices; the shadow volume draw and the folded shadow
+		// map caster trusted this one
+		if ( (unsigned int)tri->indexes[j] >= (unsigned int)tri->numVerts ) {
+			src->Error( "ParseShadowModel: bad index %i of %i vertexes in %s", (int)tri->indexes[j], tri->numVerts, model->Name() );
+		}
 	}
 
 	// add the completed surface to the model
@@ -2429,8 +2444,14 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 
 
+	// The world carries its file's timestamp only once the whole file has
+	// parsed. Set before the header was read, it made a load that failed (a
+	// wrong id or version, or an error part of the way through the file, which
+	// leaves this function through common->Error) look like a loaded map: the
+	// same map command again, with the file unchanged, "retained" the half
+	// built world, rejected node graph included.
 	mapName = name;
-	mapTimeStamp = procTimeStamp;
+	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
 	// if we are writing a demo, archive the load command
 	if ( session->writeDemo ) {
@@ -2440,6 +2461,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	if ( !src->ReadToken( &token ) ) {
 		common->Printf( "idRenderWorldLocal::InitFromMap: missing proc id in '%s'\n", filename.c_str() );
 		delete src;
+		ClearWorld();
 		return false;
 	}
 
@@ -2448,6 +2470,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	if ( !isQ4Proc && !isD3Proc ) {
 		common->Printf( "idRenderWorldLocal::InitFromMap: bad id '%s' (expected '%s' or 'mapProcFile003')\n", token.c_str(), PROC_FILE_ID );
 		delete src;
+		ClearWorld();
 		return false;
 	}
 
@@ -2509,6 +2532,9 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 
 	delete src;
+
+	// the whole file parsed: this world may be retained for the same file
+	mapTimeStamp = procTimeStamp;
 
 	if ( r_convertProcToMD5R.GetBool() ) {
 		ConvertProcToMD5R();

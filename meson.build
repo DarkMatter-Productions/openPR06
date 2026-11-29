@@ -291,6 +291,10 @@ if get_option('build_native_tests')
     files('tools/tests/native/BSEParticleOrderTest.cpp'),
     include_directories: root_include_dir, install: false)
   test('openq4-bse-particle-order', bse_particle_order_test, timeout: 30)
+  bse_particle_math_test = executable('openq4-bse-particle-math-test',
+    files('tools/tests/native/BSEParticleMathTest.cpp'),
+    include_directories: root_include_dir, install: false)
+  test('openq4-bse-particle-math', bse_particle_math_test, timeout: 60)
   test('openq4-vulkan-material-sources', py,
     args: [files('tools/build/vulkan_material_sources.py'), '--check'], timeout: 30)
   test('openpr06-retained-screens', py,
@@ -508,7 +512,8 @@ if get_option('build_native_tests')
   android_lifecycle_source = custom_target(
     'openq4-android-lifecycle-source',
     output: 'AndroidLifecycle.cpp',
-    depend_files: files('src/sys/sdl3/sdl3_backend.cpp', 'src/framework/Session.cpp', 'src/framework/KeyInput.cpp'),
+    depend_files: files('src/sys/sdl3/sdl3_backend.cpp', 'src/framework/Session.cpp', 'src/framework/KeyInput.cpp',
+      'src/sound/SoundMemoryTrim.h'),
     command: [py, files('tools/tests/android_lifecycle.py'), '--generate-native', '@OUTPUT@'],
   )
   android_savepath_source = custom_target(
@@ -545,7 +550,7 @@ if get_option('build_native_tests')
 
     android_lifecycle_test = executable(
       'openq4-android-lifecycle-' + platform, android_lifecycle_source,
-      cpp_args: platform == 'android' ? ['-D__ANDROID__=1'] : [], install: false,
+      cpp_args: platform == 'android' ? ['-D__ANDROID__=1'] : [], include_directories: root_include_dir, install: false,
     )
     test('openq4-android-lifecycle-' + platform, android_lifecycle_test, timeout: 30)
 

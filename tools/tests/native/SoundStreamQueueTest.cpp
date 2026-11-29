@@ -3,7 +3,9 @@
 // decoder. The fixture compares every submitted PCM sample across loop seams.
 #include "src/sound/SoundVorbisStream.h"
 #include "src/sound/SoundSurround.h"
+#include "src/sound/SoundMemoryClass.h"
 #include "src/sound/SoundQueue.h"
+#include "src/sound/SoundSampleRepeat.h"
 #include "tools/tests/native/SoundStreamJobStubs.h"
 #include <climits>
 #include <cstring>
@@ -90,6 +92,7 @@ static uint64 memoryUsed = 0;
 static bool SoundMemoryAcquire(uint64 bytes) { memoryUsed += bytes; return true; }
 static void SoundMemoryRelease(uint64 bytes) { memoryUsed -= bytes; }
 idCVar s_streamMemoryMB("s_streamMemoryMB", "32", 0, "");
+static SoundMemoryClass SoundMemory_Class() { return SoundMemoryClass::Desktop; }
 
 // @STREAM@
 
@@ -109,6 +112,8 @@ struct idSoundSample_OpenAL {
 	List<sampleBuffer_t> buffers;
 	struct Format { struct Basic { int formatTag = 1, blockSize = 2; } basic; } format;
 	ALuint openalBuffer = 0;
+	// openPR06: s_retailUpsampling is off here, so the resident buffer holds each sample once.
+	int openalRepeat = 1;
 	int totalBufferSize = 0;
 	int playLength = 0, playBegin = 0, channels = 0, rate = 0;
 	bool streamed = true;
@@ -196,11 +201,14 @@ public:
 	void NoteReverbSends() {}
 };
 static bool outputConnected = true;
-struct { struct { bool IsOutputConnected() const { return outputConnected; } } hardware; } soundSystemLocal;
+// openPR06: SampleRepeat answers 1, s_retailUpsampling off; sound_resampler.py checks the repeat rule.
+struct { struct { bool IsOutputConnected() const { return outputConnected; } int SampleRepeat(int) const { return 1; } } hardware; } soundSystemLocal;
 
 // Production statics of AL_SoundVoice.cpp that the extracted bodies use.
+using ALenum = int;
 static int soundDeepRoutedQueueVoices = 0;
 static short soundRoutedQueueScratch[SOUND_QUEUE_MAX_FRAMES * 6];
+static short soundRepeatQueueScratch[SOUND_QUEUE_MAX_FRAMES * 6];
 
 // @PRODUCTION@
 

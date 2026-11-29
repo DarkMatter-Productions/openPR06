@@ -73,6 +73,9 @@ If you have questions concerning this license or the applicable additional terms
 #include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_cpuinfo.h>
+#if defined( __ANDROID__ )
+#include <SDL3/SDL_system.h>	// SDL_IsTablet
+#endif
 // The refresh of the display the game window is on, 0 when unknown (sdl3_backend.cpp).
 float Sys_SDL_GetWindowRefreshHz( void );
 // Reads the operating system's window messages into SDL's queue during a load (sdl3_backend.cpp).
@@ -206,6 +209,7 @@ static bool openPR06_IsValidGameModuleName( const char *moduleName );
 
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 idCVar r_skipGlowOverlay( "r_skipGlowOverlay", "0", CVAR_ARCHIVE | CVAR_RENDERER, "skip glow overlays when non-zero" );
+static idCVar r_softParticlesAutoMigrated( "r_softParticlesAutoMigrated", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "one-time migration flag for r_softParticles becoming automatic by preset tier" );
 static idCVar r_borderlessDefaultMigrated( "r_borderlessDefaultMigrated", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "one-time migration flag for legacy bordered window defaults" );
 static idCVar net_rateDefaultMigrated( "net_rateDefaultMigrated", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "one-time migration flag for the legacy 25600 B/s network rate caps" );
 static idCVar r_screenFractionPresetMigrated( "r_screenFractionPresetMigrated", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "one-time migration flag for render scales lowered by older performance presets" );
@@ -266,6 +270,30 @@ static void Common_MigrateLinuxLegacyLowVRamTexturePreset( void ) {
 	cvarSystem->SetCVarInteger( "image_downSizeSpecular", 0, CVAR_ARCHIVE );
 	cvarSystem->SetCVarInteger( "image_downSizeBump", 0, CVAR_ARCHIVE );
 #endif
+}
+
+/*
+==================
+Common_MigrateLegacySoftParticles
+
+r_softParticles was an on/off setting that defaulted to on and had no menu
+entry, and every config archives it. Its default is now -1, automatic: on from
+the Performance preset up and off on Minimum, Low Power and Low. A saved 1
+cannot be told from a deliberate one, so it moves to automatic once; a saved 0
+stays off, and a 1 set afterwards stays on.
+==================
+*/
+static void Common_MigrateLegacySoftParticles( void ) {
+	if ( r_softParticlesAutoMigrated.GetBool() ) {
+		return;
+	}
+
+	if ( cvarSystem->GetCVarInteger( "r_softParticles" ) == 1 ) {
+		common->Printf( "Migrating legacy display config: r_softParticles 1 -> -1 (on from the Performance preset up)\n" );
+		cvarSystem->SetCVarInteger( "r_softParticles", -1, CVAR_ARCHIVE );
+	}
+
+	r_softParticlesAutoMigrated.SetBool( true );
 }
 
 static void Common_MigrateLegacyBorderlessWindowDefault( void ) {
@@ -4197,11 +4225,13 @@ given the values the running devices were created with. Every other target
 reaches them as it stands: the texture reduction and sampling cvars reload the
 images they affect (idImageManager::CheckCvars), image_ignoreHighQuality and
 r_shaderLevel re-parse the materials that read them, the upload stream resizes
-itself, the benchmark budget and every shadow and post-processing cvar are read
-per frame, s_maxEmitterChannels per sound frame. 3D views multisample in render
-targets, so r_multiSamples needs a new window only where the window itself
-carries the samples (OpenGL ES, Android, r_glWindowMultisample 1). The sound
-device takes its speaker layout and EFX when it opens.
+itself at BeginFrame, the benchmark budget and every shadow and
+post-processing cvar are read per frame, s_maxEmitterChannels per sound frame.
+3D views multisample in render targets, so r_multiSamples needs a new window
+only where the window itself carries the samples (OpenGL ES, or desktop OpenGL
+with r_glWindowMultisample); Vulkan's swapchain is single-sample. A renderer
+module selection still pending reloads through vid_restart. The sound device
+takes its speaker layout and EFX when it opens.
 
 The detection runs before any interface, game or menu media loads, so those
 load once, under the detected settings. Until this, every first launch shut
@@ -4210,13 +4240,13 @@ the device down and brought it up again (~1.7 s), whatever the preset changed.
 */
 static idStr Common_StartupPresetRestartCommands(
 	const openQ4PerformancePresetCVarBackup_t before[OPENQ4_PERFORMANCE_PRESET_TOUCHED_CVAR_COUNT] ) {
-#if defined( __ANDROID__ )
-	const bool windowCarriesSamples = true;
-#else
-	const bool windowCarriesSamples = cvarSystem->GetCVarBool( "r_glesContext" ) || cvarSystem->GetCVarBool( "r_glWindowMultisample" );
-#endif
+	const auto api = R_RendererModule_GetStatus().activeApi;
+	const bool windowCarriesSamples = api == RENDER_MODULE_API_GLES ||
+		( ( api == RENDER_MODULE_API_GL || api == RENDER_MODULE_API_GL_MODULE ) &&
+			( cvarSystem->GetCVarBool( "r_glWindowMultisample" ) || cvarSystem->GetCVarBool( "r_glesContext" ) ) );
 	idStr commands;
-	if ( windowCarriesSamples && Common_PerformancePresetValueChanged( before, "r_multiSamples" ) ) {
+	if ( R_RendererModule_SelectionReloadPending() ||
+		( windowCarriesSamples && Common_PerformancePresetValueChanged( before, "r_multiSamples" ) ) ) {
 		commands += "vid_restart\n";
 	}
 	if ( Common_PerformancePresetValueChanged( before, "s_numberOfSpeakers" ) ||
@@ -4417,14 +4447,18 @@ void Common_ClearPerformancePresetCheck() {
 	com_performancePresetCheck.SetString( "" );
 }
 
-bool Common_ApplyPerformancePresetCheck( bool &changed, std::string &error ) {
+bool Common_ApplyPerformancePresetCheck( bool &changed, std::string &error, std::string &restartCommands ) {
 	changed = false;
+	restartCommands.clear();
 	openq4::PerformancePresetCheck check;
 	openQ4PerformancePreset_t resolved;
 	if ( !Common_DetectPerformancePresetCheck( check, resolved, error ) ) {
 		common->Printf( "Performance preset check: detection unavailable (%s); settings were preserved\n", error.c_str() );
 		return false;
 	}
+	// what the renderer and the sound device are running with
+	openQ4PerformancePresetCVarBackup_t before[OPENQ4_PERFORMANCE_PRESET_TOUCHED_CVAR_COUNT];
+	Common_BackupPerformancePresetCVars( before );
 	if ( !Common_ApplyPerformancePreset( resolved, true ) ) {
 		error = "the detected preset did not apply; settings were preserved";
 		common->Printf( "Performance preset check: %s\n", error.c_str() );
@@ -4440,6 +4474,15 @@ bool Common_ApplyPerformancePresetCheck( bool &changed, std::string &error ) {
 	common->Printf( "Performance preset check: applied '%s' (%d setting%s changed; %s)\n", resolved.name,
 		check.differences, check.differences == 1 ? "" : "s", check.summary.c_str() );
 	Common_RecordPerformancePresetCheck( "applied the recommendation" );
+#ifndef ID_DEDICATED
+	// The check used to restart the renderer and the sound device whatever
+	// had changed: a new window and device, every image and font loaded again
+	// and every menu document rebuilt, seconds of black between the check and
+	// the main menu. A preset's settings apply to running devices, as the
+	// Settings page applies them and as a first launch does; restart only
+	// what the same rule says cannot take them.
+	restartCommands = Common_StartupPresetRestartCommands( before ).c_str();
+#endif
 	return true;
 }
 
@@ -9071,6 +9114,7 @@ void idCommonLocal::InitGame( void ) {
 	}
 	Common_MigrateLinuxLegacyLowVRamTexturePreset();
 	Common_MigrateLegacyBorderlessWindowDefault();
+	Common_MigrateLegacySoftParticles();
 	Common_MigrateLegacyNetworkRateCaps();
 	Common_MigrateLegacyVRWeaponOffsets();
 	Common_MigrateLegacyVRHudHeight();
@@ -9134,7 +9178,7 @@ void idCommonLocal::InitGame( void ) {
 		// Detect as soon as the device can be observed, before the interface,
 		// the game and the menu precache load anything: they then load once,
 		// under the detected settings, and the running device takes the preset
-		// without a restart unless it changes what the window was created with
+		// without a restart unless it changes what the device was created with
 		// (issue #61). A pending settings recovery owns these fields.
 		if ( detectStartupPreset && !UI_SettingsStartupActive() && !UI_SettingsRecoveryPending() ) {
 			startupPresetApplied = Common_ApplyStartupPerformancePreset( startupPresetBootstrap, startupPresetAssigned, startupPresetRestart );
@@ -9183,6 +9227,11 @@ void idCommonLocal::InitGame( void ) {
 				shown.c_str() );
 			cmdSystem->BufferCommandText( CMD_EXEC_NOW, startupPresetRestart.c_str() );
 			cmdSystem->ExecuteCommandBuffer();
+			// A rebuilt device has presented nothing yet: show the start-up
+			// screen again at once, not a blank window until the menu draws.
+			if ( startupPresetRestart.Find( "vid_restart" ) >= 0 ) {
+				PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04351" ) );
+			}
 		}
 		startupPresetReady = true;
 		// This detection is the system check: a new configuration starts on the
