@@ -41,6 +41,8 @@ public:
  struct{void DeleteContents(bool){}} demoLayerGuiModels;
  void Shutdown();void Init();
  void ShutdownSpecialEffects(){ShutdownBoundary("effects");}
+ // openPR06: r_postAA's targets go with the other render-target owners; nothing to trace here
+ void ShutdownScenePostAA(){}
  void Clear(){ShutdownBoundary("clear");guiModel=demoGuiModel=nullptr;}
  void ShutdownOpenGL(){ShutdownBoundary("device");glConfig.isInitialized=false;}
 } engine;

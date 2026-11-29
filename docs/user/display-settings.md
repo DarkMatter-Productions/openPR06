@@ -288,6 +288,8 @@ In the stock menu, **Options -> Video -> Post FX** sets MSAA samples (off, 2x, 4
 - `3`: SMAA ultra; a lower `0.05` threshold and a 32-step search.
 - `4`: colour-edge prototype; colour-edge detection with a `0.10` threshold and a 16-step search, for comparison captures.
 
+The renderer runs post AA right after the game's view and before PREY's screen effects, overlays and HUD, so the HUD and menus stay sharp. It smooths the view as the window shows it, after tone mapping and any resolution-scale upscale. Temporal AA (`r_temporalAA`) replaces it on the frames it resolves. It is off in VR, in desktop stereoscopic 3D (`r_stereo3D`), while a render demo is recording, on OpenGL ES, and in captures larger or smaller than the window. A model view inside a GUI is left as it is.
+
 Notes:
 - `r_multiSamples` is hardware-limited and may be clamped by the driver or GPU.
 - Unsupported `r_multiSamples` values are normalized before video startup: `1` becomes off, and odd or intermediate values step up to `2`, `4`, `8` or `16`.

@@ -1313,6 +1313,12 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView, int render
 		tr.PopSceneResolutionScale();
 	}
 
+	// openPR06: r_postAA's SMAA over a full-window game view, before the game
+	// draws its screen effects and HUD over it (RenderSystem.cpp)
+	if ( !independent ) {
+		tr.ApplyScenePostAA( parms->renderView, renderFlags );
+	}
+
 	// now write delete commands for any modified-but-not-visible entities, and
 	// add the renderView command to the demo. A demo recorded in VR plays the
 	// left eye, as the desktop mirror shows it: playback renders a frame's last

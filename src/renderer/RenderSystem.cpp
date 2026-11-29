@@ -3361,6 +3361,238 @@ void idRenderSystemLocal::SetPostProcessSMAAQuality(const idVec4& quality) {
 
 /*
 ===============
+R_ScenePostAAQuality
+
+openPR06: r_postAA's SMAA presets, as openQ4's game library sets them
+(x = edge mode, 0 luma or 1 colour; y = threshold; z = search steps;
+w = local contrast adaptation).
+===============
+*/
+static idVec4 R_ScenePostAAQuality( const int mode ) {
+	switch ( mode ) {
+		case 2:		return idVec4( 0.0f, 0.10f, 16.0f, 2.0f );	// high, luma edges
+		case 3:		return idVec4( 0.0f, 0.05f, 32.0f, 2.0f );	// ultra, luma edges
+		case 4:		return idVec4( 1.0f, 0.10f, 16.0f, 2.0f );	// colour edges
+		default:	return idVec4( 0.0f, 0.10f, 8.0f, 2.0f );	// medium, luma edges
+	}
+}
+
+static const char *const SCENE_POST_AA_MATERIALS[3] = {
+	"postprocess/smaa_edge", "postprocess/smaa_weights", "postprocess/smaa_blend"
+};
+
+/*
+===============
+idRenderSystemLocal::ScenePostAAWanted
+
+openPR06: whether the view RenderScene just queued is one ApplyScenePostAA
+antialiases. Only a full-window game view is. A GUI's model window, a VR or
+desktop-stereo eye, a crop or capture the game set up, a render texture it
+bound and a capture of another size than the window keep their pixels.
+Temporal AA owns every frame it resolves, as openQ4 lets it replace SMAA.
+A render demo being recorded would record the passes as its own pictures
+and replay them over playback's, so recording frames go without.
+===============
+*/
+bool idRenderSystemLocal::ScenePostAAWanted( const renderView_t &renderView, int renderFlags ) {
+	const int mode = r_postAA.GetInteger();
+	if ( mode < 1 || mode > 4 || r_skipPostProcess.GetBool() ) {
+		return false;
+	}
+	if ( ( renderFlags & RF_INDEPENDENT_VIEW ) != 0 || guiRecursionLevel > 0 ) {
+		return false;
+	}
+	if ( !glConfig.isInitialized || glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES ) {
+		return false;
+	}
+	if ( vrFrame.active || vrFrontEndTarget != -1 || desktopStereoLayout != STEREO3D_OFF ) {
+		return false;
+	}
+	if ( currentRenderCrop != 0 || activeRenderTexture != NULL ) {
+		return false;
+	}
+	if ( tiledViewport[0] != 0 && ( tiledViewport[0] != tiledWindow[0] || tiledViewport[1] != tiledWindow[1] ) ) {
+		return false;
+	}
+	if ( session != NULL && session->writeDemo != NULL ) {
+		return false;
+	}
+	if ( R_TemporalPresentation_TemporalAARequested() ) {
+		return false;
+	}
+
+	idScreenRect fullViewport;
+	RenderViewToViewport( &renderView, &fullViewport );
+	return fullViewport.x1 <= 0 && fullViewport.y1 <= 0
+		&& fullViewport.x2 >= renderCrops[0].width - 1
+		&& fullViewport.y2 >= renderCrops[0].height - 1;
+}
+
+/*
+===============
+idRenderSystemLocal::ScenePostAAAvailable
+
+openPR06: checks once per device that the SMAA materials parsed, their
+programs build and the lookup textures loaded, and says why not when they
+do not; r_postAA then does nothing until the next restart.
+===============
+*/
+bool idRenderSystemLocal::ScenePostAAAvailable( void ) {
+	if ( scenePostAACheckedRestart == videoRestartCount ) {
+		return scenePostAAUsable;
+	}
+	scenePostAACheckedRestart = videoRestartCount;
+	scenePostAAUsable = false;
+
+	R_RenderThread_Sync( "post AA" );
+	for ( int i = 0; i < 3; i++ ) {
+		const idMaterial *material = declManager->FindMaterial( SCENE_POST_AA_MATERIALS[i], false );
+		if ( material == NULL || material->TestMaterialFlag( MF_DEFAULTED ) || material->GetNumStages() <= 0 ) {
+			common->Warning( "r_postAA: material '%s' is missing; post AA is off", SCENE_POST_AA_MATERIALS[i] );
+			return false;
+		}
+		if ( !ValidateMaterialArbPrograms( material ) ) {
+			common->Warning( "r_postAA: material '%s' has no usable program on this renderer; post AA is off", SCENE_POST_AA_MATERIALS[i] );
+			return false;
+		}
+	}
+	if ( !ValidateSMAALookupTextures() ) {
+		common->Warning( "r_postAA: the SMAA lookup textures are unavailable; post AA is off" );
+		return false;
+	}
+	scenePostAAUsable = true;
+	return true;
+}
+
+/*
+===============
+idRenderSystemLocal::EnsureScenePostAATargets
+
+openPR06: the window-sized images ApplyScenePostAA works in, named as the
+SMAA materials sample them. The edge and weight targets carry a depth
+attachment, as openQ4's do, so both back ends see the targets their SMAA
+pipelines were built for.
+===============
+*/
+bool idRenderSystemLocal::EnsureScenePostAATargets( int width, int height ) {
+	if ( width <= 0 || height <= 0 ) {
+		return false;
+	}
+	if ( scenePostAATargets[0] != NULL && scenePostAATargets[1] != NULL && scenePostAASource != NULL
+			&& width == scenePostAAWidth && height == scenePostAAHeight ) {
+		return true;
+	}
+
+	R_RenderThread_Sync( "post AA" );
+	ShutdownScenePostAA();
+
+	idImageOpts opts;
+	opts.format = FMT_RGBA8;
+	opts.colorFormat = CFM_DEFAULT;
+	opts.numLevels = 1;
+	opts.textureType = TT_2D;
+	opts.isPersistant = true;
+	opts.width = width;
+	opts.height = height;
+	opts.numMSAASamples = 0;
+	scenePostAASource = CreateImage( "_postProcessAlbedo2", &opts, TF_LINEAR );
+	for ( int i = 0; i < 2; i++ ) {
+		opts.format = FMT_RGBA8;
+		idImage *albedo = CreateImage( va( "_postProcessAlbedo%d", i ), &opts, TF_LINEAR );
+		opts.format = FMT_DEPTH_STENCIL;
+		idImage *depth = CreateImage( va( "_postProcessDepth%d", i ), &opts, TF_LINEAR );
+		scenePostAATargets[i] = ( albedo != NULL && depth != NULL ) ? CreateRenderTexture( albedo, depth, NULL, NULL ) : NULL;
+	}
+	if ( scenePostAASource == NULL || scenePostAATargets[0] == NULL || scenePostAATargets[1] == NULL ) {
+		common->Warning( "r_postAA: could not create the %dx%d SMAA targets; post AA is off until the renderer restarts", width, height );
+		ShutdownScenePostAA();
+		scenePostAAUsable = false;
+		return false;
+	}
+	scenePostAAWidth = width;
+	scenePostAAHeight = height;
+	return true;
+}
+
+/*
+===============
+idRenderSystemLocal::ShutdownScenePostAA
+===============
+*/
+void idRenderSystemLocal::ShutdownScenePostAA( void ) {
+	for ( int i = 0; i < 2; i++ ) {
+		if ( scenePostAATargets[i] != NULL ) {
+			DestroyRenderTexture( scenePostAATargets[i] );
+			scenePostAATargets[i] = NULL;
+		}
+	}
+	scenePostAASource = NULL;
+	scenePostAAWidth = 0;
+	scenePostAAHeight = 0;
+}
+
+/*
+===============
+idRenderSystemLocal::ApplyScenePostAA
+
+openPR06: r_postAA for a game whose views reach the renderer as they are.
+openQ4's game library schedules SMAA in its own render path. PREY's game
+renders its view with one RenderScene call and then draws its screen
+effects, overlays and HUD over the window, so the renderer runs openQ4's
+three SMAA passes right after a full-window game view, before any of that
+2D: the finished view (tone mapped and upscaled as the window shows it) is
+copied into _postProcessAlbedo2, edges are found into _postProcessAlbedo1,
+blend weights into _postProcessAlbedo0, and the blend pass writes the
+antialiased view back over the window. The materials, the GLSL and Vulkan
+programs and the lookup textures are the ones openQ4's schedule uses.
+===============
+*/
+void idRenderSystemLocal::ApplyScenePostAA( const renderView_t &renderView, int renderFlags ) {
+	if ( !ScenePostAAWanted( renderView, renderFlags ) || !ScenePostAAAvailable() ) {
+		return;
+	}
+	const int width = renderCrops[0].width;
+	const int height = renderCrops[0].height;
+	if ( !EnsureScenePostAATargets( width, height ) ) {
+		return;
+	}
+	const idMaterial *edgeMaterial = declManager->FindMaterial( SCENE_POST_AA_MATERIALS[0], false );
+	const idMaterial *weightsMaterial = declManager->FindMaterial( SCENE_POST_AA_MATERIALS[1], false );
+	const idMaterial *blendMaterial = declManager->FindMaterial( SCENE_POST_AA_MATERIALS[2], false );
+
+	// the passes cover their whole target, not the aspect-corrected UI area
+	const bool previousUIViewport = useUIViewportFor2D;
+	SetUseUIViewportFor2D( false );
+	SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
+
+	CaptureRenderToImage( "_postProcessAlbedo2" );
+	// the window holds display-referred (gamma) pixels: openQ4's
+	// "legacy perceptual LDR" source
+	SetPostProcessSourceColorSpace( idVec4( 0.0f, 2.2f, 0.0f, 0.0f ) );
+	SetPostProcessSMAAQuality( R_ScenePostAAQuality( r_postAA.GetInteger() ) );
+	SetPostProcessSourceSize( width, height );
+
+	BindRenderTexture( scenePostAATargets[1], NULL );
+	ClearRenderTarget( true, true, 1.0f, 0.0f, 0.0f, 0.0f );
+	DrawStretchPic( 0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0f, 1.0f, 1.0f, 0.0f, edgeMaterial );
+
+	BindRenderTexture( scenePostAATargets[0], NULL );
+	ClearRenderTarget( true, true, 1.0f, 0.0f, 0.0f, 0.0f );
+	DrawStretchPic( 0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0f, 1.0f, 1.0f, 0.0f, weightsMaterial );
+
+	BindRenderTexture( NULL, NULL );
+	// post-process stages depth test; the view's depth is done with
+	ClearRenderTarget( false, true, 1.0f, 0.0f, 0.0f, 0.0f );
+	DrawStretchPic( 0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0f, 1.0f, 1.0f, 0.0f, blendMaterial );
+	// ahead of the game's own 2D
+	guiModel->EmitFullScreen();
+	guiModel->Clear();
+
+	SetUseUIViewportFor2D( previousUIViewport );
+}
+
+/*
+===============
 idRenderSystemLocal::ResizeRenderTexture
 ===============
 */

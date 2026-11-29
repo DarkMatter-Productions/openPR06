@@ -6020,6 +6020,7 @@ static void R_ShutdownRenderTargetsBeforeImagePurge( void ) {
 	// GL render-target owner before image purge or full renderer teardown can
 	// invalidate those images.
 	tr.ShutdownSpecialEffects();
+	tr.ShutdownScenePostAA();
 	RB_ShutdownScenePostProcess();
 	RB_ShutdownShadowMapResources();
 	R_VR_DestroyTargets();
@@ -6433,6 +6434,12 @@ void R_InitMaterials( void ) {
 	declManager->FindMaterial( "lights/defaultPointLight" );
 	declManager->FindMaterial( "lights/defaultProjectedLight" );
 
+	// openPR06: the renderer's r_postAA passes (ApplyScenePostAA) look these up
+	// mid-frame, long after the precache window
+	declManager->FindMaterial( "postprocess/smaa_edge", false );
+	declManager->FindMaterial( "postprocess/smaa_weights", false );
+	declManager->FindMaterial( "postprocess/smaa_blend", false );
+
 #if !defined(HUMANHEAD)
 	declManager->FindMaterial( "gfx/lights/flashlight" );
 
@@ -6771,6 +6778,11 @@ void idRenderSystemLocal::Clear( void ) {
 	postProcessTexelSize.Set( 1.0f, 1.0f, 1.0f, 1.0f );
 	postProcessSourceColorSpace.Set( 0.0f, 2.2f, 0.0f, 0.0f );
 	postProcessSMAAQuality.Set( 0.0f, 0.10f, 8.0f, 2.0f );
+	scenePostAATargets[0] = scenePostAATargets[1] = NULL;
+	scenePostAASource = NULL;
+	scenePostAAWidth = scenePostAAHeight = 0;
+	scenePostAACheckedRestart = -1;
+	scenePostAAUsable = false;
 	deltaTime = 0.0f;
 	lastRenderTimeMsec = 0;
 	scopeViewEnabled = false;
@@ -6987,6 +6999,7 @@ void idRenderSystemLocal::Shutdown( void ) {
 	demoLayerGuiModels.DeleteContents( true );
 
 	ShutdownSpecialEffects();
+	ShutdownScenePostAA();
 	Clear();
 
 	ShutdownOpenGL();

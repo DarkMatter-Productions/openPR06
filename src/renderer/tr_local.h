@@ -1258,6 +1258,20 @@ public:
 	bool					PushSceneResolutionScale( const renderView_t &renderView );
 	void					PopSceneResolutionScale( void );
 
+	// openPR06: r_postAA (SMAA 1x) run by the renderer after a full-window
+	// primary view, for a game that does not schedule it (RenderSystem.cpp).
+	void					ApplyScenePostAA( const renderView_t &renderView, int renderFlags );
+	void					ShutdownScenePostAA( void );
+	bool					ScenePostAAWanted( const renderView_t &renderView, int renderFlags );
+	bool					ScenePostAAAvailable( void );
+	bool					EnsureScenePostAATargets( int width, int height );
+	idRenderTexture *		scenePostAATargets[2];	// _postProcessAlbedo0 (blend weights), _postProcessAlbedo1 (edges)
+	idImage *				scenePostAASource;		// _postProcessAlbedo2: the finished view, copied from the window
+	int						scenePostAAWidth;
+	int						scenePostAAHeight;
+	int						scenePostAACheckedRestart;	// videoRestartCount the availability check ran for, -1 never
+	bool					scenePostAAUsable;
+
 	// GUI drawing variables for surface creation
 	int						guiRecursionLevel;		// to prevent infinite overruns
 	int						inWorldGuiEmissionDepth;	// provenance scope for R_RenderGuiSurf output
