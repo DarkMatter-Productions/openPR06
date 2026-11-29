@@ -4922,12 +4922,12 @@ static const char *const MAINMENU_RESET_AUDIO_CVARS[] = {
 	"s_volume_dB", "s_musicvolume_dB", "g_levelloadmusic", "s_useOpenAL", "s_numberOfSpeakers",
 	"s_reverse", "s_deviceName", "s_useEAXReverb",
 	// The retained page's rows beyond the stock ones
-	"s_dialogueVolume", "s_useEAXOcclusion", "s_airAbsorption", "s_outputLimiter", "s_muteUnfocused"
+	"s_dialogueVolume", "s_useEAXOcclusion", "s_airAbsorption", "s_outputLimiter", "s_muteUnfocused", "s_retailUpsampling"
 };
 
 // The audio cvars the sound system reads only when it starts.
 static const char *const MAINMENU_RESET_AUDIO_RESTART_CVARS[] = {
-	"s_useOpenAL", "s_numberOfSpeakers", "s_deviceName", "s_useEAXReverb"
+	"s_useOpenAL", "s_numberOfSpeakers", "s_deviceName", "s_useEAXReverb", "s_retailUpsampling"
 };
 
 #define MAINMENU_RESET_COUNT( list ) static_cast<int>( sizeof( list ) / sizeof( list[0] ) )
@@ -10975,6 +10975,10 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 			} else if ( !idStr::Icmp( verb, "audioEax" ) ) {
 				cvarSystem->SetCVarBool( "s_useEAXReverb", value != 0 );
 				HandleMainMenuCommands( "sound eax" );
+			} else if ( !idStr::Icmp( verb, "audioRetailUpsampling" ) ) {
+				// Original Game Sound: the sound system restarts, so every sample is uploaded the chosen way.
+				cvarSystem->SetCVarBool( "s_retailUpsampling", value != 0 );
+				HandleMainMenuCommands( "sound drivar" );
 			} else {
 				audio = false;
 			}

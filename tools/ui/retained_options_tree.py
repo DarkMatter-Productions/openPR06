@@ -19,12 +19,15 @@ adds openPR06's settings to it. Each row names what it changes:
 - `either(section, row, section, row)`: two rows in one slot, each shown in
   its section (the Audio page's software and OpenAL rows).
 
+`toggle`, `choice` and `verb` take `tip`, the language key of the tooltip
+the row explains itself with (the page's tooltip card, section 12.5).
+
 A setting's kind (Boolean, number or text) follows its CVar's declared type;
 the engine's list of settings a page may change (FindPlayerSetting in
 src/ui/UserInterfaceRetained.cpp) must hold each with the same bounds, and
 the generator checks that it does.
 
-Language keys #str_1221xx and #str_1222xx are openPR06's
+Language keys #str_1221xx to #str_1223xx are openPR06's
 (content/basepr/pak0/strings/*_openpr06.lang); the rest are retail Prey's."""
 from __future__ import annotations
 
@@ -35,13 +38,20 @@ def bind(command: str, label: str) -> dict:
     return {"kind": "bind", "bind": command, "label": label}
 
 
-def toggle(cvar: str, label: str, *, inverted: bool = False, kind: str = "boolean") -> dict:
-    return {"kind": "choice", "cvar": cvar, "label": label, "choices": YES_NO if inverted else NO_YES,
-            "values": None, "type": kind}
+def _tip(row: dict, tip: str | None) -> dict:
+    if tip:
+        row["tip"] = tip
+    return row
 
 
-def choice(cvar: str, label: str, choices: str, values: list, *, kind: str = "number") -> dict:
-    return {"kind": "choice", "cvar": cvar, "label": label, "choices": choices, "values": None if values is None else [str(v) for v in values], "type": kind}
+def toggle(cvar: str, label: str, *, inverted: bool = False, kind: str = "boolean", tip: str | None = None) -> dict:
+    return _tip({"kind": "choice", "cvar": cvar, "label": label, "choices": YES_NO if inverted else NO_YES,
+                 "values": None, "type": kind}, tip)
+
+
+def choice(cvar: str, label: str, choices: str, values: list, *, kind: str = "number", tip: str | None = None) -> dict:
+    return _tip({"kind": "choice", "cvar": cvar, "label": label, "choices": choices,
+                 "values": None if values is None else [str(v) for v in values], "type": kind}, tip)
 
 
 def slider(cvar: str, label: str, low: float, high: float, step: float) -> dict:
@@ -49,10 +59,10 @@ def slider(cvar: str, label: str, low: float, high: float, step: float) -> dict:
 
 
 def verb(key: str, label: str, *, choices: str | None = None, values: list | None = None, low: float = 0, high: float = 1,
-         step: float = 0.05, slide: bool = False) -> dict:
+         step: float = 0.05, slide: bool = False, tip: str | None = None) -> dict:
     if slide:
-        return {"kind": "slider", "cvar": key, "label": label, "low": low, "high": high, "step": step}
-    return {"kind": "choice", "cvar": key, "label": label, "choices": choices, "values": values}
+        return _tip({"kind": "slider", "cvar": key, "label": label, "low": low, "high": high, "step": step}, tip)
+    return _tip({"kind": "choice", "cvar": key, "label": label, "choices": choices, "values": values}, tip)
 
 
 def size(label: str, width: str, height: str) -> dict:
@@ -264,7 +274,8 @@ VIDEO = [
         toggle("r_normalizebumpmap", "#str_20307"),
         choice("r_skipGlowOverlay", "#str_20308", YES_NO, None, kind="string"),
         choice("image_anisotropy", "#str_41180", "#str_20305", [1, 2, 4, 8, 16]),
-        toggle("r_softParticles", "#str_122185"),
+        # Automatic (-1) is on from the Performance preset up and off on Minimum, Low Power and Low.
+        choice("r_softParticles", "#str_122185", "#str_122319", [-1, 0, 1], tip="#str_122322"),
         toggle("r_useFastSkinning", "#str_41072", inverted=True),
     ]),
     side("#str_122003", name="post", apply=True, left=[
@@ -322,6 +333,9 @@ AUDIO = [
                ("openal", verb("s_deviceName", "#str_20321"))),
         either(("software", toggle("s_reverse", "#str_20319")),
                ("openal", verb("s_useEAXReverb", "#str_20322", choices="#str_20323", values=["1", "0"]))),
+        # Original Game Sound: the retail mixer's sample repetition, which
+        # applies when the sound system restarts (a session verb).
+        verb("s_retailUpsampling", "#str_122320", choices=NO_YES, tip="#str_122321"),
     ], right=[
         heading("#str_122202"),
         toggle("s_useEAXOcclusion", "#str_122203"),

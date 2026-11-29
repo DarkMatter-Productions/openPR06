@@ -796,8 +796,10 @@ through `SoundVoice_BufferData`, sized by the repeated bytes. Lengths, offsets,
 envelopes, stream positions and saved games stay at the sound's own rate. The
 hardware latches the setting when the device starts
 (`idSoundHardware_OpenAL::SampleRepeat`). 22 kHz sounds take twice their sound
-memory and 11 kHz sounds four times. openPR06 has no menu row for it yet; the
-retained session verb `audioRetailUpsampling` exists for one.
+memory and 11 kHz sounds four times. Options > Audio offers it as Original
+Game Sound, whose session verb `audioRetailUpsampling` sets it and restarts
+the sound system (`sound drivar`); Reset Defaults' Audio box puts it back off
+and restarts the sound system when it was on.
 `tools/tests/sound_resampler.py` compiles the rule, pins the wiring and, on the
 OpenAL library, checks a repeated tone's droop and image.
 

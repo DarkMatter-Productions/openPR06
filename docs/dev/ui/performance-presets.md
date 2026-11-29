@@ -1121,7 +1121,8 @@ system version are unchanged and nobody is offered the system check again.
 Every existing configuration archives `r_softParticles "1"`, the old default,
 and the setting never had a menu entry. A saved `1` therefore moves to `-1`
 once (`r_softParticlesAutoMigrated`); a saved `0` stays off, and a `1` set
-afterwards stays on.
+afterwards stays on. The retained Options page's Soft Particles row (Video >
+Quality) offers Automatic, Off and On.
 
 **Measured** on the Intel Iris Xe (Vulkan, 1920x1080, hidden window, Low
 preset, the combat wave on `game/airdefense1`): eight alternating windows of

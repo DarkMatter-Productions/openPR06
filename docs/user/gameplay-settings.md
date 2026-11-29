@@ -108,6 +108,7 @@ These are on by default and rarely need changing. Each takes effect after `s_res
 - `s_sourceRadiusScale 0.5`: a sound has a size, half of its shader's `minDistance`. Standing next to a machine or a fire, it surrounds you instead of jumping from ear to ear as you turn. `0` makes every positioned sound a point.
 - `s_directStereo 1`: music and other stereo sounds play straight to your speakers or headphones instead of passing through 3D headphone audio as two virtual speakers.
 - `s_resampler auto`: sounds recorded at a low rate such as 22 kHz (nearly all of Prey's) are upsampled with a 23rd order sinc filter, which keeps their treble and adds no aliasing. `default` keeps OpenAL's own, and `listResamplers` lists the choices.
+- `s_retailUpsampling 0` (off by default): **Original Game Sound** on Options -> Audio. `1` brings 11 and 22 kHz sounds up to 44.1 kHz by repeating samples, as retail Prey's mixer did: brighter and grittier, and those sounds take two to four times their sound memory. The menu row restarts the sound system for you.
 - `s_outputLimiter 1`: loud scenes compress instead of clipping.
 - `s_airAbsorption 1`: distant sounds lose a little treble, by the air absorption each room's reverb preset sets.
 

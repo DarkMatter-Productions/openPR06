@@ -2254,7 +2254,7 @@ page up to 28.
 | | Quality | The Detect box, Quality Preset; Lighting: Use Shader Programs, Shader Detail, Enable Shadows, Shadow Maps, Shadow Map Size and Shadow Filtering (new) | Surfaces: Enable Specular, Enable Bump Maps, High Quality Specular, Sharpen Bumpmaps, Use Glow, Image Anisotropy, Soft Particles (new), High Quality Skinning |
 | | Post FX | Anti-Aliasing: MSAA Samples, MSAA Alpha Coverage, Post Anti-Aliasing, Temporal AA (new); Ambient Occlusion: SSAO, SSAO Radius, SSAO Intensity | Bloom and HDR: Bloom, Bloom Intensity, Bloom Radius, Bloom Threshold (new), HDR Tone Mapping, HDR Exposure, HDR White Point, Color Saturation, Color Contrast |
 | | Advanced FX | Motion Blur: Motion Blur, Motion Blur Strength (new); CRT Monitor: CRT Monitor, CRT Strength, Chromatic Aberration | Glow: Glow Strength (new); Depth of Field (new): Depth of Field, Blur Strength |
-| Audio | — | Volume: Effect Volume, Music Volume, Dialogue Volume (new), Level Load Music; Output: Speaker Setup or Sound Device, Reverse Channels or EAX | 3D Audio (new): Occlusion, Air Absorption, Output Limiter, Mute When Unfocused |
+| Audio | — | Volume: Effect Volume, Music Volume, Dialogue Volume (new), Level Load Music; Output: Speaker Setup or Sound Device, Reverse Channels or EAX, Original Game Sound (new) | 3D Audio (new): Occlusion, Air Absorption, Output Limiter, Mute When Unfocused |
 
 The stock Controls page's Help row is left out: its `togglehelp` command is
 not registered and Prey's in-game help screen is not loaded. Left out on
@@ -2320,6 +2320,19 @@ remastered-HUD settings, which no Prey HUD document reads yet, and HRTF
   bounds each one to the values its row offers. The generator refuses to
   write the page while a row names a setting the list does not hold, or one
   no Reset Defaults box resets.
+- **Tooltips.** A row whose setting needs more than its label (the tree's
+  `tip`) explains itself in a tooltip; the stock page has none. The card is
+  the choice list's body, black at 0.96 inside a 1 u `prey.separator`
+  outline, sized to its text and wrapping at 214 u, about a column's width,
+  with 6 u of padding at the sides and 4 u above and 5 u below. The text is
+  the rows' body face at 0.28 in `prey.text.label`, ranged left. The runtime
+  shows it once the pointer has rested 300 ms on the row, or the focus 500
+  ms, and places it beside the pointer or under the focused row. It fades
+  in over the stock 150 ms hover transition and does not move: only the
+  navigation moves on hover (section 7). It never shows under a finger or
+  over an open list, any press or key hides it until the next row, and
+  `ui_tooltips 0` turns tooltips off. Soft Particles and Original Game
+  Sound name one.
 - **Video.** Four side tabs (Display, Quality, Post FX, Advanced FX), 82.5 u
   tall each:
   - *Lists the session builds.* Video Resolution, Monitor, Refresh Rate and
@@ -2346,6 +2359,9 @@ remastered-HUD settings, which no Prey HUD document reads yet, and HRTF
     foot of the Display page's first column.
   - *Shader Detail* is drawn at 0.40 and takes no input while shader programs
     are off or the Vulkan backend is active (section 12.1).
+  - *Soft Particles* offers Automatic, Off and On (`r_softParticles` -1, 0
+    and 1). Automatic, the default, draws them from the Performance preset up
+    and leaves them off on Minimum, Low Power and Low.
 - **Audio.** One page with no side tabs, as in the stock.
   - *Volume.* Effect Volume and Music Volume run 0 to 100 in steps of 5 over
     the stock sliders' 0 to 1, and the session maps them onto decibels as the
@@ -2358,6 +2374,10 @@ remastered-HUD settings, which no Prey HUD document reads yet, and HRTF
     restarts the sound system where the stock page does and may answer with
     the stock message box. Speaker Setup offers Automatic (the device's own
     layout, the CVar's default) beside the stock Stereo and Surround.
+    Original Game Sound (`s_retailUpsampling`, the retail mixer's sample
+    repetition) sends its verb too, and the session restarts the sound
+    system with it, as the stock driver row did (`sound drivar`). It shows
+    whichever mixing rows do.
   - *Sound Device.* The list is the session's, as the stock page's is: up to
     16 devices with the one in use chosen; its list gives names the row's
     width.

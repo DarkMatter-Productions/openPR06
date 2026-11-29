@@ -1942,6 +1942,8 @@ OPTION_VERBS = {
                      "count": {"state": "audio.device.count"}},
     "s_useeaxreverb": {"verb": "audioEax", "cvar": "s_useEAXReverb", "kind": "boolean",
                        "enabled": {"op": "!=", "args": [{"state": "supportsEax"}, 0]}},
+    # Original Game Sound: the session restarts the sound system with it.
+    "s_retailupsampling": {"verb": "audioRetailUpsampling", "cvar": "s_retailUpsampling", "kind": "boolean"},
     # Video: the preset and the lists the session builds send an index; Full
     # Screen is held on the page until Apply Changes.
     "com_performancepreset": {"verb": "videoPreset", "state": "video.preset", "kind": "number",
@@ -2301,6 +2303,8 @@ def setting_row(doc: Document, ident: str, row: dict, origin) -> dict:
         children = [box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0)), *children[2:]]
     cx, cy, cw, ch = row["control_rect"]
     spec = {"label": row["label"], "action": setting["action"], "value": {"state": setting["state"]}}
+    if row.get("tip"):       # the tooltip the row explains itself with (the page's tooltip card)
+        spec["tooltip"] = row["tip"]
     if row["kind"] == "choice":
         if "entries" in setting:
             entries = setting["entries"]
@@ -2993,6 +2997,37 @@ def foot_prompt(doc: Document, ident: str, x: float, glyph: dict, verb_key: str 
                          "align-items": keyword("center"), **PASSIVE}, [keys])
 
 
+# The Options page's tooltip card (section 12.5): the runtime writes the
+# rested row's tooltip to TIP_STATE and places TIP_CARD (Document.h's
+# TooltipSpec); `ui_tooltips 0` keeps it hidden.
+TIP_STATE, TIP_ENABLED, TIP_CARD, TIP_ENTER = "tooltip.text", "tooltip.enabled", "tooltip", "tooltip.enter"
+TIP_TEXT_W, TIP_PAD_X, TIP_PAD_Y = 214, 6, 4     # u: the text's widest line, and the body's padding
+
+
+def tooltip_card(doc: Document) -> dict:
+    """A row's tooltip: the choice list's black body and prey.separator
+    outline around the text in the rows' body face and prey.text.label,
+    sized to the text and wrapping at a column's width. It fades in over
+    the stock hover transition and does not move, as only the navigation
+    moves on hover (section 7)."""
+    doc.state[TIP_STATE] = {"type": "string", "initial": ""}
+    doc.state[TIP_ENABLED] = {"type": "boolean", "initial": True, "cvar": "ui_tooltips"}
+    em = EM * OPT_SCALE
+    words = {"id": f"{TIP_CARD}-text", "type": "text", "properties": {
+        "text": text(PLACEHOLDER), "position": keyword("relative"), "display": keyword("block"),
+        "font-family": font(BODY), "font-size": length(em * U * FONT_FIT), "line-height": ul(em * 1.2),
+        "color": colour(TEXT_LABEL), "text-align": keyword("left"), "white-space": keyword("normal"), **PASSIVE}}
+    doc.bind(f"{TIP_CARD}-text", "text", {"state": TIP_STATE})
+    doc.bind(TIP_CARD, "display", {"op": "select", "args": [
+        {"op": "&&", "args": [{"state": TIP_ENABLED}, {"op": "!=", "args": [{"state": TIP_STATE}, ""]}]}, "block", "none"]})
+    doc.timeline(TIP_ENTER, HOVER_IN_MS, [track(TIP_CARD, "opacity", [(0, number(0)), (HOVER_IN_MS, number(1))])])
+    return group(TIP_CARD, {**absolute(left=0, top=0), "width": keyword("auto"), "max-width": ul(TIP_TEXT_W + 2 * TIP_PAD_X),
+                            "padding-left": ul(TIP_PAD_X), "padding-right": ul(TIP_PAD_X), "padding-top": ul(TIP_PAD_Y),
+                            "padding-bottom": ul(TIP_PAD_Y + 1), "background-color": colour([0, 0, 0, 0.96]),
+                            "border-width": ul(1), "border-color": colour(SEPARATOR), "box-sizing": keyword("border-box"),
+                            "display": keyword("none"), "opacity": number(1), **PASSIVE}, [words])
+
+
 def options_document() -> dict:
     """Options (section 12.5): the full page on its 0.50 body, the four top
     tabs with their side tabs and pages, built from the tree in
@@ -3256,7 +3291,10 @@ def options_document() -> dict:
     page = full_page(doc, "#str_20208", [*contents, *books, *tabs], "settingsBack",
                      focus_side(0), alpha=0.5, back_scale=OPT_FOOT_SCALE, foot=foot,
                      back_navigation={"left": "page_back", "right": "page_reset"}, back_box=(66, 432, 160, 19))
-    return page_document(doc, page, dialogs)
+    # The tooltip card over everything, the root's last child.
+    result = page_document(doc, page, [*dialogs, tooltip_card(doc)])
+    result["tooltip"] = {"state": TIP_STATE, "card": TIP_CARD, "enter": TIP_ENTER}
+    return result
 
 
 # ------------------------------------------------------------ MultiPrey
