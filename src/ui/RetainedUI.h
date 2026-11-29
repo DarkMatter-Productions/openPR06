@@ -121,6 +121,10 @@ int RetainedUI_KeyGlyph( int key, class idStr &label );
 // Whether menus confirm on the east face button (section 13.5's Swap Confirm
 // and Back); documents read it as the adapter-owned state prompt.swapped.
 bool RetainedUI_PromptSwapped();
+// openPR06: whether a finger was the latest input (idKeyInput::LastInputWasTouch),
+// when prompts that name keys and buttons hide; documents read it as the
+// adapter-owned state prompt.touch.
+bool RetainedUI_PromptTouch();
 unsigned RetainedUI_InputGeneration();
 // Counts the times the pointer came to rest on another control of an active
 // retained document; the VR pointer ticks the pointing hand on each (VR-09).

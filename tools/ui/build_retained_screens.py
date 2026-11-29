@@ -550,6 +550,147 @@ def link(doc: Document, ident: str, key: str, box, *, action: str | None = None,
                  control=control(key, ids, action=action, event=event, **more))
 
 
+# ----------------------------------------------------------------- prompts
+# The bind key helpers along the foot of every menu (section 12.3 principle
+# 5, section 12.5 "Prompts"): each names a key the screen answers and what it
+# does, with the glyph of the device in use. The engine publishes the device
+# to every document that declares its states (UserInterfaceRetained.cpp
+# PublishPromptGlyphs): prompt.glyphs, 0 for the keyboard and mouse (the
+# keyboard's keycap) or 1-5 for a controller family (its face button);
+# prompt.swapped while menus confirm on the east button; and prompt.touch
+# while a finger was the latest input, when the strips step aside, since a
+# finger has no keys and taps the controls themselves.
+PROMPT_SCALE = 0.27                  # the verbs, the display face of the bottom bars
+PROMPT_GLYPH_DP = 18                 # the glyph's box
+PROMPT_GAP = 12                      # u between two prompts
+PROMPT_TOUCH = "prompt.touch"
+KEY_ENTER, KEY_ESCAPE = "#str_122212", "#str_122213"
+PROMPT_SELECT, PROMPT_BACK, PROMPT_EXIT = "#str_122208", "#str_122209", "#str_20554"
+PROMPT_RESUME, PROMPT_SAVE = "#str_122350", "#str_122351"
+PROMPT_LOAD, PROMPT_DELETE = "#str_20260", "#str_20132"
+PROMPT_ACCEPT = "prompt.accept"      # Accept's verb, following focus (Runtime::AcceptPrompt)
+
+
+def prompt_states(doc: Document) -> None:
+    glyphs.prompt_states(doc)
+    doc.state.setdefault(PROMPT_TOUCH, {"type": "boolean", "initial": False})
+
+
+def unless_touch(doc: Document, ident: str, shown: str = "flex") -> None:
+    """`ident` hides while a finger was the latest input."""
+    prompt_states(doc)
+    doc.bind(ident, "display", {"op": "select", "args": [{"state": PROMPT_TOUCH}, "none", shown]})
+
+
+def prompt_verb(ident: str, key: str, tint: list[float] = TEXT_BOTTOM) -> dict:
+    """A prompt's verb: the bottom bars' display face, its capitals centred on
+    the glyph (the Options page's prompts)."""
+    size = EM * PROMPT_SCALE * U * FONT_FIT
+    return {"id": ident, "type": "text", "properties": {
+        "text": text(key), "position": keyword("relative"), "display": keyword("block"),
+        "font-family": font(DISPLAY), "font-size": length(size), "line-height": ul(19), "color": colour(tint),
+        "white-space": keyword("nowrap"), "margin-left": length(6), "margin-top": length(-2 * CAP_LINE[DISPLAY] * size - 5),
+        "transform": transform(), **PASSIVE}}
+
+
+def prompt(doc: Document, ident: str, verb: str, *, key: str | None = None, face: str | None = None,
+           input: str | None = None, event: str | None = None, verb_state: str | None = None, first: bool = False) -> dict:
+    """One bind key helper the mouse can click: the device's glyph (the
+    keyboard's keycap `key`, else nothing on the keyboard; the controller
+    family's `face` button, south and east trading places under
+    prompt.swapped) and its verb, in one target that never takes the focus.
+    At rest the verb is prey.text.bottom and the glyph 0.85; the pointer
+    brightens the verb toward white and lights the glyph, as a bottom-bar
+    action brightens, and a press whitens it and sinks it 1 u. A click gives
+    `input` ("accept" to the focused control, or "back") as its key would, or
+    runs `event`. `verb_state` binds the verb (Accept's, which follows focus)."""
+    glyph = glyphs.prompt_glyph(doc, f"{ident}-glyph", key_name=key, face=face, size_dp=PROMPT_GLYPH_DP)
+    glyph["properties"].update({"opacity": number(0.85), "transform": transform()})
+    words = prompt_verb(f"{ident}-verb", verb)
+    if verb_state:
+        doc.bind(f"{ident}-verb", "text", {"state": verb_state})
+    rest, sunk = transform(), transform(ty=1)
+
+    def lit(glyph_on: float, tint: list[float], moved: dict) -> list:
+        return [(f"{ident}-glyph", "opacity", number(glyph_on)), (f"{ident}-glyph", "transform", moved),
+                (f"{ident}-verb", "color", colour(tint)), (f"{ident}-verb", "transform", moved)]
+    ids = doc.states(ident, {"default": lit(0.85, TEXT_BOTTOM, rest), "hover": lit(1, TEXT_NAV_HOVER, rest),
+                             "focus": lit(1, TEXT_NAV_HOVER, rest), "pressed": lit(1, TEXT_HOVER, sunk),
+                             "disabled": lit(0.4, rgb("#B3CCE6", 0.3), rest)}, enter=1, leave=1)
+    spec = {"role": "button", "label": verb, "states": ids, "focusable": False}
+    spec.update({"input": input} if input else {"event": event})
+    return group(ident, {"position": keyword("relative"), "display": keyword("flex"), "flex-direction": keyword("row"),
+                         "align-items": keyword("center"), "height": ul(19), "flex-shrink": number(0),
+                         "margin-left": ul(0 if first else PROMPT_GAP)}, [glyph, words], control=spec)
+
+
+def accept_prompt(doc: Document, ident: str = "prompt-accept", *, first: bool = False) -> dict:
+    """Accept on Enter or the confirm button, its verb the focused control's
+    (a button's `prompt`, Select for any other); it leaves the strip while
+    nothing focused can act."""
+    doc.state[PROMPT_ACCEPT] = {"type": "string", "initial": PROMPT_SELECT}
+    node = prompt(doc, ident, PROMPT_SELECT, key=KEY_ENTER, face="south", input="accept", verb_state=PROMPT_ACCEPT, first=first)
+    doc.bind(ident, "display", {"op": "select", "args": [{"op": "!=", "args": [{"state": PROMPT_ACCEPT}, ""]}, "flex", "none"]})
+    return node
+
+
+def back_prompt(doc: Document, verb: str, ident: str = "prompt-back", *, first: bool = False) -> dict:
+    """Back on Escape or the back button."""
+    return prompt(doc, ident, verb, key=KEY_ESCAPE, face="east", input="back", first=first)
+
+
+def prompt_row(doc: Document, ident: str, prompts: list[dict], *, right: float, top: float, height: float = 19) -> dict:
+    """Prompts in a row whose trailing end stays `right` u from its parent's,
+    as wide as they are, so it covers no control beside it."""
+    unless_touch(doc, ident)
+    first = prompts[0]["properties"]
+    first["margin-left"] = ul(0)
+    return group(ident, {**absolute(top=top, height=height, right=right), "display": keyword("flex"),
+                         "flex-direction": keyword("row"), "align-items": keyword("center")}, prompts)
+
+
+def prompt_riser(doc: Document, ident: str, prompts: list[dict], *, right: float, bottom: float) -> dict:
+    """A home or card's prompts on a raised section of steel glass: a 19 u
+    tab narrowing 5 u at each end toward a prey.rail top edge, in the body of
+    the bar it rises from (black at 0.5), standing on canvas y `bottom` with
+    its trailing end `right` u from its parent's and as wide as its prompts.
+    The section adds no hue and no motion: it arrives and leaves with its
+    bar (section 12.3 principles 3 and 5)."""
+    inset = 5 * U
+    shape = [(inset, 0), ({"fraction": 1, "dp": -inset}, 0), ({"fraction": 1}, {"fraction": 1}), (0, {"fraction": 1})]
+    plate = vector(f"{ident}-plate", {**FULL, **PASSIVE}, [
+        glyphs.path("body", shape, fill=glyphs.solid([0, 0, 0, 0.5])),
+        glyphs.path("rail", [(inset, 0.75), ({"fraction": 1, "dp": -inset}, 0.75)], closed=False,
+                    line=glyphs.stroke(RAIL, 1.53 * U))])
+    prompts[0]["properties"]["margin-left"] = ul(0)
+    unless_touch(doc, ident)
+    return group(ident, {**absolute(right=right, top=bottom - 19, height=19), "display": keyword("flex"),
+                         "flex-direction": keyword("row"), "align-items": keyword("center"),
+                         "padding-left": ul(14), "padding-right": ul(12)}, [plate, *prompts])
+
+
+def back_glyph(doc: Document, x: float, y: float, ident: str = "prompt-back-key") -> dict:
+    """Back's glyph before a frame's Return link on its bottom title bar,
+    which is Back's verb and target (the Options page's construction)."""
+    glyph = glyphs.prompt_glyph(doc, f"{ident}-glyph", key_name=KEY_ESCAPE, face="east", size_dp=PROMPT_GLYPH_DP)
+    node = group(ident, {**absolute(x, y, 24, 19), "display": keyword("flex"), "flex-direction": keyword("row"),
+                         "align-items": keyword("center"), **PASSIVE}, [glyph])
+    unless_touch(doc, ident)
+    return node
+
+
+PAGE_BACK_BOX = (66, 432, 160, 19)      # a page's Return link, after Back's glyph at 40 (the Options page's)
+
+
+def page_foot(doc: Document, prompts: list[dict] = ()) -> tuple:
+    """A full page's bottom title bar's prompts: Back's glyph before Return to
+    Main Menu, and `prompts` at the bar's trailing end."""
+    foot = [back_glyph(doc, 40, 432)]
+    if prompts:
+        foot.append(prompt_row(doc, "prompts", list(prompts), right=46, top=432))
+    return tuple(foot)
+
+
 # ------------------------------------------------------- the arc of hooks
 
 ARC_D = "M61.5 104C55 175 53 235 64 275C76 320 105 375 140 415C158 435 175 449 192 461"
@@ -745,8 +886,13 @@ def small_frame(doc: Document, ident: str, title_key: str, title_scale: float, t
     title = label(f"{ident}-title", title_key, (32, 8, 312, 24), DISPLAY, title_scale, TEXT_NAV, shadow=True,
                   ty=title_ty)
     foot_bar = title_bar(f"{ident}-foot-bar", (32, 243, 312, 19), inverted=True)
-    back = link(doc, f"{ident}_back", RETURN_KEY, (32 + 19, 243, 250, 19), event=f"{ident}Hide", scale=0.40, ty=-6)
-    inner = group(f"{ident}-contents", absolute(0, 0, sw, sh), [top_bar, *title, foot_bar, *contents, back])
+    # The bottom title bar's prompts: Back's glyph before Return to Main Menu,
+    # set at the Options page's 0.30 to leave Select room at the trailing end.
+    back = link(doc, f"{ident}_back", RETURN_KEY, (58, 243, 160, 19), event=f"{ident}Hide", scale=OPT_FOOT_SCALE, ty=-5,
+                prompt=PROMPT_BACK)
+    prompts = [back_glyph(doc, 34, 243, f"{ident}-back-key"),
+               prompt_row(doc, f"{ident}-prompts", [accept_prompt(doc, f"{ident}-accept")], right=40, top=243)]
+    inner = group(f"{ident}-contents", absolute(0, 0, sw, sh), [top_bar, *title, foot_bar, *contents, back, *prompts])
     return group(ident, {**absolute(bx, by, bw, bh), "overflow": keyword("hidden"), "display": keyword("none")},
                  [*parts, inner], modal={"initialFocus": focus, "back": f"{ident}Hide"})
 
@@ -914,10 +1060,15 @@ def home_document(ident: str, in_game: bool) -> dict:
 
     bx, by, bw, bh = BOTTOM_BAR
     bottom = group("bottom", absolute(bx, by, bw, bh), [*frame_parts(doc, "bottom", 0.5, 7, upper=False), *bottom_links])
+    # Select and Back (Exit on the title, which asks first; Resume in a game)
+    # on a section raised from the bar's body at its trailing end, inside the
+    # lower claw.
+    riser = prompt_riser(doc, "prompts", [accept_prompt(doc), back_prompt(doc, PROMPT_RESUME if in_game else PROMPT_EXIT)],
+                         right=CANVAS_W - (bx + bw - CLAW_W), bottom=by + 7)
     # The navigation and the bottom bar hide the moment a frame starts to grow
     # and show again when it is back in the bar (section 8).
     home = group("home", {**absolute(0, 0, CANVAS_W, CANVAS_H), "opacity": number(1), "display": keyword("block")},
-                 [arc(), *entries, bottom])
+                 [arc(), *entries, bottom, riser])
     doc.bind("home", "display", {"op": "select", "args": [
         {"op": "||", "args": [{"state": "page.open"}, {"state": "home.released"}]}, "none", "block"]})
     # The stock menu shows its navigation at once as the backdrop fades in
@@ -1149,7 +1300,7 @@ def full_page(doc: Document, title_key: str, contents: list[dict], back: str, fo
             *label("page-title", title_key, (32, 8, 556, 24), DISPLAY, 0.55, TEXT_NAV, shadow=True, ty=-8)]),
         title_bar("page-foot-bar", (32, 432, 556, 19), inverted=True),
         *contents,
-        link(doc, "page_back", RETURN_KEY, back_box, action=back, scale=back_scale, ty=-6,
+        link(doc, "page_back", RETURN_KEY, back_box, action=back, scale=back_scale, ty=-6, prompt=PROMPT_BACK,
              **({"navigation": back_navigation} if back_navigation else {})),
         *foot,
     ])
@@ -1246,12 +1397,13 @@ def scrollbar(doc: Document, ident: str, viewport: str, box, key: str, step: flo
 
 
 def list_row(doc: Document, prefix: str, index: int, width: float, columns: list[tuple], scale: float,
-             chosen: list[dict]) -> dict:
+             chosen: list[dict], verb: str | None = None) -> dict:
     """One of the list's rows: a save's name, date and time in the stock
     columns, in prey.text.list. The selected row carries prey.list.selection
     and its outline; the pointer brightens a row's text toward white, and
     focus adds the outline at full prey.rail. The first Accept selects the
-    save and Accept on the selected save runs `chosen`."""
+    save and Accept on the selected save runs `chosen`; Accept's prompt
+    names `verb` there and Select before."""
     ident, key = f"row-{index}", f"{prefix}.row{index}"
     for field in ("context", "name", "location", "date", "time"):
         doc.state[f"{key}.{field}"] = {"type": "string", "initial": ""}
@@ -1278,7 +1430,8 @@ def list_row(doc: Document, prefix: str, index: int, width: float, columns: list
         {"op": "action", "action": "select"}]}]
     row = group(ident, {"position": keyword("relative"), "display": keyword("none"), "width": ul(width), "height": ul(ROW_H),
                         "flex-shrink": number(0)}, [band, rim, *cells],
-                control=control(PLACEHOLDER, ids, event=event, context={"state": f"{key}.context"}))
+                control=control(PLACEHOLDER, ids, event=event, context={"state": f"{key}.context"},
+                                **({"prompt": {"op": "select", "args": [selected, verb, PROMPT_SELECT]}} if verb else {})))
     doc.bind(ident, "display", {"op": "select", "args": [{"op": "<", "args": [save, {"state": f"{prefix}.count"}]}, "block", "none"]})
     return row
 
@@ -1299,7 +1452,8 @@ def pager_row(doc: Document, ident: str, key: str, action: str, width: float, sc
 
 
 def save_table(doc: Document, prefix: str, origin, heads: list[tuple], boxes: list[tuple], frames: list[tuple],
-               viewport_box, bar_box, columns: list[tuple], scale: float, chosen: list[dict], list_key: str) -> list[dict]:
+               viewport_box, bar_box, columns: list[tuple], scale: float, chosen: list[dict], list_key: str,
+               verb: str | None = None) -> list[dict]:
     """The saves table both pages share: the Name, Date and Time headings in
     white on prey.list.wash cells, the column boxes under them, the two
     picture frames round the headings and the list, and the list with its
@@ -1331,7 +1485,7 @@ def save_table(doc: Document, prefix: str, origin, heads: list[tuple], boxes: li
     for index, box in enumerate(frames):
         nodes.append(picture_frame(f"{prefix}-frame{index}", place(box)))
     width = viewport_box[2]
-    rows = [list_row(doc, prefix, index, width, columns, scale, chosen) for index in range(ROWS)]
+    rows = [list_row(doc, prefix, index, width, columns, scale, chosen, verb) for index in range(ROWS)]
     newer = pager_row(doc, "page-newer", "#str_231425", "newer", width, scale, {"op": ">", "args": [{"state": f"{prefix}.first"}, 0]})
     older = pager_row(doc, "page-older", "#str_231426", "older", width, scale, {"op": "<", "args": [
         {"op": "+", "args": [{"state": f"{prefix}.first"}, ROWS]}, {"state": f"{prefix}.count"}]})
@@ -1376,7 +1530,7 @@ def load_game_document() -> dict:
         frames=[(-2, -3, 403, 24), (-2, 21, 403, 300)],
         viewport_box=(0, 25, 384, 292), bar_box=(384, 22, 16, 300),
         columns=[("name", 10, 232), ("date", 248, 66), ("time", 320, 62)], scale=0.31,
-        chosen=[{"op": "call", "event": "loadRequested"}], list_key="#str_20127")
+        chosen=[{"op": "call", "event": "loadRequested"}], list_key="#str_20127", verb=PROMPT_LOAD)
     chosen = {"op": ">=", "args": [{"state": "load.selected"}, 0]}
     shot_box = (page_x + 430, page_y + 40, 105, 80)
     shot = picture("load-shot", RETAINED_GENERIC_SHOT, {**absolute(*shot_box), "background-color": colour([0, 0, 0, 1]), **PASSIVE},
@@ -1394,9 +1548,18 @@ def load_game_document() -> dict:
     ])
     shown_when(doc, info, chosen)
     load = button(doc, "load_go", "#str_20131", (page_x + 430, page_y + 260, 105, 25), event="loadRequested", scale=0.33,
-                  enabled=chosen, context={"state": "load.context"})
+                  enabled=chosen, context={"state": "load.context"}, prompt=PROMPT_LOAD)
     delete = button(doc, "load_delete", "#str_20132", (page_x + 430, page_y + 290, 105, 25), event="deleteRequested",
-                    scale=0.33, enabled=chosen, context={"state": "load.context"})
+                    scale=0.33, enabled=chosen, context={"state": "load.context"}, prompt=PROMPT_DELETE)
+    # The west button deletes the chosen save, as Delete does; its prompt is a
+    # controller's alone, as the keyboard has Delete's button, and gives way
+    # while Accept names Delete itself.
+    doc.events["onSecondary"] = [{"op": "if", "condition": chosen, "then": [{"op": "call", "event": "deleteRequested"}]}]
+    remove = prompt(doc, "prompt-delete", PROMPT_DELETE, face="west", event="deleteRequested")
+    doc.bind("prompt-delete", "display", {"op": "select", "args": [
+        {"op": "&&", "args": [chosen, {"op": "&&", "args": [{"op": "!=", "args": [{"state": glyphs.PROMPT_GLYPHS}, 0]},
+                                                            {"op": "!=", "args": [{"state": PROMPT_ACCEPT}, PROMPT_DELETE]}]}]},
+        "flex", "none"]})
     # Why a save could not be loaded or deleted, under the buttons.
     error = shown_when(doc, group("load-error", absolute(page_x + 415, page_y + 322, 135, 46), bound(doc, label(
         "load-error-text", PLACEHOLDER, (0, 0, 135, 46), BODY, 0.25, TEXT_LABEL, wrap=True, shadow=True), "load.error")),
@@ -1406,7 +1569,8 @@ def load_game_document() -> dict:
               "then": [{"op": "focus", "control": "row-0"}]}]
     contents = [box_fill("load-wash", (page_x, page_y, 555, 370), PAGE_WASH), *table, shot,
                 picture_frame("load-shot-frame", shot_box), info, load, delete, error]
-    page = full_page(doc, "#str_20127", contents, "loadBack", focus)
+    page = full_page(doc, "#str_20127", contents, "loadBack", focus, foot=page_foot(doc, [remove, accept_prompt(doc)]),
+                     back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
     dialogs = [confirm(doc, "loadModal", "#str_20329", "#str_20260", "save"),
                confirm(doc, "deleteModal", "#str_20330", "#str_20132", "delete")]
     return page_document(doc, page, dialogs)
@@ -1481,11 +1645,13 @@ def save_game_document() -> dict:
     caption = label("save-name-caption", "#str_41168", (page_x + 10, page_y + 355, 262, 22), BODY, 0.26, TEXT_BUTTON, align="left",
                     shadow=True)
     save = button(doc, "save_go", "#str_20334", (page_x + 300, page_y + 332, 145, 25), event="saveRequested", scale=0.33,
+                  prompt=PROMPT_SAVE,
                   enabled={"op": "||", "args": [{"op": "!=", "args": [{"state": "save.name"}, ""]},
                                                 {"state": "ui.numberDraftsPending"}]})
     contents = [*table, picture_frame("save-name-frame", (page_x + 9, page_y + 334, 262, 22)), field, *caption, save]
     # Each arrival focuses the name, ready for typing, as the stock page's field is.
-    page = full_page(doc, "#str_20333", contents, "saveBack", [{"op": "focus", "control": "save-name"}])
+    page = full_page(doc, "#str_20333", contents, "saveBack", [{"op": "focus", "control": "save-name"}],
+                     foot=page_foot(doc, [accept_prompt(doc)]), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
     doc.events["noticeModalNo"] = [{"op": "action", "action": click}, {"op": "call", "event": "noticeModalHide"}]
     dialogs = [confirm(doc, "overwriteModal", "#str_20331", "#str_20125", "overwrite", detail="save.target"),
                dialog(doc, "noticeModal", {"state": "save.notice"}, [("ok", OK_KEY, "noticeModalNo")])]
@@ -1670,7 +1836,8 @@ def credits_document() -> dict:
     doc.timeline("creditsRoll", total, tracks, iterations=0, essential=True)
     window = group("credits-window", {**absolute(*CREDITS_WINDOW), "overflow": keyword("hidden"), **PASSIVE}, [
         group("credits-sheet", {**absolute(0, 0, CREDITS_WINDOW[2], CREDITS_SHEET), **PASSIVE}, sheet)])
-    page = full_page(doc, "#str_20017", [window], "creditsBack", [{"op": "focus", "control": "page_back"}])
+    page = full_page(doc, "#str_20017", [window], "creditsBack", [{"op": "focus", "control": "page_back"}],
+                     foot=page_foot(doc), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
     doc.events["onActivate"].append({"op": "playTimeline", "timeline": "creditsRoll"})
     return page_document(doc, page, [])
 
@@ -2818,8 +2985,12 @@ def foot_prompt(doc: Document, ident: str, x: float, glyph: dict, verb_key: str 
         if verb_state:
             doc.bind(f"{ident}-verb", "text", {"state": verb_state})
         children.append(verb_node)
+    # Like every prompt strip, it steps aside while a finger was the latest input.
+    keys = group(f"{ident}-keys", {"position": keyword("relative"), "display": keyword("flex"), "flex-direction": keyword("row"),
+                                   "align-items": keyword("center"), **PASSIVE}, children)
+    unless_touch(doc, f"{ident}-keys")
     return group(ident, {**absolute(x, 432, 150, 19), "display": keyword("flex"), "flex-direction": keyword("row"),
-                         "align-items": keyword("center"), **PASSIVE}, children)
+                         "align-items": keyword("center"), **PASSIVE}, [keys])
 
 
 def options_document() -> dict:
@@ -3884,7 +4055,7 @@ def multiprey_document() -> dict:
     contents = [*mp_page_shade("book", MP_BOOK), *furniture, *books, *tabs]
     page = full_page(doc, "#str_20135", contents, "multiplayerBack",
                      [{"op": "setState", "values": {"tab.top": MP_FIND_TAB}}, {"op": "focus", "control": find_first}],
-                     alpha=0.5, back_scale=0.4)
+                     alpha=0.5, foot=page_foot(doc, [accept_prompt(doc)]), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
     return page_document(doc, page, [])
 
 
@@ -4163,6 +4334,10 @@ def card_document() -> dict:
          "else": [{"op": "focus", "control": "chat-field"}]}]
     doc.events["release"] = []
     doc.events["onBack"] = [{"op": "action", "action": "mpClose"}]
+    # Select and Back (Resume, closing the card on the match) on a raised
+    # section under the card's trailing button.
+    nodes.append(prompt_riser(doc, "prompts", [accept_prompt(doc), back_prompt(doc, PROMPT_RESUME)],
+                              right=CANVAS_W - (bx + CARD_BOX[2]) + 2, bottom=by + CARD_BOX[3] + 25))
     stage = group("stage", STAGE, [group("page", {**FULL}, nodes)])   # a choice unfolds within the page
     root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, [stage])
     return doc.build(root)
@@ -4201,12 +4376,18 @@ def death_document() -> dict:
         death_button(doc, "death_restart", "#str_20643", "#str_20647", 280, "deathRestart", around(1)),
         death_button(doc, "death_menu", "#str_20644", "#str_20018", 330, "deathMenu", around(2)),
     ]
-    # The frame's two title bars carry no text on this screen.
+    # The frame's two title bars carry no text on this screen; the bottom one
+    # carries Select's prompt, centred, since the screen has no Back.
     frame = group("death-frame", {**absolute(172, 184, 280, 220), **PASSIVE}, [
         *frame_parts(doc, "death-frame", 0.7, 7, ends=20),
         title_bar("death-bar-top", (32, 7, 215, 19)),
         title_bar("death-bar-foot", (32, 194, 215, 19), inverted=True)])
-    death = group("death", {**absolute(0, 0, CANVAS_W, CANVAS_H), "opacity": number(0)}, [frame, *buttons])
+    accept = accept_prompt(doc, first=True)
+    unless_touch(doc, "death-prompts")
+    prompts = group("death-prompts", {**absolute(172 + 32, 184 + 194, 215, 19), "display": keyword("flex"),
+                                      "flex-direction": keyword("row"), "align-items": keyword("center"),
+                                      "justify-content": keyword("center")}, [accept])
+    death = group("death", {**absolute(0, 0, CANVAS_W, CANVAS_H), "opacity": number(0)}, [frame, *buttons, prompts])
     doc.timeline("deathOpen", DEATH_FADE_AT + DEATH_FADE_MS, [track("death", "opacity", [
         (0, number(0)), (1, number(0)), (DEATH_FADE_AT, number(0)), (DEATH_FADE_AT + DEATH_FADE_MS, number(1))])])
     doc.events["onActivate"] = [{"op": "playTimeline", "timeline": "deathOpen"}, {"op": "focus", "control": names[0]}]

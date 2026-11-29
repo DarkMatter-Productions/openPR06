@@ -1271,6 +1271,14 @@ struct idUserInterfaceRetained::Impl {
 				state.SetBool(swapped,swap); changed.emplace(swapped,swap);
 			}
 		}
+		// openPR06: a finger used last hides the prompt strips, which name keys.
+		static const char* const touch = "prompt.touch";
+		if (document.Model().state.contains(touch)) {
+			const bool finger = RetainedUI_PromptTouch();
+			if (!state.FindKey(touch) || state.GetBool(touch) != finger) {
+				state.SetBool(touch,finger); changed.emplace(touch,finger);
+			}
+		}
 		// Accept's verb follows focus in the same frame (section 13.4): the
 		// focused button's own, the document's declared verb for any other
 		// control, or empty while nothing focused can be activated.

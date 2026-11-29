@@ -208,6 +208,9 @@ public:
 	// cursor and leave nothing lit where the finger lifted (section 13.6).
 	static void			NotePointerSource( bool touch );
 	static bool			LastPointerWasTouch( void );
+	// openPR06: whether a finger was the latest input of all, no key, mouse
+	// or controller since: menu prompts, which name keys, then step aside.
+	static bool			LastInputWasTouch( void );
 	// Menus on a controller (section 13.5): whether east confirms and south
 	// goes back, as Nintendo layouts do by default and in_swapConfirmBack can
 	// force either way, and a menu key with that swap applied.

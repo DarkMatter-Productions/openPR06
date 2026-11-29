@@ -207,6 +207,9 @@ enum keyInputFamily_t {
 
 static keyInputFamily_t key_lastInputFamily = KEY_INPUT_FAMILY_DESKTOP;
 static bool key_lastPointerTouch = false;
+// openPR06: the latest key down came from the keyboard (not a mouse button,
+// which a finger routed as the pointer also presses, nor a controller).
+static bool key_lastInputKeyboard = false;
 
 static bool Key_IsValidKeyNum( int keynum ) {
 	return keys != NULL && keynum >= 0 && keynum < MAX_KEYS;
@@ -340,6 +343,19 @@ void idKeyInput::NotePointerSource( bool touch ) {
 
 bool idKeyInput::LastPointerWasTouch( void ) {
 	return key_lastPointerTouch;
+}
+
+/*
+===================
+idKeyInput::LastInputWasTouch
+
+openPR06: a finger was the latest input. A touch presses the primary mouse
+button, so the desktop family holds; a keyboard key or a controller since
+ends it, and so does the mouse, which notes its own pointer source.
+===================
+*/
+bool idKeyInput::LastInputWasTouch( void ) {
+	return key_lastInputFamily == KEY_INPUT_FAMILY_DESKTOP && key_lastPointerTouch && !key_lastInputKeyboard;
 }
 
 /*
@@ -1191,13 +1207,19 @@ Key_TestPromptDevice_f
 
 openQ4: testPromptDevice controller|desktop sets the device the prompts name
 until the next real input, so headless captures can show controller glyphs.
+openPR06 adds touch: a finger as the latest input, which hides the prompts.
 ============
 */
 static void Key_TestPromptDevice_f( const idCmdArgs &args ) {
 	if ( args.Argc() == 2 ) {
-		key_lastInputFamily = idStr::Icmp( args.Argv( 1 ), "controller" ) == 0 ? KEY_INPUT_FAMILY_CONTROLLER : KEY_INPUT_FAMILY_DESKTOP;
+		const bool controller = idStr::Icmp( args.Argv( 1 ), "controller" ) == 0;
+		const bool touch = idStr::Icmp( args.Argv( 1 ), "touch" ) == 0;
+		key_lastInputFamily = controller ? KEY_INPUT_FAMILY_CONTROLLER : KEY_INPUT_FAMILY_DESKTOP;
+		key_lastPointerTouch = touch;
+		key_lastInputKeyboard = !controller && !touch;
 	}
-	common->Printf( "prompt device: %s\n", key_lastInputFamily == KEY_INPUT_FAMILY_CONTROLLER ? "controller" : "desktop" );
+	common->Printf( "prompt device: %s\n", key_lastInputFamily == KEY_INPUT_FAMILY_CONTROLLER ? "controller" :
+		idKeyInput::LastInputWasTouch() ? "touch" : "desktop" );
 }
 
 /*
@@ -1486,6 +1508,7 @@ void idKeyInput::PreliminaryKeyEvent( int keynum, bool down ) {
 		// is a controller in the player's hand, and prompts must name its buttons
 		const bool vrPointer = Key_IsMouseKey( keynum ) && VR_HasInputFocus();
 		key_lastInputFamily = ( Key_IsControllerKey( keynum ) || vrPointer ) ? KEY_INPUT_FAMILY_CONTROLLER : KEY_INPUT_FAMILY_DESKTOP;
+		key_lastInputKeyboard = !Key_IsControllerKey( keynum ) && !Key_IsMouseKey( keynum );
 	}
 
 #ifdef ID_DOOM_LEGACY
@@ -1608,7 +1631,7 @@ void idKeyInput::Init( void ) {
 	cmdSystem->AddCommand( "resetController", Key_ResetController_f, CMD_FL_SYSTEM, "restores the controller's shipped bindings and settings; keyboard and mouse are left alone" );
 	cmdSystem->AddCommand( "resetKeyboardMouse", Key_ResetKeyboardMouse_f, CMD_FL_SYSTEM, "restores the keyboard's and mouse's shipped bindings and the mouse settings; the controller is left alone" );
 	cmdSystem->AddCommand( "listBinds", Key_ListBinds_f, CMD_FL_SYSTEM, "lists key bindings" );
-	cmdSystem->AddCommand( "testPromptDevice", Key_TestPromptDevice_f, CMD_FL_SYSTEM | CMD_FL_CHEAT, "sets the device prompts name until the next input: controller or desktop" );
+	cmdSystem->AddCommand( "testPromptDevice", Key_TestPromptDevice_f, CMD_FL_SYSTEM | CMD_FL_CHEAT, "sets the device prompts name until the next input: controller, desktop or touch" );
 }
 
 /*

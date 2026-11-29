@@ -34,6 +34,8 @@ The game's tips ("Press C to crouch") show the key of the device you used last: 
 
 The retained interface (`ui_retained 1`, the default) adds **Mouse** and **Controller** tabs to Options -> Controls: acceleration, always run, toggle crouch, stick dead zone, look and move curves, invert look, trigger press point, rumble, gyro, touchpad, button prompt style and swapped confirm and back. Bound keys show as keycap, mouse and controller glyphs, and controllers have default bindings (`basepr/openpr06_bindings.cfg`). PREY's stock menus (`ui_retained 0`) have only the binding pages.
 
+Every retained menu also names the keys it answers along its foot: Select and Back, and a page's own action such as Load, Delete or Save. Each shows the device you used last, the keyboard's Enter and Esc keys or your controller's buttons in its style (**Button Prompt Style**), with confirm and back trading places when **Swap Confirm/Back** is in effect or a Nintendo controller is in use. Clicking a prompt does what its key does. On a touch screen the prompts hide until you press a key or use a mouse or controller again.
+
 ## Weapon Wheel
 
 Hold **Weapon Wheel** (`_weaponWheel`; **Q**, and **LB** on a controller, by default) to see Tommy's seven weapons on a ring. Point at one and let go to equip it. A quick tap instead switches back to the weapon you held before, without showing the wheel.

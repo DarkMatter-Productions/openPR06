@@ -2053,6 +2053,58 @@ Tommy's three New Game portraits, which are pictures, not furniture.
 - With reduced motion (`ui_retainedReducedMotion`) the retained interface
   applies the end of each move at once.
 
+#### Prompts
+
+Every retained menu names the keys it answers along its foot (principle 5
+of section 12.3), as the Options page did first. A prompt is the glyph of
+the device in use and a verb in the display face at 0.27 in
+`prey.text.bottom`; nothing adds a hue.
+
+- **Device.** The engine publishes the device to each document that declares
+  it (`UserInterfaceRetained.cpp` `PublishPromptGlyphs`), in the frame it
+  changes. On the keyboard and mouse, `prompt.glyphs` is 0 and the glyph is
+  the keycap: Enter, Esc. A controller's latest input sets 1 to 5 for its
+  family (Xbox, PlayStation, Nintendo, Steam Deck, generic), the family SDL
+  reports or `in_promptStyle` forces, and the glyph is that family's button
+  that does the same in menus: south for Accept, east for Back, west for a
+  page's secondary action. While menus confirm on east (`prompt.swapped`, a
+  Nintendo pad or Swap Confirm/Back), Accept shows east and Back south. While
+  a finger was the latest input, no key or mouse since
+  (`idKeyInput::LastInputWasTouch`, published as `prompt.touch`), every prompt
+  strip hides: a finger has no keys and taps the controls themselves.
+- **Accept** follows focus: the focused button's verb where it names one
+  (Load, Delete, Save; Back on a Return to Main Menu link), Select
+  elsewhere, and nothing while no focused control can act (`prompt.accept`,
+  `Runtime::AcceptPrompt`). A list row that already holds the choice names
+  what Accept does with it (Load on Load Game); one that does not names
+  Select, which chooses it.
+- **Feedback.** At rest a glyph stands at 0.85. The pointer brightens a
+  prompt's verb to `prey.text.navHover` and lights its glyph, as a bottom-bar
+  action brightens; a press whitens it and sinks it 1 u. A click gives the
+  prompt's key: Accept acts on the focused control and never takes the focus,
+  Back is Back ([prompt controls](ui/interaction.md#prompt-controls)).
+- **Home.** The title and the pause carry Select and Back (Exit on the title,
+  which asks first; Resume on the pause) on a section raised from the bottom
+  bar: a 19 u tab of the bar's body, black at 0.5, narrowing 5 u at each end
+  toward a `prey.rail` top edge, standing on the bar's body inside its lower
+  claw and as wide as its prompts. It hides with the bar when a frame grows.
+- **Frames and pages.** A frame's or full page's bottom title bar sets Back's
+  glyph before Return to Main Menu, which is Back's verb and target, and the
+  page's other prompts at its trailing end. Return to Main Menu is drawn at
+  the Options page's 0.30 wherever prompts share its bar. New Game, Mods,
+  Exit and Quit Game carry Select; Save Game and MultiPrey carry Accept; Load
+  Game carries Accept and, for a controller while a save is chosen, the west
+  button's Delete, which gives way while Accept names Delete itself; Credits
+  carries Back's glyph alone. Options keeps its own bar (below).
+- **Death screen.** Its bottom title bar, empty on the stock screen, carries
+  Select, centred; the screen has no Back.
+- **Multiplayer menu.** Select and Resume (Back closes the card on the match)
+  on the raised section under the card's trailing button.
+- The message boxes, the chat line and the connecting screen carry none:
+  their buttons, field or single action say what Enter and Escape do.
+- Captures: `testPromptDevice controller|desktop|touch` stands in for the
+  device until the next real input, and `in_promptStyle` forces the family.
+
 #### Load Game and Save Game
 
 Each is the stock page rebuilt at the stock rectangles (section 9): the
@@ -2340,10 +2392,13 @@ remastered-HUD settings, which no Prey HUD document reads yet, and HRTF
   (`prompt.glyphs`; south and east trade places while Swap Confirm/Back is in
   effect, `prompt.swapped`): Back (Escape or east) before Return to Main
   Menu; Accept (Enter or south) with the focused control's verb, Change on a
-  binding row and Select elsewhere (`prompt.accept`); Clear (Delete or west)
+  binding row, Back on Return to Main Menu and Select elsewhere
+  (`prompt.accept`); Clear (Delete or west)
   while a binding row has the focus; and north before Reset to defaults,
   shown for a controller only. Q and E, or the bumpers, are drawn at the
-  ends of the top tabs; a controller's triggers above the side tabs.
+  ends of the top tabs; a controller's triggers above the side tabs. The
+  bar's prompts hide while a finger was the latest input, as every prompt
+  strip does ([prompts](#prompts)).
 - **Keys.** The arrow keys and a controller step down and up each column in
   reading order. Up from a column's first control reaches its own top tab;
   Left from the first column reaches the side tab that shows the page; a

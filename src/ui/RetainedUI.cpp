@@ -2513,6 +2513,8 @@ bool RetainedUI_IsOpen() { return applicationOpen.load(std::memory_order_acquire
 // the HUD's prompts use, which in_promptStyle forces when a remapping layer
 // hides the real device (Sys_SDL_GamepadGlyphFamily: 0 generic, 1-4 a family).
 bool RetainedUI_PromptSwapped() { return idKeyInput::MenuConfirmSwapped(); }
+// openPR06: a finger was the latest input, so the prompt strips step aside.
+bool RetainedUI_PromptTouch() { return idKeyInput::LastInputWasTouch(); }
 int RetainedUI_PromptGlyphs() {
 	if (!idKeyInput::LastInputWasController()) return 0;
 	int family = 0;

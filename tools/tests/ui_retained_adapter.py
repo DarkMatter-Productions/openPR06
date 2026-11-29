@@ -732,6 +732,8 @@ int promptGlyphsValue=0;
 int RetainedUI_PromptGlyphs() { return promptGlyphsValue; }
 bool promptSwappedValue=false;
 bool RetainedUI_PromptSwapped() { return promptSwappedValue; }
+bool promptTouchValue=false;
+bool RetainedUI_PromptTouch() { return promptTouchValue; }
 static std::vector<std::string> precachedImages;
 void RetainedUI_PrecacheImage(const std::string& source,bool) { precachedImages.push_back(source); }
 bool RetainedUI_DrawViewRoot(retainedUIView_t* view,const openq4::ui::Viewport&) {
@@ -2833,6 +2835,30 @@ static void CheckPromptSwapped() {
     }
     modelTemplate=original;promptSwappedValue=false;
 }
+// prompt.touch follows the finger the same way (openPR06): once per change,
+// before the frame draws, and only to a document that declares it.
+static void CheckPromptTouch() {
+    assert(views.empty());const auto original=modelTemplate;
+    consoleObject.open=false;windowFocused=true;promptTouchValue=true;
+    {
+        idUserInterfaceRetained gui;assert(gui.InitFromFile("test.rui"));gui.Activate(true,0);gui.Redraw(0);
+        assert(!Live().state.contains("prompt.touch"));
+    }
+    modelTemplate.state["prompt.touch"]={false,""};promptTouchValue=false;
+    {
+        idUserInterfaceRetained gui;assert(gui.InitFromFile("test.rui"));gui.Activate(true,0);
+        auto& runtime=Live();
+        const auto published=[&]{size_t n=0;for(const auto& call:runtime.stateCalls)if(call.size()==1 && call.contains("prompt.touch"))++n;return n;};
+        gui.Redraw(0);
+        assert(published()==1 && !std::get<bool>(runtime.state.at("prompt.touch")));
+        gui.Redraw(0);assert(published()==1);
+        promptTouchValue=true;gui.Redraw(0);
+        assert(published()==2 && std::get<bool>(runtime.state.at("prompt.touch")) && gui.GetStateBool("prompt.touch"));
+        promptTouchValue=false;gui.Redraw(0);
+        assert(published()==3 && !gui.GetStateBool("prompt.touch"));
+    }
+    modelTemplate=original;promptTouchValue=false;
+}
 // prompt.accept carries Accept's verb for the focused control (section 13.4)
 // before the frame draws, once per change: the runtime's answer for the
 // document's declared verb, and empty while nothing focused can act; a
@@ -3184,6 +3210,7 @@ int main() {
     CheckSounds();
     CheckPromptGlyphs();
     CheckPromptSwapped();
+    CheckPromptTouch();
     CheckPromptAccept();
     CheckConfirmSwap();
     std::puts("Retained adapter: Number diagnostic transport, delayed numeric identity and readback-before-acknowledgement; exactly-once Apply-and-exit receipts after complete queued batches, stationary wheel/pointer handoff, immutable value proposals/acknowledgements, authoritative settings return and authored Back, settings capability/draw ownership and state/lifecycle boundaries, ordered event/FIFO publication, restore suppression, pending dictionary, presentation delegation, framed saves, input suspension and cursor mapping passed");
