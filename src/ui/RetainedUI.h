@@ -4,6 +4,7 @@
 #include <vector>
 #include "retained/DocumentEdit.h"
 #include "retained/InterfaceVariant.h"
+#include "RetainedUIInput.h"
 
 namespace openq4::ui { class Runtime; class Document; struct Viewport; struct Diagnostic; }
 namespace openq4::ui { struct RuntimeDocumentOptions; }
@@ -93,12 +94,6 @@ void RetainedUI_SetInitializationContinues(bool continues);
 void RetainedUI_EndInitialization();
 
 struct sysEvent_s;
-struct retainedUIInput_t {
-	enum kind_t : int { KEY, POINTER, POINTER_BUTTON, FOCUS, POINTER_LEAVE, CANCEL } kind = KEY;
-	int source = 0, key = 0;
-	int down = 0, repeated = 0;
-	float x = 0, y = 0;
-};
 
 void RetainedUI_Init();
 void RetainedUI_Shutdown();

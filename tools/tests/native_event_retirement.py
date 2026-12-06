@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parents[2]
 FILES=['src/sys/EventRetirement.h','src/sys/win32/win_main.cpp','src/sys/posix/posix_main.cpp',
     'src/framework/EventLoop.h','src/framework/EventLoop.cpp','src/sys/sdl3/InputDisposition.h','src/sys/sdl3/sdl3_backend.cpp',
     'src/framework/NativeInputRoute.h','src/framework/NativeInputRoute.cpp','src/ui/retained/TextInputBroker.h',
-    'src/ui/retained/TextInput.h','src/ui/retained/NativeTextDocument.h','src/sys/EventDisposition.h','src/sys/EventDisposition.cpp',
+    'src/ui/retained/TextInput.h','src/ui/retained/NativeTextDocument.h','src/ui/RetainedUIInput.h','src/sys/EventDisposition.h','src/sys/EventDisposition.cpp',
     'src/sys/EventQueueContinuity.h','src/sys/EventQueueContinuity.cpp','src/sys/KeyEventMetadata.h','src/sys/sys_public.h','src/framework/KeyInput.h',
     'tools/tests/native/NativeEventRetirementTest.cpp','tools/tests/native_event_retirement.py','tools/tests/sys_event_queue_ownership.py',
     'tools/tests/filesystem_case_segments.py','tools/tests/sdl3_input_disposition.py']

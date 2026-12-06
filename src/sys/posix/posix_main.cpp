@@ -495,6 +495,7 @@ EVENT LOOP
 #include "../EventQueueContinuity.h"
 #include "../EventDisposition.h"
 #include "../EventRetirement.h"
+#include "../../ui/RetainedUIInput.h"
 
 #define	MAX_QUED_EVENTS		256
 #define	MASK_QUED_EVENTS	( MAX_QUED_EVENTS - 1 )
@@ -533,6 +534,38 @@ ptr should either be null, or point to a block of data that can be freed later
 void Posix_QueEvent( sysEventType_t type, int value, int value2,
 				  int ptrLength, void *ptr ) {
 	sysEvent_t *ev;
+
+	// A high-rate mouse, or the retained settings pointer, can deliver hundreds
+	// of samples during one menu hitch, and the queue holds 256 events.
+	// Consecutive motion folds into the sample still waiting, so a hitch
+	// overflows the queue far less often. A sample a consumer already tracks
+	// (a disposition tag or retirement serial) is never changed.
+	if ( eventHead > eventTail && ptrLength >= 0 ) {
+		const int prevSlot = ( eventHead - 1 ) & MASK_QUED_EVENTS;
+		sysEvent_t *prev = &eventQue[prevSlot];
+		const bool prevOwned = eventDispositionTags[prevSlot].Empty() && eventRetirementSerials[prevSlot] == 0;
+		if ( prevOwned && type == SE_MOUSE && ptr == NULL && ptrLength == 0 &&
+				prev->evType == SE_MOUSE && prev->evPtr == NULL ) {
+			prev->evValue += value;
+			prev->evValue2 += value2;
+			return;
+		}
+		// Retained pointer moves of the same input generation: the newest
+		// position replaces the one waiting.
+		if ( prevOwned && type == SE_RETAINED_UI && ptr != NULL &&
+				prev->evType == SE_RETAINED_UI && prev->evPtr != NULL &&
+				prev->evValue == value &&
+				ptrLength == static_cast<int>( sizeof( retainedUIInput_t ) ) &&
+				prev->evPtrLength == ptrLength ) {
+			const retainedUIInput_t *input = static_cast<const retainedUIInput_t *>( ptr );
+			retainedUIInput_t *waiting = static_cast<retainedUIInput_t *>( prev->evPtr );
+			if ( input->kind == retainedUIInput_t::POINTER && waiting->kind == retainedUIInput_t::POINTER ) {
+				*waiting = *input;
+				Mem_Free( ptr );
+				return;
+			}
+		}
+	}
 
 	ev = &eventQue[eventHead & MASK_QUED_EVENTS];
 	if (eventHead - eventTail >= MAX_QUED_EVENTS) {

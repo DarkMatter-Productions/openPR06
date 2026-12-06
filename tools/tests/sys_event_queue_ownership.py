@@ -31,6 +31,7 @@ SUPPORT = r'''
 #include "src/sys/EventQueueContinuity.h"
 #include "src/sys/EventDisposition.h"
 #include "src/sys/EventRetirement.h"
+#include "src/ui/RetainedUIInput.h"
 static unsigned checks=0, frees=0, warnings=0;
 static void Check(bool value,const char* message) {
     ++checks;
@@ -240,9 +241,66 @@ static void ContinuityCases() {
     Check(Sys_EventQueueToken()==token,"ordinary enqueue/dequeue does not fabricate loss");
     Sys_ClearEvents(); Check(Sys_EventQueueToken()!=token,"flush after final dequeue retires an outstanding native owner");
 }
+#ifdef QUEUE_COALESCES_MOTION
+static void* RetainedInput(retainedUIInput_t::kind_t kind,float x) {
+    void* pointer=Allocate(sizeof(retainedUIInput_t));
+    retainedUIInput_t input; input.kind=kind; input.x=x;
+    std::memcpy(pointer,&input,sizeof(input));
+    return pointer;
+}
+static float RetainedX(const sysEvent_t& event) {
+    retainedUIInput_t input; std::memcpy(&input,event.evPtr,sizeof(input)); return input.x;
+}
+static void Coalescing() {
+    constexpr int size=static_cast<int>(sizeof(retainedUIInput_t));
+    Sys_ClearEvents(); CheckCleared();
+    Posix_QueEvent(SE_MOUSE,3,4,0,nullptr); Posix_QueEvent(SE_MOUSE,5,-1,0,nullptr);
+    auto event=Sys_GetEvent();
+    Check(event.evType==SE_MOUSE && event.evValue==8 && event.evValue2==3,"consecutive mouse motion folds into the waiting sample");
+    Empty();
+    Posix_QueEvent(SE_MOUSE,1,1,0,nullptr); Posix_QueEvent(SE_KEY,2,1,0,nullptr); Posix_QueEvent(SE_MOUSE,1,1,0,nullptr);
+    Check(eventHead-eventTail==3,"a key between motions keeps them apart");
+    Sys_GetEvent(); Sys_GetEvent(); Sys_GetEvent(); Empty();
+    Posix_QueEvent(SE_MOUSE,1,1,0,nullptr); Sys_GetEvent();
+    Posix_QueEvent(SE_MOUSE,2,2,0,nullptr);
+    event=Sys_GetEvent();
+    Check(event.evValue==2 && event.evValue2==2,"a sample the consumer already took is never changed");
+    Empty();
+    Posix_QueEvent(SE_MOUSE,1,1,0,nullptr);
+    const int tracked=(eventHead-1)&MASK_QUED_EVENTS;
+    eventRetirementSerials[tracked]=1; // as Sys_QueTrackedEvent leaves it
+    Posix_QueEvent(SE_MOUSE,2,2,0,nullptr);
+    Check(eventHead-eventTail==2,"a sample a consumer tracks is never folded into");
+    eventRetirementSerials[tracked]=0;
+    Sys_GetEvent(); Sys_GetEvent(); Empty();
+    void* first=RetainedInput(retainedUIInput_t::POINTER,1.0f);
+    void* second=RetainedInput(retainedUIInput_t::POINTER,2.0f);
+    Posix_QueEvent(SE_RETAINED_UI,7,0,size,first); Posix_QueEvent(SE_RETAINED_UI,7,0,size,second);
+    Check(Freed(second) && !Freed(first) && eventHead-eventTail==1,"a pointer move replaces the waiting one and frees its own payload");
+    event=Sys_GetEvent();
+    Check(event.evPtr==first && RetainedX(event)==2.0f,"the waiting pointer move carries the newest position");
+    Mem_Free(first); Empty();
+    void* move=RetainedInput(retainedUIInput_t::POINTER,1.0f);
+    void* button=RetainedInput(retainedUIInput_t::POINTER_BUTTON,1.0f);
+    void* later=RetainedInput(retainedUIInput_t::POINTER,3.0f);
+    void* otherGeneration=RetainedInput(retainedUIInput_t::POINTER,4.0f);
+    Posix_QueEvent(SE_RETAINED_UI,7,0,size,move); Posix_QueEvent(SE_RETAINED_UI,7,0,size,button);
+    Posix_QueEvent(SE_RETAINED_UI,7,0,size,later); Posix_QueEvent(SE_RETAINED_UI,8,0,size,otherGeneration);
+    Check(eventHead-eventTail==4 && !Freed(button) && !Freed(later) && !Freed(otherGeneration),
+          "buttons, and moves of another input generation, are never folded");
+    for(void* pointer:{move,button,later,otherGeneration}) {
+        event=Sys_GetEvent(); Check(event.evPtr==pointer,"unfolded retained input stays in order"); Mem_Free(pointer);
+    }
+    Empty();
+    Sys_ClearEvents(); CheckCleared();
+}
+#endif
 int main() {
     ContinuityCases();
     PendingOnly(); InvalidLengths(); DrainedSlotsAndReuse(); WrappedPendingRange(); OverflowOrder();
+#ifdef QUEUE_COALESCES_MOTION
+    Coalescing();
+#endif
     Check(frees==blocks.size(),"all allocations have exactly one owner release");
     for(const auto& block:blocks) Check(block.freed,"no outstanding allocation remains");
     std::printf("PASS %u ownership checks, %zu allocations, %u frees\n",checks,blocks.size(),frees);
@@ -276,7 +334,9 @@ def production(platform):
         raise AssertionError("production queue declaration changed")
     call = "Sys_QueEvent(0,type,value,-value,length,pointer);" if platform == "windows" else "Posix_QueEvent(type,value,-value,length,pointer);"
     wrapper = "\nstatic void Queue(sysEventType_t type,int value,int length,void* pointer) { " + call + " }\n"
-    return relative, SUPPORT + event_types() + globals_ + helper + "\n" + queue + "\n" + get + "\n" + clear + wrapper + MAIN, clear
+    # Only the POSIX queue folds consecutive motion (Posix_QueEvent).
+    prefix = "#define QUEUE_COALESCES_MOTION 1\n" if platform == "posix" else ""
+    return relative, prefix + SUPPORT + event_types() + globals_ + helper + "\n" + queue + "\n" + get + "\n" + clear + wrapper + MAIN, clear
 
 
 def main():
@@ -291,7 +351,7 @@ def main():
                "files": {"src/sys/sys_public.h": digest(ROOT / "src/sys/sys_public.h"),
                          "src/sys/EventQueueContinuity.h": digest(ROOT / "src/sys/EventQueueContinuity.h"),
                          "src/sys/EventDisposition.h": digest(ROOT / "src/sys/EventDisposition.h"),
-                         **{name:digest(ROOT/name) for name in ['src/sys/EventRetirement.h', 'src/framework/NativeInputRoute.h', 'src/framework/NativeInputRoute.cpp', 'src/ui/retained/TextInputBroker.h', 'src/ui/retained/TextInput.h', 'src/ui/retained/NativeTextDocument.h']},
+                         **{name:digest(ROOT/name) for name in ['src/sys/EventRetirement.h', 'src/framework/NativeInputRoute.h', 'src/framework/NativeInputRoute.cpp', 'src/ui/retained/TextInputBroker.h', 'src/ui/retained/TextInput.h', 'src/ui/retained/NativeTextDocument.h', 'src/ui/RetainedUIInput.h']},
                          "src/sys/EventQueueContinuity.cpp": digest(ROOT / "src/sys/EventQueueContinuity.cpp"),
                          "tools/tests/sys_event_queue_ownership.py": digest(Path(__file__))}, "cases": {}}
     for platform in ("windows", "posix"):
@@ -305,6 +365,16 @@ def main():
             "overflow-continuity-lost": original.replace("\t\tSys_InvalidateEventQueue();", "\t\t// Lost stream invalidation."),
             "clear-continuity-lost": original.replace(clear, clear.replace("\tSys_InvalidateEventQueue();", "\t// Lost empty flush invalidation.")),
         }
+        if platform == "posix":
+            folds = "input->kind == retainedUIInput_t::POINTER && waiting->kind == retainedUIInput_t::POINTER"
+            generation = "prev->evValue == value &&"
+            owned = "eventDispositionTags[prevSlot].Empty() && eventRetirementSerials[prevSlot] == 0"
+            for needle in (folds, generation, owned):
+                if needle not in original:
+                    raise AssertionError("POSIX motion coalescing changed: " + needle)
+            mutations["fold-any-retained-kind"] = original.replace(folds, "true")
+            mutations["fold-across-generations"] = original.replace(generation, "")
+            mutations["fold-consumer-tracked-slot"] = original.replace(owned, "true")
         for name, source in mutations.items():
             label = platform + "-" + name
             cpp, exe = directory / (label + ".cpp"), directory / (label + ".exe")
@@ -327,7 +397,8 @@ def main():
     (directory / "result.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     for platform in ("windows", "posix"):
         print(platform + ": " + results["cases"][platform + "-production"]["output"].strip())
-    print("PASS: ten compiled ownership/erasure/continuity mutants rejected")
+    mutants = sum(1 for label in results["cases"] if not label.endswith("-production"))
+    print(f"PASS: {mutants} compiled ownership/erasure/continuity/coalescing mutants rejected")
     print("Evidence: " + str(directory / "result.json"))
 
 
