@@ -432,7 +432,9 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"ui_autoJoin",{1}},{"g_deathCamera",{1}},{"g_chaseCameraRange",{0,32,256,false}},{"g_chaseCameraHeight",{0,-16,96,false}},
 		{"g_playerLean",{0,0,1,false}},{"net_clientPredictWeaponSwitch",{1}},{"g_precachePlayerModels",{1}},
 		{"net_clientLagOMeter",{1}},{"net_clientDownload",{0,0,2,true,{},{0,1,2}}},
-		{"net_clientMaxRate",{0,16000,256000,true,{},{16000,25600,64000,128000,256000}}},
+		// openPR06: net_clientMaxRate is listed once, below, with the MultiPrey
+		// page's Data Rate choices. The map keeps the first of two entries, so
+		// openQ4's Preferences entry here refused 24000 and 32000.
 		{"hud_hitSound",{0,0,3,true,{},{0,1,2,3}}},{"hud_damageNumbers",{0,0,2,true,{},{0,1,2}}},
 		{"hud_damageNumberStyle",{0,1,3,true,{},{1,2,3}}},{"hud_damageNumberScale",{0,0.25,4,false}},
 		{"hud_scorePlums",{1}},{"hud_objectiveMarkers",{1}},{"hud_hordeRadar",{0,0,3,true,{},{0,1,2,3}}},

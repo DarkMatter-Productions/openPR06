@@ -489,7 +489,17 @@ idVarDef *idCompiler::OptimizeOpcode( const opcode_t *op, idVarDef *var_a, idVar
 		case OP_MUL_FV:		vec_c = *var_b->value.vectorPtr * *var_a->value.floatPtr; type = &type_vector; break;
 		case OP_MUL_VF:		vec_c = *var_a->value.vectorPtr * *var_b->value.floatPtr; type = &type_vector; break;
 		case OP_DIV_F:		c._float = Divide( *var_a->value.floatPtr, *var_b->value.floatPtr ); type = &type_float; break;
-		case OP_MOD_F:		c._float = (int)*var_a->value.floatPtr % (int)*var_b->value.floatPtr; type = &type_float; break;
+		case OP_MOD_F: {
+			// openPR06: folding two constants divided without a check, so a
+			// script with "% 0" (or "% 0.5") faulted while it compiled.
+			const int divisor = (int)*var_b->value.floatPtr;
+			if ( divisor == 0 ) {
+				Error( "Divide by zero" );
+			}
+			c._float = ( divisor == -1 ) ? 0.0f : (float)( (int)*var_a->value.floatPtr % divisor );
+			type = &type_float;
+			break;
+		}
 		case OP_BITAND:		c._float = ( int )*var_a->value.floatPtr & ( int )*var_b->value.floatPtr; type = &type_float; break;
 		case OP_BITOR:		c._float = ( int )*var_a->value.floatPtr | ( int )*var_b->value.floatPtr; type = &type_float; break;
 		case OP_GE:			c._float = *var_a->value.floatPtr >= *var_b->value.floatPtr; type = &type_float; break;

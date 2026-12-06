@@ -1271,11 +1271,20 @@ bool idInterpreter::Execute( void ) {
 			var_b = GetVariable( st->b );
 			var_c = GetVariable ( st->c );
 
-			if ( *var_b.floatPtr == 0.0f ) {
-				Warning( "Divide by zero" );
-				*var_c.floatPtr = *var_a.floatPtr;
-			} else {
-				*var_c.floatPtr = static_cast<int>( *var_a.floatPtr ) % static_cast<int>( *var_b.floatPtr );
+			// openPR06: test the integer that divides, not the float. A divisor
+			// between -1 and 1 is not 0.0f but truncates to 0, and the integer
+			// division faulted and took the game down. INT_MIN % -1 faults the
+			// same way, and any n % -1 is 0.
+			{
+				const int divisor = static_cast<int>( *var_b.floatPtr );
+				if ( divisor == 0 ) {
+					Warning( "Divide by zero" );
+					*var_c.floatPtr = *var_a.floatPtr;
+				} else if ( divisor == -1 ) {
+					*var_c.floatPtr = 0.0f;
+				} else {
+					*var_c.floatPtr = static_cast<int>( *var_a.floatPtr ) % divisor;
+				}
 			}
 			break;
 

@@ -306,6 +306,7 @@ namespace openpr06_vm {
 		openpr06_vm_base vmBase;
 		vector v;
 		float f;
+		float d;
 		string s;
 
 		sys.waitFrame();
@@ -360,6 +361,18 @@ namespace openpr06_vm {
 		checkVec( "math.vector_scale", '1 2 3' * 2, '2 4 6' );
 		checkVec( "math.vector_add", '1 2 3' + '4 5 6', '5 7 9' );
 		check( "math.modulo", 7 % 3, 1 );
+		check( "math.modulo_negative", -7 % 3, -1 );
+		// % divides by the integer its divisor truncates to. The retail VM tested
+		// the float and faulted (integer divide by zero) on a divisor between -1
+		// and 1; openPR06 warns "Divide by zero" once here and keeps the dividend.
+		// Variables keep these out of the compiler's constant folding.
+		f = 7;
+		d = 2.9;
+		check( "math.modulo_truncated_divisor", f % d, 1 );
+		d = -1;
+		check( "math.modulo_minus_one", f % d, 0 );
+		d = 0.5;
+		check( "math.modulo_fraction_divisor", f % d, 7 );
 		check( "math.bitand", 6 & 3, 2 );
 		check( "math.bitor", 4 | 1, 5 );
 		checkStr( "string.float_whole", "n" + 3, "n3" );
