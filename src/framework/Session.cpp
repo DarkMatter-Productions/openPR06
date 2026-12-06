@@ -3045,10 +3045,15 @@ void idSessionLocal::SetMainMenuBackgroundMontageGuiVars( void ) {
 		openQ4_UpdateInitialization();
 	}
 
-	idMaterial *maskMaterial = const_cast<idMaterial *>( declManager->FindMaterial( menuBackgroundMask ) );
-	if ( maskMaterial != NULL ) {
-		maskMaterial->EnsureNotPurged();
-		maskMaterial->SetSort( SS_GUI );
+	// Quake 4's montage mask is not in Prey's paks. Loading the material asks
+	// for an image that is not there and warns on every launch.
+	idStr resolvedMask;
+	if ( Session_ResolveImageFilePath( menuBackgroundMask, resolvedMask ) ) {
+		idMaterial *maskMaterial = const_cast<idMaterial *>( declManager->FindMaterial( menuBackgroundMask ) );
+		if ( maskMaterial != NULL ) {
+			maskMaterial->EnsureNotPurged();
+			maskMaterial->SetSort( SS_GUI );
+		}
 	}
 
 	guiMainMenu->SetStateInt( "menu_bg_count", numMenuBackgrounds );
@@ -3089,10 +3094,12 @@ void idSessionLocal::PrimeMainMenuGuiResources( void ) {
 	// The GUI buffers these commands when it activates. Resolve them during
 	// startup/level load so returning to the main menu never parses them late.
 #if !defined(HUMANHEAD)
-	// openPR06: Quake 4's title music shader; Prey's title plays its own.
+	// openPR06: Quake 4's title and in-game menu music shaders. Prey's title
+	// plays its own, and Prey has no main_menu_gameplay, so the lookup only
+	// warned.
 	declManager->FindSound( "main_menu" );
-#endif
 	declManager->FindSound( "main_menu_gameplay" );
+#endif
 #if defined(HUMANHEAD)
 	// openPR06: the retained menus' hover and step cues (UserInterfaceRetained.cpp),
 	// which no GUI script names, so nothing else precaches them.
