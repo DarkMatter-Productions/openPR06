@@ -659,7 +659,7 @@ void idAsyncNetwork::SpawnServer_f( const idCmdArgs &args ) {
         common->StartupVariable( "si_gameType", true );
         cvarSystem->SetCVarString( "si_gameType", requestedGameType.c_str() );
         if ( !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) )
-            cvarSystem->SetCVarString( "si_gameType", "DM" );
+            cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
         cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
         if ( holdDedicatedAcrossReload ) {
             dedicatedSpawnDeferred = true;
@@ -684,7 +684,7 @@ void idAsyncNetwork::SpawnServer_f( const idCmdArgs &args ) {
 
 	// don't let a server spawn with singleplayer game type - it will crash
 	if ( idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) == 0 ) {
-		cvarSystem->SetCVarString( "si_gameType", "DM" );
+		cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
 	}
 
 	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
@@ -802,7 +802,7 @@ void idAsyncNetwork::Connect_f( const idCmdArgs &args ) {
         common->StartupVariable( "si_gameType", true );
         cvarSystem->SetCVarString( "si_gameType", requestedGameType.c_str() );
         if ( !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) )
-            cvarSystem->SetCVarString( "si_gameType", "DM" );
+            cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
         cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
         cmdSystem->SetupReloadEngineMenu( args );
         return;
@@ -820,7 +820,7 @@ void idAsyncNetwork::Connect_f( const idCmdArgs &args ) {
 	// reload. LoadGameDLL repeats this guard after archived config replay so the
 	// client and server agree before serverInfo arrives.
 	if ( idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) == 0 ) {
-		cvarSystem->SetCVarString( "si_gameType", "DM" );
+		cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
 	}
 
 	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
@@ -845,7 +845,7 @@ idAsyncNetwork::Reconnect_f
 */
 void idAsyncNetwork::Reconnect_f( const idCmdArgs &args ) {
 	if ( idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) == 0 ) {
-		cvarSystem->SetCVarString( "si_gameType", "DM" );
+		cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
 	}
 	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
 	if ( !AsyncNetwork_ModuleSupportsMultiplayer( activeModule ) ) {

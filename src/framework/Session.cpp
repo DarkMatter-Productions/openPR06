@@ -3873,7 +3873,7 @@ static bool Session_LoadLightGridBakeMap( const idStr &mapName ) {
 			cvarSystem->SetCVarInteger( "net_serverDedicated", 0 );
 		}
 
-		cvarSystem->SetCVarString( "si_gameType", "DM" );
+		cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
 		cvarSystem->SetCVarString( "si_map", mapName.c_str() );
 
 		idCmdArgs spawnArgs;

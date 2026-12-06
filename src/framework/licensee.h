@@ -60,6 +60,12 @@
 #define	GAME_PLAYERDEFNAME				"player_tommy"
 #define GAME_PLAYERDEFNAME_MP			"player_tommy_mp"
 
+// Prey's si_gameType token for deathmatch (si_gameTypeArgs in
+// src/game/gamesys/SysCvar.cpp: singleplayer, deathmatch, Team DM). Quake 4's
+// engine code wrote "DM", which that list lacks, so the cvar fell back to its
+// first entry and a listen server started as singleplayer.
+#define OPENPR06_SI_GAMETYPE_DEATHMATCH	"deathmatch"
+
 // filenames
 #if defined( _M_X64 ) || defined( __x86_64__ )
 	#define OPENQ4_BINARY_ARCH			"x64"
