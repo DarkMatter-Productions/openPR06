@@ -185,6 +185,10 @@ GLESD3_DrawInteraction
 One primitive interaction: bump x diffuse x specular for one light.
 ====================
 */
+static const viewEntity_t *gles_cachedMvpSpace = NULL;
+static const viewDef_t *gles_cachedMvpView = NULL;
+static float gles_cachedMvp[ 16 ];
+
 static void GLESD3_DrawInteraction( const drawInteraction_t *din ) {
 	const drawSurf_t *surf = din->surf;
 	const srfTriangles_t *tri = surf->geo;
@@ -206,11 +210,17 @@ static void GLESD3_DrawInteraction( const drawInteraction_t *din ) {
 		return;
 	}
 
-	float mvp[ 16 ];
-	myGlMultMatrix( surf->space->modelViewMatrix, backEnd.viewDef->projectionMatrix, mvp );
+	if ( gles_cachedMvpSpace != surf->space || gles_cachedMvpView != backEnd.viewDef ) {
+		RB_GLESD3_BuildSurfMVP( backEnd.viewDef, surf, gles_cachedMvp );
+		gles_cachedMvpSpace = surf->space;
+		gles_cachedMvpView = backEnd.viewDef;
+	}
+	if ( surf->space->weaponDepthHack ) {
+		glDepthRange( 0.0f, 0.5f );
+	}
 
 	R_GLESD3_UseProgram( program );
-	glUniformMatrix4fv( program->uMVP, 1, GL_FALSE, mvp );
+	glUniformMatrix4fv( program->uMVP, 1, GL_FALSE, gles_cachedMvp );
 
 	glUniform4fv( program->uLocalLightOrigin, 1, din->localLightOrigin.ToFloatPtr() );
 	glUniform4fv( program->uLocalViewOrigin, 1, din->localViewOrigin.ToFloatPtr() );
@@ -252,8 +262,6 @@ static void GLESD3_DrawInteraction( const drawInteraction_t *din ) {
 	vertexColor[3] = ( din->vertexColor == SVC_IGNORE ) ? 1.0f : 0.0f;
 	glUniform4fv( program->uVertexColor, 1, vertexColor );
 
-	GL_SelectTexture( GLESD3_TMU_SPECULAR_TABLE );
-	globalImages->specularTableImage->Bind();
 	GL_SelectTexture( GLESD3_TMU_BUMP );
 	din->bumpImage->Bind();
 	GL_SelectTexture( GLESD3_TMU_LIGHT_FALLOFF );
@@ -267,6 +275,9 @@ static void GLESD3_DrawInteraction( const drawInteraction_t *din ) {
 	GL_SelectTexture( 0 );
 
 	R_GLESD3_DrawElements( tri );
+	if ( surf->space->weaponDepthHack ) {
+		glDepthRange( 0.0f, 1.0f );
+	}
 	gles_interactionDraws++;
 }
 
@@ -547,8 +558,19 @@ void RB_GLESD3_DrawInteractions( void ) {
 	GL_Cull( CT_FRONT_SIDED );
 	RB_GLESD3_ResetShadowDrawCount();
 
+	GL_SelectTexture( GLESD3_TMU_SPECULAR_TABLE );
+	globalImages->specularTableImage->Bind();
+	GL_SelectTexture( 0 );
+
 	backEnd.currentSpace = NULL;
 	RB_SetSurfaceWinding( backEnd.currentSpace );
+
+	// Invalidate per-space MVP cache every interaction pass so recycled
+	// smpFrames[2] viewDef/worldSpace addresses never reuse stale matrices.
+	gles_cachedMvpSpace = NULL;
+	gles_cachedMvpView = NULL;
+	const GLint stencilRef = RB_GLESD3_SafeStencilClearValue();
+	const GLuint stencilMask = RB_GLESD3_SafeStencilMask();
 
 	for ( viewLight_t *vLight = viewDef->viewLights; vLight; vLight = vLight->next ) {
 		backEnd.vLight = vLight;
@@ -589,7 +611,7 @@ void RB_GLESD3_DrawInteractions( void ) {
 		} else {
 			// no shadows for this light: nothing to read or write, and the
 			// GEQUAL test left by a previous light must not carry over
-			glStencilFunc( GL_ALWAYS, 128, 255 );
+			glStencilFunc( GL_ALWAYS, stencilRef, stencilMask );
 		}
 
 		// The chains are crossed deliberately, as in every idTech 4 back end:
@@ -613,7 +635,7 @@ void RB_GLESD3_DrawInteractions( void ) {
 		// they were never in the depth prepass.
 		const bool shadowTranslucent =
 				r_stencilTranslucentShadows.GetBool() && r_shadows.GetBool() && hasShadows;
-		glStencilFunc( shadowTranslucent ? GL_GEQUAL : GL_ALWAYS, 128, 255 );
+		glStencilFunc( shadowTranslucent ? GL_GEQUAL : GL_ALWAYS, stencilRef, stencilMask );
 		GLESD3_DrawInteractionChain( vLight->translucentInteractions, GLS_DEPTHFUNC_LESS );
 
 		if ( r_glesD3Report.GetInteger() >= 2 && !gles_reportedLights ) {
@@ -633,7 +655,7 @@ void RB_GLESD3_DrawInteractions( void ) {
 	gles_reportedLights = ( r_glesD3Report.GetInteger() >= 2 );
 
 	// leave no light's stencil test armed over the passes that follow
-	glStencilFunc( GL_ALWAYS, 128, 255 );
+	glStencilFunc( GL_ALWAYS, stencilRef, stencilMask );
 
 	backEnd.vLight = NULL;
 

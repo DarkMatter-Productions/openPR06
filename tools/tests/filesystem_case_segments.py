@@ -71,10 +71,29 @@ def validate_filesystem_case_resolution() -> None:
     require(source, "FindCaseInsensitiveOSPathEntry", "filesystem case segment declarations")
     require(source, "ResolveCaseInsensitiveOSPath", "filesystem case segment declarations")
 
-    require(finder, 'const char *extension = directoryOnly ? "/" : "";', "case-insensitive segment finder")
-    require(finder, "Sys_ListFiles( listDirectory, extension, entries )", "case-insensitive segment finder")
-    require(finder, "entries[i].Cmp( segment )", "case-insensitive segment finder")
-    require(finder, "entries[i].Icmp( segment )", "case-insensitive segment finder")
+    # The finder takes its listings from OSListingCache.h (exact spelling
+    # first, then any letter case; tools/tests/native/OSListingCacheTest.cpp),
+    # which keeps them only outside the writable roots.
+    require(finder, "osListingCache.Find( listDirectory, segment, directoryOnly, OSListingCacheable( listDirectory ),",
+            "case-insensitive segment finder")
+    lister = function_body(source, "static bool FS_ListOSDirectory(")
+    require(lister, 'Sys_ListFiles( directory, directoriesOnly ? "/" : "", entries )', "case-recovery directory lister")
+    cacheable = function_body(source, "bool idFileSystemLocal::OSListingCacheable(")
+    for root in ("fs_savepath.GetString()", "fs_cachepath.GetString()", "fs_homepath.GetString()",
+                 'cvarSystem->GetCVarString( "fs_devpath" )'):
+        require(cacheable, root, "writable roots are listed afresh")
+    cache = read("src/framework/OSListingCache.h")
+    require(cache, "const auto exact = listing->exact.find( name );", "exact spelling preferred")
+    require_order(cache, "listing->exact.find( name )", "listing->folded.find( Fold( name ) )", "exact spelling before letter case")
+    require(cache, "std::lock_guard<std::mutex> lock( mutex );", "listings shared with the loading threads")
+    require(open_os_file, "ForgetOSListingFor( fileName );", "a write drops its directory's listing")
+    require(open_os_file, "FindCaseInsensitiveOSPathEntry( fpath.c_str(), wantedName.c_str(), false, resolvedEntry )",
+            "OpenOSFile's last fallback uses the guarded listings")
+    reject(open_os_file, "ListOSFiles(", "OpenOSFile's last fallback uses the guarded listings")
+    create = function_body(source, "void idFileSystemLocal::CreateOSPath(")
+    require(create, "osListingCache.Clear();", "a created directory clears the kept listings")
+    clear_dir_cache = function_body(source, "void idFileSystemLocal::ClearDirCache(")
+    reject(clear_dir_cache, "osListingCache", "every OpenFileWrite clears dir_cache; the listings must survive it")
 
     require(resolver, "resolvedPath.AppendPath( resolvedSegment );", "case-insensitive path resolver")
     require(resolver, "const bool exactEntryMatches = stat( exactPath.c_str(), &exactStat ) == 0", "exact-case path fast path")
@@ -91,9 +110,21 @@ def validate_filesystem_case_resolution() -> None:
     require(resolver, "directoryOnly ? \"directory\" : \"file\"", "case-insensitive path resolver diagnostics")
     require(resolver, "ReplaceSeparators( resolvedPath );", "case-insensitive path resolver separator normalization")
 
-    require(open_os_file, "ResolveCaseInsensitiveOSPath( fileName, resolvedFileName, true )", "OpenOSFile file case recovery")
+    require(open_os_file, "ResolveCaseInsensitiveOSPath( fileName, resolvedFileName, true, &resolvedExists )", "OpenOSFile file case recovery")
     require(open_os_file, "fopen( resolvedFileName, mode )", "OpenOSFile resolved path open")
     require(open_os_file, "ResolveCaseInsensitiveOSPath( fpath.c_str(), resolvedPath, false )", "OpenOSFile directory case recovery")
+    # The directory fallback repeats the resolver's own lookups, so it only runs
+    # when the resolver found the path in some letter case but could not open it.
+    require_order(open_os_file, "ResolveCaseInsensitiveOSPath( fileName, resolvedFileName, true, &resolvedExists )",
+                  "if ( !resolvedExists ) {", "OpenOSFile skips the fallback for a path missing in every case")
+    require_order(open_os_file, "if ( !resolvedExists ) {", "ResolveCaseInsensitiveOSPath( fpath.c_str(), resolvedPath, false )",
+                  "OpenOSFile skips the fallback for a path missing in every case")
+    # The resolver reports existence only once every segment resolved.
+    require_order(resolver, "*outExists = false;", "while ( index < pathLength ) {", "case-insensitive path resolver existence report")
+    if resolver.rfind("*outExists = true;") < resolver.rfind("resolvedPath.AppendPath( resolvedSegment );"):
+        raise AssertionError("ResolveCaseInsensitiveOSPath must report existence only after every segment resolved")
+    if resolver.count("*outExists = true;") != 1:
+        raise AssertionError("ResolveCaseInsensitiveOSPath must report existence from one place only")
 
     require(build_os_path, "hasUpperDirectory", "BuildOSPath uppercase directory tracking")
     require(build_os_path, "ResolveCaseInsensitiveOSPath( directoryPath.c_str(), resolvedDirectory, false )", "BuildOSPath directory resolver")

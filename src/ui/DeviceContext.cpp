@@ -784,6 +784,17 @@ struct q4TextInkExtents_t {
 	float	descent;
 };
 
+struct q4FontInkCacheEntry_t {
+	const fontInfo_t	*font;
+	q4TextInkExtents_t	extents;
+};
+
+static idList<q4FontInkCacheEntry_t> openQ4_fontInkCache;
+
+static void openQ4_ClearFontInkCache() {
+	openQ4_fontInkCache.Clear();
+}
+
 /*
 ================
 openQ4_FontInkExtents
@@ -801,6 +812,15 @@ static void openQ4_FontInkExtents( const fontInfo_t *font, q4TextInkExtents_t &e
 	if ( font == NULL ) {
 		return;
 	}
+	const bool cacheable = font->name[0] != '\0';
+	if ( cacheable ) {
+		for ( int i = 0; i < openQ4_fontInkCache.Num(); ++i ) {
+			if ( openQ4_fontInkCache[i].font == font ) {
+				extents = openQ4_fontInkCache[i].extents;
+				return;
+			}
+		}
+	}
 	for ( int i = 0; i < GLYPHS_PER_FONT; i++ ) {
 		const glyphInfo_t *glyph = &font->glyphs[i];
 		if ( glyph->height <= 0.0f ) {
@@ -808,6 +828,11 @@ static void openQ4_FontInkExtents( const fontInfo_t *font, q4TextInkExtents_t &e
 		}
 		extents.ascent = Max( extents.ascent, glyph->horiBearingY );
 		extents.descent = Max( extents.descent, glyph->height - glyph->horiBearingY );
+	}
+	if ( cacheable ) {
+		q4FontInkCacheEntry_t &entry = openQ4_fontInkCache.Alloc();
+		entry.font = font;
+		entry.extents = extents;
 	}
 }
 
@@ -844,7 +869,7 @@ static bool openQ4_TextBackgroundRect( const q4ScaledFont_t &scaledFont, float x
 }
 
 static bool openQ4_TextCursorReached( int cursor, int count ) {
-	return cursor != Q4_TEXT_CURSOR_NONE && cursor <= count;
+	return cursor >= 0 && cursor <= count;
 }
 
 static void openQ4_ApplyRgbTextEscapeColor( idVec4 &drawTextColor, idVec4 &currentColor, const unsigned char *payload ) {
@@ -1331,7 +1356,8 @@ int idDeviceContext::FindFont( const char *requestedName ) {
 
 	// If the font was not found, try to register it
 	idStr fileName;
-	fontInfoEx_t fontInfo;
+	fontInfoEx_t fontInfo = {};
+	openQ4_ClearFontInkCache();
 	int index = fonts.Append( fontInfo );
 
 	activeFont = ( selectedFont >= 0 ) ? &fonts[selectedFont] : NULL;
@@ -1396,22 +1422,25 @@ bool idDeviceContext::ReloadFonts() {
 	}
 
 	int activeFontIndex = 0;
+	int useFontIndex = -1;
 	int useFontSlot = -1;
 	for ( int i = 0; i < fonts.Num(); ++i ) {
-		if ( activeFont != &fonts[i] ) {
-			continue;
+		if ( activeFont == &fonts[i] ) {
+			activeFontIndex = i;
 		}
-		activeFontIndex = i;
 		if ( useFont == &fonts[i].fontInfoSmall ) {
+			useFontIndex = i;
 			useFontSlot = 0;
 		} else if ( useFont == &fonts[i].fontInfoMedium ) {
+			useFontIndex = i;
 			useFontSlot = 1;
 		} else if ( useFont == &fonts[i].fontInfoLarge ) {
+			useFontIndex = i;
 			useFontSlot = 2;
 		}
-		break;
 	}
 
+	openQ4_ClearFontInkCache();
 	fontLang = cvarSystem->GetCVarString( "sys_lang" );
 	openQ4_NormalizeFontLanguage( fontLang );
 
@@ -1425,7 +1454,7 @@ bool idDeviceContext::ReloadFonts() {
 		}
 
 		idStr fileName;
-		fontInfoEx_t replacement;
+		fontInfoEx_t replacement = {};
 		if ( !openQ4_RegisterFontForLanguage( logicalName, fontLang, replacement, fileName ) ) {
 			common->Warning( "Could not reload font %s [%s] after renderer restart", logicalName, fileName.c_str() );
 			allFontsReloaded = false;
@@ -1437,14 +1466,11 @@ bool idDeviceContext::ReloadFonts() {
 	}
 
 	SetFont( activeFontIndex );
-	if ( activeFont == NULL ) {
-		useFont = NULL;
-	} else if ( useFontSlot == 0 ) {
-		useFont = &activeFont->fontInfoSmall;
-	} else if ( useFontSlot == 1 ) {
-		useFont = &activeFont->fontInfoMedium;
-	} else if ( useFontSlot == 2 ) {
-		useFont = &activeFont->fontInfoLarge;
+	if ( useFontIndex >= 0 && useFontIndex < fonts.Num() ) {
+		fontInfoEx_t &sized = fonts[useFontIndex];
+		useFont = ( useFontSlot == 0 ) ? &sized.fontInfoSmall
+				: ( useFontSlot == 1 ) ? &sized.fontInfoMedium
+				: &sized.fontInfoLarge;
 	} else {
 		useFont = NULL;
 	}
@@ -2050,6 +2076,7 @@ void idDeviceContext::Shutdown() {
 	fontLang.Clear();
 	clipRects.Clear();
 	fonts.Clear();
+	openQ4_ClearFontInkCache();
 	fontsVideoRestartCount = -1;
 	fontsCodePageGeneration = -1;
 	Clear();
@@ -2278,10 +2305,17 @@ void idDeviceContext::CaptureLegacyText(const char* text, const char* family, fl
 	const auto savedMat=mat; const auto savedOrigin=origin;
 	const bool savedClipping=enableClipping;
 	const float savedWidth=vidWidth, savedHeight=vidHeight;
+	const float savedGroupX=groupX, savedGroupY=groupY, savedGroupScale=groupScale, savedDrawOpacity=drawOpacity;
 	SetFont(font);
+	if ( !activeFont ) {
+		activeFont = savedActiveFont;
+		useFont = savedUseFont;
+		return;
+	}
 	const float savedMaxWidth=activeFont->maxWidth, savedMaxHeight=activeFont->maxHeight;
 	vidWidth=640; vidHeight=480;
 	xScale=yScale=1; xOffset=yOffset=0; mat.Identity(); origin.Zero();
+	groupX=0.0f; groupY=0.0f; groupScale=1.0f; drawOpacity=1.0f;
 	enableClipping=true; clipRects.Clear();
 	// ClippedCoords skips entry zero, as for the legacy desktop root.
 	if (clip) { PushClipRect(0,0,width,height); PushClipRect(0,0,width,height); }
@@ -2289,6 +2323,7 @@ void idDeviceContext::CaptureLegacyText(const char* text, const char* family, fl
 	DrawText(text,scale,align,colorWhite,idRectangle(2,2,width-2,height-2),true);
 	hudCapture=savedCapture; hudDiscard=savedDiscard; clipRects=savedClips; enableClipping=savedClipping;
 	xScale=savedXScale; yScale=savedYScale; xOffset=savedXOffset; yOffset=savedYOffset;
+	groupX=savedGroupX; groupY=savedGroupY; groupScale=savedGroupScale; drawOpacity=savedDrawOpacity;
 	mat=savedMat; origin=savedOrigin; drawTextColor=savedTextColour; drawTextColorAdjust=savedAdjust;
 	activeFont->maxWidth=savedMaxWidth; activeFont->maxHeight=savedMaxHeight;
 	activeFont=savedActiveFont; useFont=savedUseFont; vidWidth=savedWidth; vidHeight=savedHeight;
@@ -2806,10 +2841,11 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 				payloadLength = openQ4_TextEscapeLength( reinterpret_cast<const char *>( payload ), &payloadType );
 				if ( payloadLength <= 0 ) {
 					s += escapeLength;
+					count += escapeLength;
 					continue;
 				}
 				sourceAdvance = escapeLength + payloadLength;
-				countAdvance = payloadLength;
+				countAdvance = sourceAdvance;
 				repeats = openQ4_TextEscapeRepeatCount( reinterpret_cast<const char *>( s ) );
 			}
 
@@ -3423,6 +3459,8 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 	int newLine = 0;
 	int newLineWidth = 0;
 	float textWidth = 0.0f;
+	float lineAdvanceX = 0.0f;
+	float lineVisibleRight = 0.0f;
 	bool lineBreak = false;
 	bool wordBreak = false;
 	const char *p = text;
@@ -3474,8 +3512,9 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 		charGlyph.bytes = 1;
 		charGlyph.codePoint = (unsigned int)(unsigned char)*p;
 		charGlyph.glyph = NULL;
+		bool hasCharGlyph = false;
 		if ( escapeLength == 0 ) {
-			openQ4_TextGlyphAt( useFont, p, charGlyph );
+			hasCharGlyph = openQ4_TextGlyphAt( useFont, p, charGlyph );
 		}
 		const int charBytes = Max( 1, charGlyph.bytes );
 
@@ -3499,13 +3538,17 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 					}
 				}
 			} else if ( openQ4_CodePointIsPrintable( charGlyph.codePoint ) ) {
-				nextCharWidth = CharWidthForCodePoint( charGlyph.codePoint, textScale, adjust );
+				if ( hasCharGlyph && charGlyph.glyph != NULL ) {
+					nextCharWidth = static_cast<int>( openQ4_ScaledGlyphAdvance( useScale, charGlyph.glyph, static_cast<float>( adjust ) ) );
+				} else {
+					nextCharWidth = CharWidthForCodePoint( charGlyph.codePoint, textScale, adjust );
+				}
 			} else {
 				nextCharWidth = static_cast<int>( cursorSkip );
 			}
 		}
 
-		if ( !lineBreak && ( textWidth + nextCharWidth ) > rectDraw.w && !( isIconEscape && len == 0 ) ) {
+		if ( !lineBreak && ( textWidth + nextCharWidth ) > rectDraw.w && !( isIconEscape && len == 0 ) && ( !wrap || len > 0 ) ) {
 			if ( len > 0 && newLine == 0 ) {
 				newLine = len;
 				newLinePtr = p;
@@ -3561,6 +3604,8 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 			newLine = 0;
 			newLineWidth = 0;
 			textWidth = 0.0f;
+			lineAdvanceX = 0.0f;
+			lineVisibleRight = 0.0f;
 			lineBreak = false;
 			wordBreak = false;
 			continue;
@@ -3569,6 +3614,29 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 		if ( escapeLength > 0 ) {
 			if ( escapeFits ) {
 				len += escapeSourceLength;
+				if ( isIconEscape && escapeRepeats > 0 && useFont != NULL && useScale != 0.0f ) {
+					int keyNum = -1;
+					float bindingHeightRatio = Q4_KEY_BINDING_INLINE_HEIGHT_RATIO;
+					if ( openQ4_ExtractKeyBindingIcon( escapePayload, keyNum, &bindingHeightRatio ) ) {
+						const float bindingWidth = GetKeyBindingIconWidth( keyNum, textScale, bindingHeightRatio ) * escapeRepeats;
+						lineVisibleRight = Max( lineVisibleRight, lineAdvanceX + bindingWidth );
+						lineAdvanceX += bindingWidth;
+						SetFontByScale( textScale );
+					} else {
+						char iconCode[4];
+						if ( openQ4_ExtractIconCode( escapePayload, iconCode ) ) {
+							const embeddedIcon_t *icon = NULL;
+							if ( FindIcon( iconCode, &icon ) && icon->height > 0.0f ) {
+								const glyphInfo_t *referenceGlyph = &useFont->glyphs[Q4_EMBEDDED_ICON_REFERENCE_GLYPH];
+								const float iconWidth = static_cast<float>( openQ4_EmbeddedIconWidthUnits( icon->width, icon->height, referenceGlyph->height, Q4_EMBEDDED_ICON_DRAW_WIDTH ) );
+								for ( int repeatIndex = 0; repeatIndex < escapeRepeats; ++repeatIndex ) {
+									lineVisibleRight = Max( lineVisibleRight, lineAdvanceX + iconWidth * useScale );
+									lineAdvanceX += iconWidth;
+								}
+							}
+						}
+					}
+				}
 			}
 			p += escapeSourceLength;
 		} else {
@@ -3577,11 +3645,17 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 					buff[len++] = p[i];
 				}
 				buff[len] = '\0';
+				if ( hasCharGlyph && useFont != NULL && useScale != 0.0f ) {
+					lineVisibleRight = Max( lineVisibleRight, openQ4_GlyphVisibleRightEdge( lineAdvanceX, useFont, useScale, charGlyph.glyph ) );
+					lineAdvanceX += openQ4_ScaledGlyphAdvance( useScale, charGlyph.glyph, static_cast<float>( adjust ) );
+				}
 			}
 			p += charBytes;
 		}
 
-		textWidth = static_cast<float>( TextWidth( buff, textScale, -1, adjust ) );
+		textWidth = ( useFont != NULL && useScale != 0.0f )
+			? static_cast<float>( static_cast<int>( idMath::Ceil( Max( lineAdvanceX, lineVisibleRight ) ) ) )
+			: 0.0f;
 	}
 
 	if ( openQ4_ShouldDrawFinalTextCursor( cursor ) ) {

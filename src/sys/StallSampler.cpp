@@ -45,7 +45,8 @@ struct Sampler {
 	std::atomic<double> lastPresent{ 0 };
 	HANDLE thread = nullptr;
 	DWORD threadId = 0;
-	DWORD64 stackLow = 0, stackHigh = 0;
+	const NT_TIB *tib = nullptr;
+	DWORD64 stackHigh = 0;
 	double threshold = 50, begin = 0;
 	std::vector<Stall> stalls;
 	Stall current;
@@ -73,6 +74,63 @@ void FinishStallLocked( Sampler &s, double end ) {
 	s.inStall = false;
 }
 
+static void RebaseCopiedReg( DWORD64 &r, DWORD64 lo, DWORD64 hi, DWORD64 base ) {
+	if ( r >= lo && r < hi ) {
+		r = r - lo + base;
+	}
+}
+
+static void RebaseCopiedContext( CONTEXT &ctx, DWORD64 lo, DWORD64 hi, DWORD64 base ) {
+	RebaseCopiedReg( ctx.Rbp, lo, hi, base );
+	RebaseCopiedReg( ctx.Rbx, lo, hi, base );
+	RebaseCopiedReg( ctx.Rsi, lo, hi, base );
+	RebaseCopiedReg( ctx.Rdi, lo, hi, base );
+	RebaseCopiedReg( ctx.R12, lo, hi, base );
+	RebaseCopiedReg( ctx.R13, lo, hi, base );
+	RebaseCopiedReg( ctx.R14, lo, hi, base );
+	RebaseCopiedReg( ctx.R15, lo, hi, base );
+}
+
+// Guarded in a POD-only helper so SEH protects the sampler thread if a corrupt
+// frame pointer or deep stack outside the 1 MB copy causes RtlVirtualUnwind to
+// touch an invalid address.
+static bool UnwindCopiedStack( CONTEXT &ctx, DWORD64 lo, DWORD64 hi, DWORD64 base, size_t size, Sample &out ) {
+	__try {
+		ctx.Rsp = base;
+		RebaseCopiedContext( ctx, lo, hi, base );
+		out.count = 0;
+		while ( out.count < MaxFrames ) {
+			const DWORD64 pc = ctx.Rip;
+			if ( pc == 0 ) {
+				break;
+			}
+			out.pc[out.count++] = pc;
+			if ( ctx.Rsp < base || ctx.Rsp + 8 > base + size ) {
+				break;
+			}
+			const DWORD64 prevRsp = ctx.Rsp;
+			DWORD64 imageBase = 0;
+			PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry( pc, &imageBase, nullptr );
+			if ( entry != nullptr ) {
+				PVOID handlerData = nullptr;
+				DWORD64 establisher = 0;
+				RtlVirtualUnwind( UNW_FLAG_NHANDLER, imageBase, pc, entry, &ctx, &handlerData, &establisher, nullptr );
+			} else {
+				ctx.Rip = *reinterpret_cast<const DWORD64 *>( ctx.Rsp );
+				ctx.Rsp += 8;
+			}
+			// Values restored from the copied stack are original-stack addresses.
+			RebaseCopiedContext( ctx, lo, hi, base );
+			if ( ctx.Rsp < base || ctx.Rsp >= base + size || ctx.Rsp <= prevRsp ) {
+				break;
+			}
+		}
+		return out.count > 0;
+	} __except ( EXCEPTION_EXECUTE_HANDLER ) {
+		return out.count > 0;
+	}
+}
+
 // Unwinds a copy of the sampled thread's stack taken while it was suspended.
 // Nothing here may take a lock the sampled thread could hold, so the thread is
 // resumed before any unwind-table lookup runs.
@@ -86,7 +144,8 @@ bool Capture( Sampler &s, Sample &out ) {
 	const bool haveContext = GetThreadContext( s.thread, &ctx ) != FALSE;
 	size_t size = 0;
 	const DWORD64 rsp = ctx.Rsp;
-	if ( haveContext && rsp >= s.stackLow && rsp < s.stackHigh ) {
+	const DWORD64 stackLow = ( s.tib != nullptr ) ? reinterpret_cast<DWORD64>( s.tib->StackLimit ) : 0;
+	if ( haveContext && stackLow != 0 && rsp >= stackLow && rsp < s.stackHigh ) {
 		size = static_cast<size_t>( ( std::min<DWORD64> )( s.stackHigh - rsp, s.copy.size() ) );
 		std::memcpy( s.copy.data(), reinterpret_cast<const void *>( rsp ), size );
 	}
@@ -96,44 +155,7 @@ bool Capture( Sampler &s, Sample &out ) {
 	}
 
 	const DWORD64 lo = rsp, hi = rsp + size, base = reinterpret_cast<DWORD64>( s.copy.data() );
-	const auto rebase = [&]( DWORD64 &r ) {
-		if ( r >= lo && r < hi ) {
-			r = r - lo + base;
-		}
-	};
-	const auto rebaseAll = [&]() {
-		rebase( ctx.Rbp ); rebase( ctx.Rbx ); rebase( ctx.Rsi ); rebase( ctx.Rdi );
-		rebase( ctx.R12 ); rebase( ctx.R13 ); rebase( ctx.R14 ); rebase( ctx.R15 );
-	};
-	ctx.Rsp = base;
-	rebaseAll();
-	out.count = 0;
-	while ( out.count < MaxFrames ) {
-		const DWORD64 pc = ctx.Rip;
-		if ( pc == 0 ) {
-			break;
-		}
-		out.pc[out.count++] = pc;
-		DWORD64 imageBase = 0;
-		PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry( pc, &imageBase, nullptr );
-		if ( entry != nullptr ) {
-			PVOID handlerData = nullptr;
-			DWORD64 establisher = 0;
-			RtlVirtualUnwind( UNW_FLAG_NHANDLER, imageBase, pc, entry, &ctx, &handlerData, &establisher, nullptr );
-		} else {
-			if ( ctx.Rsp < base || ctx.Rsp + 8 > base + size ) {
-				break;
-			}
-			ctx.Rip = *reinterpret_cast<const DWORD64 *>( ctx.Rsp );
-			ctx.Rsp += 8;
-		}
-		// Values restored from the copied stack are original-stack addresses.
-		rebaseAll();
-		if ( ctx.Rsp < base || ctx.Rsp >= base + size ) {
-			break;
-		}
-	}
-	return out.count > 0;
+	return UnwindCopiedStack( ctx, lo, hi, base, size, out );
 }
 
 void Run( Sampler *s ) {
@@ -190,6 +212,7 @@ struct Symbols {
 	typedef BOOL ( WINAPI *SymInitialize_t )( HANDLE, PCSTR, BOOL );
 	typedef DWORD ( WINAPI *SymSetOptions_t )( DWORD );
 	typedef BOOL ( WINAPI *SymFromAddr_t )( HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO );
+	typedef BOOL ( WINAPI *SymGetSearchPath_t )( HANDLE, PSTR, DWORD );
 	SymFromAddr_t fromAddr = nullptr;
 	bool tried = false, ready = false;
 	std::unordered_map<DWORD64, std::pair<DWORD64, std::string>> cache;
@@ -205,17 +228,28 @@ struct Symbols {
 		}
 		auto init = reinterpret_cast<SymInitialize_t>( GetProcAddress( dll, "SymInitialize" ) );
 		auto options = reinterpret_cast<SymSetOptions_t>( GetProcAddress( dll, "SymSetOptions" ) );
+		auto getSearchPath = reinterpret_cast<SymGetSearchPath_t>( GetProcAddress( dll, "SymGetSearchPath" ) );
 		fromAddr = reinterpret_cast<SymFromAddr_t>( GetProcAddress( dll, "SymFromAddr" ) );
 		if ( init == nullptr || options == nullptr || fromAddr == nullptr ) {
 			return false;
 		}
 		char exe[MAX_PATH] = {};
-		GetModuleFileNameA( nullptr, exe, MAX_PATH );
-		std::string dir = exe;
-		dir = dir.substr( 0, dir.find_last_of( "\\/" ) );
-		const std::string path = dir + ";" + dir + "\\baseoq4";
+		const DWORD exeLen = GetModuleFileNameA( nullptr, exe, MAX_PATH );
+		std::string path;
+		if ( exeLen > 0 && exeLen < MAX_PATH ) {
+			std::string dir( exe, exeLen );
+			const size_t slash = dir.find_last_of( "\\/" );
+			if ( slash != std::string::npos ) {
+				dir = dir.substr( 0, slash );
+				path = dir + ";" + dir + "\\baseoq4";
+			}
+		}
 		options( SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS );
-		ready = init( GetCurrentProcess(), path.c_str(), TRUE ) != FALSE;
+		ready = init( GetCurrentProcess(), path.empty() ? nullptr : path.c_str(), TRUE ) != FALSE;
+		if ( !ready && GetLastError() == ERROR_INVALID_PARAMETER && getSearchPath != nullptr ) {
+			char existingPath[64] = {};
+			ready = getSearchPath( GetCurrentProcess(), existingPath, static_cast<DWORD>( sizeof( existingPath ) ) ) != FALSE;
+		}
 		return ready;
 	}
 
@@ -279,13 +313,13 @@ void Sys_StallSampler_Begin( double thresholdMsec ) {
 	s.begin = NowMsec();
 	s.lastPresent.store( s.begin );
 	s.copy.resize( StackCopyBytes );
-	const NT_TIB *tib = reinterpret_cast<const NT_TIB *>( NtCurrentTeb() );
-	s.stackLow = reinterpret_cast<DWORD64>( tib->StackLimit );
-	s.stackHigh = reinterpret_cast<DWORD64>( tib->StackBase );
+	s.tib = reinterpret_cast<const NT_TIB *>( NtCurrentTeb() );
+	s.stackHigh = reinterpret_cast<DWORD64>( s.tib->StackBase );
 	s.threadId = GetCurrentThreadId();
 	if ( !DuplicateHandle( GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &s.thread,
 			THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0 ) ) {
-		s.thread = nullptr;
+		delete sampler;
+		sampler = nullptr;
 		return;
 	}
 	s.worker = std::thread( Run, sampler );
@@ -368,6 +402,7 @@ void Sys_StallSampler_Report( int maxStalls, const char *focus, void ( *emit )( 
 		line += "\n";
 		emit( line.c_str(), context );
 	}
+	maxStalls = ( std::max )( 0, maxStalls );
 	if ( static_cast<int>( stalls.size() ) > maxStalls ) {
 		stalls.resize( maxStalls );
 	}

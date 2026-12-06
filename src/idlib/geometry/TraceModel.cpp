@@ -526,15 +526,16 @@ void idTraceModel::SetupCylinder( const idBounds &cylBounds, const int numSides,
 	if ( n < 3 ) {
 		n = 3;
 	}
-	if ( n * 2 > MAX_TRACEMODEL_VERTS ) {
+	// compare without multiplying: a side count from a decl or spawn key can be near INT_MAX
+	if ( n > MAX_TRACEMODEL_VERTS / 2 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCylinder: too many vertices\n" );
 		n = MAX_TRACEMODEL_VERTS / 2;
 	}
-	if ( n * 3 > MAX_TRACEMODEL_EDGES ) {
+	if ( n > MAX_TRACEMODEL_EDGES / 3 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCylinder: too many sides\n" );
 		n = MAX_TRACEMODEL_EDGES / 3;
 	}
-	if ( n + 2 > MAX_TRACEMODEL_POLYS ) {
+	if ( n > MAX_TRACEMODEL_POLYS - 2 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCylinder: too many polygons\n" );
 		n = MAX_TRACEMODEL_POLYS - 2;
 	}
@@ -641,15 +642,17 @@ void idTraceModel::SetupCone( const idBounds &coneBounds, const int numSides ) {
 	if ( n < 2 ) {
 		n = 3;
 	}
-	if ( n + 1 > MAX_TRACEMODEL_VERTS ) {
+	// compare without adding or multiplying: a side count from a decl or spawn key can be
+	// INT_MAX, and n + 1 then wraps negative and passes every check
+	if ( n > MAX_TRACEMODEL_VERTS - 1 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCone: too many vertices\n" );
 		n = MAX_TRACEMODEL_VERTS - 1;
 	}
-	if ( n * 2 > MAX_TRACEMODEL_EDGES ) {
+	if ( n > MAX_TRACEMODEL_EDGES / 2 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCone: too many edges\n" );
 		n = MAX_TRACEMODEL_EDGES / 2;
 	}
-	if ( n + 1 > MAX_TRACEMODEL_POLYS ) {
+	if ( n > MAX_TRACEMODEL_POLYS - 1 ) {
 		idLib::common->Printf( "WARNING: idTraceModel::SetupCone: too many polygons\n" );
 		n = MAX_TRACEMODEL_POLYS - 1;
 	}
@@ -660,7 +663,7 @@ void idTraceModel::SetupCone( const idBounds &coneBounds, const int numSides ) {
 	numPolys = n + 1;
 	offset = ( coneBounds[0] + coneBounds[1] ) * 0.5f;
 	halfSize = coneBounds[1] - offset;
-	verts[n].Set( 0.0f, 0.0f, halfSize.z + offset.z );
+	verts[n].Set( offset.x, offset.y, halfSize.z + offset.z );
 	for ( i = 0; i < n; i++ ) {
 		// verts
 		angle = idMath::TWO_PI * i / n;
@@ -1039,6 +1042,7 @@ idTraceModel::Rotate
 void idTraceModel::Rotate( const idMat3 &rotation ) {
 	int i, j, edgeNum;
 
+	offset *= rotation;
 	for ( i = 0; i < numVerts; i++ ) {
 		verts[i] *= rotation;
 	}
@@ -1129,9 +1133,17 @@ void idTraceModel::Shrink( const float m ) {
 			}
 		}
 
+		if ( poly2 == NULL ) {
+			continue;
+		}
+
 		// calculate intersection line between planes
 		n = poly1->normal * poly2->normal;
-		invDet = 1.0f / ( 1.0f - n * n );
+		const float det = 1.0f - n * n;
+		if ( fabs( det ) < 1e-6f ) {
+			continue;
+		}
+		invDet = 1.0f / det;
 		f0 = ( poly1->dist - n * poly2->dist ) * invDet;
 		f1 = ( poly2->dist - n * poly1->dist ) * invDet;
 		start = f0 * poly1->normal + f1 * poly2->normal;
@@ -1139,6 +1151,7 @@ void idTraceModel::Shrink( const float m ) {
 
 		// find the polygon that is most orthogonal to the plane intersection ray
 		bestd = 0.0f;
+		poly2 = NULL;
 		for ( j = 1; j < vertexNumPolys[i]; j++ ) {
 			d = fabs( dir * polys[vertexPolys[i][j]].normal );
 			if ( d > bestd ) {
@@ -1146,10 +1159,16 @@ void idTraceModel::Shrink( const float m ) {
 				poly2 = &polys[vertexPolys[i][j]];
 			}
 		}
+		if ( poly2 == NULL ) {
+			continue;
+		}
 
 		// calculate intersection with plane intersection ray
 		f0 = poly2->normal * start - poly2->dist;
 		f1 = poly2->normal * dir;
+		if ( fabs( f1 ) < 1e-6f ) {
+			continue;
+		}
 		verts[i] = start - dir * ( f0 / f1 );
 	}
 

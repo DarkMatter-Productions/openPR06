@@ -474,7 +474,7 @@ static bool	R_ClipTriangleToLight( const idVec3 &a, const idVec3 &b, const idVec
 	for ( i = 0 ; i < 6 ; i++ ) {
 		if ( planeBits & ( 1 << i ) ) {
 			p = R_ChopWinding( pingPong, p, frustum[i] );
-			if ( pingPong[p].numVerts < 1 ) {
+			if ( pingPong[p].numVerts < 3 ) {
 				return false;
 			}
 		}
@@ -510,7 +510,8 @@ static bool	R_ClipTriangleToLight( const idVec3 &a, const idVec3 &b, const idVec
 	for ( i = 0 ; i < ct->numVerts ; i++ ) {
 		if ( ct->edgeFlags[i] ) {
 			if ( numClipSilEdges == MAX_CLIP_SIL_EDGES ) {
-				break;
+				overflowed = true;
+				return false;
 			}
 			clipSilEdges[ numClipSilEdges ][0] = base + i * 2;
 			if ( i == ct->numVerts - 1 ) {
@@ -774,9 +775,12 @@ static void R_CalcPointCull( const srfTriangles_t *tri, const idPlane frustum[6]
 		return;
 	}
 
-	planeSide = (float *) _alloca16( tri->numVerts * sizeof( float ) );
-	side1 = (byte *) _alloca16( tri->numVerts * sizeof( byte ) );
-	side2 = (byte *) _alloca16( tri->numVerts * sizeof( byte ) );
+	OPENQ4_ALLOC16_SCRATCH( float, planeSideScratch, tri->numVerts );
+	OPENQ4_ALLOC16_SCRATCH( byte, side1Scratch, tri->numVerts );
+	OPENQ4_ALLOC16_SCRATCH( byte, side2Scratch, tri->numVerts );
+	planeSide = planeSideScratch;
+	side1 = side1Scratch;
+	side2 = side2Scratch;
 	SIMDProcessor->Memset( side1, 0, tri->numVerts * sizeof( byte ) );
 	SIMDProcessor->Memset( side2, 0, tri->numVerts * sizeof( byte ) );
 
@@ -824,7 +828,8 @@ static void R_CreateShadowVolumeInFrustum( const idRenderEntityLocal *ent,
 	int		firstShadowVert;
 	int		cullBits;
 
-	pointCull = (unsigned short *)_alloca16( tri->numVerts * sizeof( pointCull[0] ) );
+	OPENQ4_ALLOC16_SCRATCH( unsigned short, pointCullScratch, tri->numVerts );
+	pointCull = pointCullScratch;
 
 	// test the vertexes for inside the light frustum, which will allow
 	// us to completely cull away some triangles from consideration.
@@ -1134,6 +1139,7 @@ void R_MakeShadowFrustums( idRenderLightLocal *light ) {
 			}
 
 			frust->numPlanes = 6;
+			frust->makeClippedPlanes = centerOutside;
 			frust->planes[5] = backPlane;
 			frust->planes[4] = backPlane;	// we don't really need the extra plane
 
@@ -1156,8 +1162,6 @@ void R_MakeShadowFrustums( idRenderLightLocal *light ) {
 						// use this plane instead of the edged plane
 						frust->planes[edge] = sidePlane;
 					}
-					// we can't guarantee a neighbor, so add sill planes at edge
-					light->shadowFrustums[ light->numShadowFrustums ].makeClippedPlanes = true;
 				}
 			}
 			light->numShadowFrustums++;
@@ -1288,8 +1292,10 @@ srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 	// the facing information will be the same for all six projections
 	// from a point light, as well as for any directed lights
 	globalFacing = cullInfo.facing;
-	faceCastsShadow = (byte *)_alloca16( tri->numIndexes / 3 + 1 );	// + 1 for fake dangling edge face
-	remap = (int *)_alloca16( tri->numVerts * sizeof( remap[0] ) );
+	OPENQ4_ALLOC16_SCRATCH( byte, faceCastsShadowScratch, tri->numIndexes / 3 + 1 );	// + 1 for fake dangling edge face
+	OPENQ4_ALLOC16_SCRATCH( int, remapScratch, tri->numVerts );
+	faceCastsShadow = faceCastsShadowScratch;
+	remap = remapScratch;
 
 	R_GlobalPointToLocal( ent->modelMatrix, light->globalLightOrigin, lightOrigin );
 

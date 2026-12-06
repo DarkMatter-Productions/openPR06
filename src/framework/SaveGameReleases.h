@@ -122,6 +122,48 @@ static inline int OpenQ4_SaveGameLayoutBuild( int version, int savedBuild, const
 	return savedBuild;
 }
 
+// The layout build of a payload this build wrote: at or after every build that
+// added a field, and after every GUI content revision.
+static const int OPENQ4_SAVEGAME_CURRENT_LAYOUT = 0x7fffffff;
+
+/*
+====================
+OpenQ4_SaveGameIsOwnUnnumberedPayload
+
+A source tree without git history (GitHub's "Download ZIP", an exported tree)
+builds as build 0, which is older than every save layout. A payload that carries
+this build's own unnumbered build and exact source snapshot was written by this
+build, with the current layout.
+====================
+*/
+static inline bool OpenQ4_SaveGameIsOwnUnnumberedPayload( int savedBuild, const char *sourceHash, int sourceFileCount,
+		int currentBuild, const char *currentSourceHash, int currentSourceFileCount ) {
+	return currentBuild <= 0 && savedBuild == currentBuild &&
+		currentSourceFileCount >= 0 && sourceFileCount == currentSourceFileCount &&
+		sourceHash != NULL && currentSourceHash != NULL && idStr::Icmp( sourceHash, currentSourceHash ) == 0;
+}
+
+/*
+====================
+OpenQ4_SaveGameReadLayoutBuild
+
+The layout build a payload is read as by a build numbered currentBuild with the
+given source snapshot. Every reader of a payload uses this one function: the
+engine preflight, which admits or refuses the save, and the game module's
+restore, which decodes the fields added within a format version. When only the
+preflight read an unnumbered build's own payload as current, it admitted a save
+that the game module then decoded as build 0, without the fields it carries.
+====================
+*/
+static inline int OpenQ4_SaveGameReadLayoutBuild( int version, int savedBuild, const char *sourceHash, int sourceFileCount,
+		int currentBuild, const char *currentSourceHash, int currentSourceFileCount ) {
+	if ( OpenQ4_SaveGameIsOwnUnnumberedPayload( savedBuild, sourceHash, sourceFileCount,
+			currentBuild, currentSourceHash, currentSourceFileCount ) ) {
+		return OPENQ4_SAVEGAME_CURRENT_LAYOUT;
+	}
+	return OpenQ4_SaveGameLayoutBuild( version, savedBuild, sourceHash, sourceFileCount );
+}
+
 /*
 ===============================================================================
 
@@ -225,6 +267,8 @@ static const openQ4SaveGameGuiRevision_t OPENQ4_SAVEGAME_GUI_REVISIONS[] = {
 	{ "guis/vehicles/speederplayerhud.gui",	2342,	"guis/savecompat/q4x_speederplayerhud_r1.gui",	"lock_state_msg" },
 	// The Classic multiplayer ruleset tints the multiplayer armour vest by tier: two more vest windows
 	{ "guis/hud.gui",			2438,	"guis/savecompat/hud_r4.gui",			"icon_armorvest_mp_jacket" },
+	// The Awakening's dropship gun HUD draws the view cone over the ship in Remastered as well as Classic
+	{ "guis/vehicles/airassault/turretplayerhud.gui",	3022,	"guis/savecompat/q4x_turretplayerhud_r2.gui",	"viewtracking_over" },
 };
 
 static inline const openQ4SaveGameGuiRevision_t *OpenQ4_FindSaveGameGuiRevision( const char *guiName, int layoutBuild ) {
@@ -251,8 +295,6 @@ struct openQ4SaveGameRestore_t {
 	int					version;		// payload version; 0 for an unstamped payload
 };
 extern openQ4SaveGameRestore_t openQ4_saveGameRestore;
-
-static const int OPENQ4_SAVEGAME_CURRENT_LAYOUT = 0x7fffffff;
 
 // The layout build of what `file` holds: the restored payload's, or current.
 static inline int OpenQ4_SaveGameRestoreLayoutBuild( const idFile *file ) {

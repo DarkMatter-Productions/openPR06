@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <sys/ioctl.h>
 #include <sys/uio.h>
 #include <errno.h>
+#include <poll.h>
 #include <sys/select.h>
 #include <net/if.h>
 // getifaddrs is the only portable way to see IPv6 interface addresses; there is
@@ -112,16 +113,33 @@ static void Sys_PrintSockaddrIPv4( const struct sockaddr *address ) {
 		static_cast<unsigned int>( ip[3] ) );
 }
 
+static void Sys_SetSocketCloseOnExec( int socketFd ) {
+	if ( socketFd < 0 ) {
+		return;
+	}
+	const int fdFlags = fcntl( socketFd, F_GETFD );
+	if ( fdFlags != -1 && ( fdFlags & FD_CLOEXEC ) == 0 ) {
+		(void)fcntl( socketFd, F_SETFD, fdFlags | FD_CLOEXEC );
+	}
+}
+
 static int Sys_KeepSocketFdOutOfStdioRange( int socketFd ) {
 	if ( socketFd < 0 || socketFd > STDERR_FILENO ) {
+		Sys_SetSocketCloseOnExec( socketFd );
 		return socketFd;
 	}
 
+#if defined( F_DUPFD_CLOEXEC )
+	const int duplicateFd = fcntl( socketFd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1 );
+#else
 	const int duplicateFd = fcntl( socketFd, F_DUPFD, STDERR_FILENO + 1 );
+#endif
 	const int duplicateError = errno;
 	close( socketFd );
 	if ( duplicateFd == -1 ) {
 		common->Printf( "ERROR: socket fd duplicate failed: %s\n", strerror( duplicateError ) );
+	} else {
+		Sys_SetSocketCloseOnExec( duplicateFd );
 	}
 	return duplicateFd;
 }
@@ -742,7 +760,8 @@ void Sys_InitNetworking(void)
 	num_interfaces = 0;
 	
 	if( getifaddrs( &ifap ) < 0 ) {
-		common->FatalError( "InitNetworking: SIOCGIFCONF error - %s\n", strerror( errno ) );
+		common->Warning( "InitNetworking: getifaddrs error - %s\n", strerror( errno ) );
+		Sys_InitIPv6Interfaces();
 		return;
 	}
 	
@@ -815,10 +834,13 @@ void Sys_InitNetworking(void)
 		return;
 	}
 	ifindex = 0;
-	while ( ifindex < ifc.ifc_len ) {
-		common->Printf( "found interface %s - ", ifc.ifc_buf + ifindex );
+	if ( ifc.ifc_len < 0 ) {
+		ifc.ifc_len = 0;
+	}
+	while ( ifindex + static_cast<int>( sizeof( ifreq ) ) <= ifc.ifc_len ) {
 		// find the type - ignore interfaces for which we can find we can't get IP and mask ( not configured )
 		ifr = (ifreq*)( ifc.ifc_buf + ifindex );
+		common->Printf( "found interface %.*s - ", static_cast<int>( sizeof( ifr->ifr_name ) ), ifr->ifr_name );
 		if ( ioctl( s, SIOCGIFADDR, ifr ) < 0 ) {
 			common->Printf( "SIOCGIFADDR failed: %s\n", strerror( errno ) );			
 		} else {
@@ -934,7 +956,14 @@ static int IPSocketForFamily( const char *net_interface, int port, int family,
 		Sys_SetSockaddrPort( reinterpret_cast<struct sockaddr *>( &address ), bindPort );
 	}
 
+#if defined( SOCK_CLOEXEC )
+	int newsocket = socket( family, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP );
+	if ( newsocket == -1 && ( errno == EINVAL || errno == EPROTOTYPE ) ) {
+		newsocket = socket( family, SOCK_DGRAM, IPPROTO_UDP );
+	}
+#else
 	int newsocket = socket( family, SOCK_DGRAM, IPPROTO_UDP );
+#endif
 	if ( newsocket == -1 ) {
 		if ( !quiet ) {
 			common->Printf( "ERROR: IPSocketForFamily: %s socket: %s\n", Sys_SocketFamilyName( family ), strerror( errno ) );
@@ -1151,6 +1180,12 @@ typedef idNetworkImpairment::port_t<netadr_t> netImpairmentPort_t;
 static const int NET_MAX_IMPAIRED_PORTS = 8;
 static netImpairmentPort_t *net_impairedPorts[NET_MAX_IMPAIRED_PORTS];
 
+static bool Net_ImpairmentFastInactive( void ) {
+	return net_forceLatency.GetInteger() <= 0 && net_forceJitter.GetInteger() <= 0 &&
+		net_forceDrop.GetInteger() <= 0 && net_forceDuplicate.GetInteger() <= 0 &&
+		net_forceRate.GetInteger() <= 0 && net_forceMTU.GetInteger() <= 0;
+}
+
 static idNetworkImpairment::settings_t Net_ImpairmentSettings( void ) {
 	return idNetworkImpairment::Sanitize( net_forceLatency.GetInteger(), net_forceJitter.GetInteger(),
 		net_forceDrop.GetInteger(), net_forceDuplicate.GetInteger(), net_forceRate.GetInteger(),
@@ -1245,7 +1280,10 @@ static bool Net_SendDatagram( int ipv4Socket, int ipv6Socket, const netadr_t &to
 		return false;
 	}
 
-	const int ret = sendto( socketFd, data, size, 0, reinterpret_cast<struct sockaddr *>( &addr ), addrLen );
+	ssize_t ret;
+	do {
+		ret = sendto( socketFd, data, size, 0, reinterpret_cast<struct sockaddr *>( &addr ), addrLen );
+	} while ( ret == -1 && errno == EINTR );
 	if ( ret == -1 ) {
 		common->Printf( "idPort::SendPacket ERROR: to %s: %s\n", Sys_NetAdrToString( to ), strerror( errno ) );
 		return false;
@@ -1330,7 +1368,10 @@ static bool Net_GetPacketFromSocket( int socketFd, const char *context, netadr_t
 		message.msg_iov = &iov;
 		message.msg_iovlen = 1;
 
-		const ssize_t ret = recvmsg( socketFd, &message, 0 );
+		ssize_t ret;
+		do {
+			ret = recvmsg( socketFd, &message, 0 );
+		} while ( ret == -1 && errno == EINTR );
 
 		if ( ret == -1 ) {
 			if ( errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNREFUSED ) {
@@ -1378,16 +1419,26 @@ bool idPort::GetPacket( netadr_t &net_from, void *data, int &size, int maxSize )
 	// port's own read counter keeps the rotation per-instance without widening
 	// idPort's shared layout.
 	netImpairmentPort_t *impairment = static_cast<netImpairmentPort_t *>( platformData );
-	const idNetworkImpairment::settings_t settings = Net_ImpairmentSettings();
-	const int now = Sys_Milliseconds();
-	const bool queueReceives = impairment != NULL && impairment->ReceivesQueued( settings );
-	if ( impairment != NULL && impairment->SendsQueued( settings ) ) {
-		// Sends that fell due since the last send leave now.
-		const int ipv4Socket = netSocket;
-		const int ipv6Socket = netSocket6;
-		impairment->FlushSends( now, [ipv4Socket, ipv6Socket]( const netadr_t &to, const unsigned char *bytes, int length ) {
-			Net_SendDatagram( ipv4Socket, ipv6Socket, to, bytes, length );
-		} );
+	const bool fastInactive = impairment == NULL ||
+		( Net_ImpairmentFastInactive() && impairment->send.Empty() && impairment->receive.Empty() );
+	idNetworkImpairment::settings_t settings = {};
+	int now = 0;
+	bool queueReceives = false;
+	if ( !fastInactive ) {
+		settings = Net_ImpairmentSettings();
+		const bool flushSends = impairment->SendsQueued( settings );
+		queueReceives = impairment->ReceivesQueued( settings );
+		if ( flushSends || queueReceives ) {
+			now = Sys_Milliseconds();
+			if ( flushSends ) {
+				// Sends that fell due since the last send leave now.
+				const int ipv4Socket = netSocket;
+				const int ipv6Socket = netSocket6;
+				impairment->FlushSends( now, [ipv4Socket, ipv6Socket]( const netadr_t &to, const unsigned char *bytes, int length ) {
+					Net_SendDatagram( ipv4Socket, ipv6Socket, to, bytes, length );
+				} );
+			}
+		}
 	}
 
 	bool ipv6First = ( packetsRead & 1 ) != 0;
@@ -1427,10 +1478,6 @@ idPort::GetPacketBlocking
 ==================
 */
 bool idPort::GetPacketBlocking( netadr_t &net_from, void *data, int &size, int maxSize, int timeout ) {
-	fd_set				set;
-	struct timeval		tv;
-	int					ret;
-	
 	size = 0;
 	memset( &net_from, 0, sizeof( net_from ) );
 	net_from.type = NA_BAD;
@@ -1442,64 +1489,50 @@ bool idPort::GetPacketBlocking( netadr_t &net_from, void *data, int &size, int m
 		return false;
 	}
 
-	if ( timeout < 0 ) {
-		return GetPacket( net_from, data, size, maxSize );
+	if ( GetPacket( net_from, data, size, maxSize ) ) {
+		return true;
 	}
-
-	FD_ZERO( &set );
-	int maxSocket = -1;
-	if ( netSocket ) {
-		FD_SET( netSocket, &set );
-		maxSocket = netSocket;
-	}
-	if ( netSocket6 ) {
-		FD_SET( netSocket6, &set );
-		if ( netSocket6 > maxSocket ) {
-			maxSocket = netSocket6;
-		}
-	}
-
-	tv.tv_sec = timeout / 1000;
-	tv.tv_usec = ( timeout % 1000 ) * 1000;
-	ret = select( maxSocket + 1, &set, NULL, NULL, &tv );
-	if ( ret == -1 ) {
-		if ( errno == EINTR ) {
-			common->DPrintf( "idPort::GetPacketBlocking: select EINTR\n" );
-			return false;
-		} else {
-			common->Error( "idPort::GetPacketBlocking: select failed: %s\n", strerror( errno ) );
-		}
-	}
-
-	if ( ret == 0 ) {
-		// timed out
+	if ( timeout <= 0 ) {
 		return false;
 	}
 
-	// Callers re-enter this in a loop, so it needs the same rotation GetPacket
-	// uses: reading IPv4 first every time lets a flood on one family keep the
-	// other from ever being serviced.
-	const bool ipv6First = ( packetsRead & 1 ) != 0;
-	const int firstSocket = ipv6First ? netSocket6 : netSocket;
-	const int secondSocket = ipv6First ? netSocket : netSocket6;
-	const char *firstContext = ipv6First ? "idPort::GetPacketBlocking IPv6" : "idPort::GetPacketBlocking IPv4";
-	const char *secondContext = ipv6First ? "idPort::GetPacketBlocking IPv4" : "idPort::GetPacketBlocking IPv6";
+	struct pollfd fds[2];
+	nfds_t nfds = 0;
+	if ( netSocket ) {
+		fds[nfds].fd = netSocket;
+		fds[nfds].events = POLLIN;
+		fds[nfds].revents = 0;
+		nfds++;
+	}
+	if ( netSocket6 ) {
+		fds[nfds].fd = netSocket6;
+		fds[nfds].events = POLLIN;
+		fds[nfds].revents = 0;
+		nfds++;
+	}
 
-	if ( firstSocket && FD_ISSET( firstSocket, &set ) ) {
-		if ( Net_GetPacketFromSocket( firstSocket, firstContext, net_from, data, size, maxSize ) ) {
-			packetsRead++;
-			bytesRead += size;
-			return true;
+	int waitMsec = timeout;
+	netImpairmentPort_t *impairment = static_cast<netImpairmentPort_t *>( platformData );
+	if ( impairment != NULL && ( !impairment->send.Empty() || !impairment->receive.Empty() ) ) {
+		const int dueWait = impairment->NextDueWaitMsec( Sys_Milliseconds() );
+		if ( dueWait >= 0 && dueWait < waitMsec ) {
+			waitMsec = dueWait;
 		}
 	}
-	if ( secondSocket && FD_ISSET( secondSocket, &set ) ) {
-		if ( Net_GetPacketFromSocket( secondSocket, secondContext, net_from, data, size, maxSize ) ) {
-			packetsRead++;
-			bytesRead += size;
-			return true;
+
+	if ( waitMsec > 0 ) {
+		const int ret = poll( fds, nfds, waitMsec );
+		if ( ret == -1 ) {
+			if ( errno == EINTR ) {
+				common->DPrintf( "idPort::GetPacketBlocking: poll EINTR\n" );
+				return false;
+			} else {
+				common->Error( "idPort::GetPacketBlocking: poll failed: %s\n", strerror( errno ) );
+			}
 		}
 	}
-	return false;
+
+	return GetPacket( net_from, data, size, maxSize );
 }
 
 /*
@@ -1524,10 +1557,17 @@ static void Net_SendMulticast6Packet( int socketFd, const void *data, int size, 
 		return;
 	}
 
+	const auto sendWithRetry = [&]( const struct sockaddr_in6 &dest ) {
+		ssize_t ret;
+		do {
+			ret = sendto( socketFd, data, size, 0, reinterpret_cast<const struct sockaddr *>( &dest ), sizeof( dest ) );
+		} while ( ret == -1 && errno == EINTR );
+	};
+
 	// An explicit net_mcast6iface, or a group whose own scope is already set,
 	// names the one link the operator asked for.
 	if ( group.sin6_scope_id != 0 ) {
-		sendto( socketFd, data, size, 0, reinterpret_cast<struct sockaddr *>( &group ), sizeof( group ) );
+		sendWithRetry( group );
 		return;
 	}
 
@@ -1547,14 +1587,14 @@ static void Net_SendMulticast6Packet( int socketFd, const void *data, int size, 
 			continue;
 		}
 		group.sin6_scope_id = netint6[i].scopeId;
-		sendto( socketFd, data, size, 0, reinterpret_cast<struct sockaddr *>( &group ), sizeof( group ) );
+		sendWithRetry( group );
 		sends++;
 	}
 
 	if ( sends == 0 ) {
 		// No enumerated scope, so let the routing table choose.
 		group.sin6_scope_id = 0;
-		sendto( socketFd, data, size, 0, reinterpret_cast<struct sockaddr *>( &group ), sizeof( group ) );
+		sendWithRetry( group );
 	}
 }
 
@@ -1587,18 +1627,20 @@ void idPort::SendPacket( const netadr_t to, const void *data, int size ) {
 	// Simulated conditions: the datagram waits in the send line, routed by its own
 	// family when it falls due.
 	netImpairmentPort_t *impairment = static_cast<netImpairmentPort_t *>( platformData );
-	const idNetworkImpairment::settings_t settings = Net_ImpairmentSettings();
-	if ( impairment != NULL && impairment->SendsQueued( settings ) ) {
-		const int now = Sys_Milliseconds();
-		impairment->send.Offer( settings, now, to, packetData, size, Net_ImpairmentIPv6( to ) );
-		const int ipv4Socket = netSocket;
-		const int ipv6Socket = netSocket6;
-		impairment->FlushSends( now, [ipv4Socket, ipv6Socket]( const netadr_t &address, const unsigned char *bytes, int length ) {
-			Net_SendDatagram( ipv4Socket, ipv6Socket, address, bytes, length );
-		} );
-		packetsWritten++;
-		bytesWritten += size;
-		return;
+	if ( impairment != NULL && ( !Net_ImpairmentFastInactive() || !impairment->send.Empty() ) ) {
+		const idNetworkImpairment::settings_t settings = Net_ImpairmentSettings();
+		if ( impairment->SendsQueued( settings ) ) {
+			const int now = Sys_Milliseconds();
+			impairment->send.Offer( settings, now, to, packetData, size, Net_ImpairmentIPv6( to ) );
+			const int ipv4Socket = netSocket;
+			const int ipv6Socket = netSocket6;
+			impairment->FlushSends( now, [ipv4Socket, ipv6Socket]( const netadr_t &address, const unsigned char *bytes, int length ) {
+				Net_SendDatagram( ipv4Socket, ipv6Socket, address, bytes, length );
+			} );
+			packetsWritten++;
+			bytesWritten += size;
+			return;
+		}
 	}
 
 	if ( Net_SendDatagram( netSocket, netSocket6, to, packetData, size ) ) {
@@ -1676,7 +1718,15 @@ bool idTCP::Init( const char *host, int port ) {
 		Close();
 	}
 		
-	if ((fd = socket( sadr.ss_family, SOCK_STREAM, IPPROTO_TCP )) == -1) {
+#if defined( SOCK_CLOEXEC )
+	fd = socket( sadr.ss_family, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP );
+	if ( fd == -1 && ( errno == EINVAL || errno == EPROTOTYPE ) ) {
+		fd = socket( sadr.ss_family, SOCK_STREAM, IPPROTO_TCP );
+	}
+#else
+	fd = socket( sadr.ss_family, SOCK_STREAM, IPPROTO_TCP );
+#endif
+	if ( fd == -1 ) {
 		fd = 0;
 		common->Printf("ERROR: idTCP::Init: socket: %s\n", strerror(errno));
 		return false;

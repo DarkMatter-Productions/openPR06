@@ -1460,6 +1460,7 @@ def generate_release_docs_site(
         "LICENSES/openxr-sdk.txt", "LICENSES/MD4.txt", "LICENSES/glslang.txt",
         "subprojects/openxr.wrap",
         "docs/dev/performance-budgets.json",
+        "docs/dev/performance-cvar-defaults.json",
         "docs/dev/android-device-budgets.json",
         "docs/dev/archive/2026-10-18/manifest.json",
         # The Prey Interface Atlas that docs/dev/prey-ui-visual-design.md links (section 14).

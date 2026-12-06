@@ -1342,11 +1342,21 @@ bool VK_Image_MakeDepthCopyTarget( idImage *image, int width, int height,
 	if ( entry == NULL ) {
 		return false;
 	}
+	const bool hasStencil = depthFormat == VK_FORMAT_D16_UNORM_S8_UINT
+			|| depthFormat == VK_FORMAT_D24_UNORM_S8_UINT
+			|| depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT;
+	VkFormatProperties formatProperties;
+	memset( &formatProperties, 0, sizeof( formatProperties ) );
+	vkGetPhysicalDeviceFormatProperties( vkCtx.physicalDevice, depthFormat, &formatProperties );
+	const bool canResolveAttachment = !isCube
+			&& ( formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT ) != 0;
 	const VkImageUsageFlags requiredUsage =
-			VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+			| ( canResolveAttachment ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0 );
 	if ( entry->format == depthFormat
 			&& entry->width == width && entry->height == height
 			&& entry->view != VK_NULL_HANDLE
+			&& ( !canResolveAttachment || entry->attachmentView != VK_NULL_HANDLE )
 			&& entry->samples == VK_SAMPLE_COUNT_1_BIT
 			&& entry->aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT
 			&& entry->isCube == isCube && entry->numLayers == (int)numLayers
@@ -1401,6 +1411,18 @@ bool VK_Image_MakeDepthCopyTarget( idImage *image, int width, int height,
 		return false;
 	}
 
+	VkImageView newAttachmentView = newView;
+	if ( canResolveAttachment && hasStencil ) {
+		VkImageViewCreateInfo avci = ivci;
+		avci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+		if ( vkCreateImageView( vkCtx.device, &avci, NULL, &newAttachmentView ) != VK_SUCCESS ) {
+			common->Warning( "Vulkan: depth-copy attachment view creation failed" );
+			vkDestroyImageView( vkCtx.device, newView, NULL );
+			vmaDestroyImage( vkCtx.allocator, newImage, newAllocation );
+			return false;
+		}
+	}
+
 	VK_Image_ReleaseCubeAttachmentViews( *entry, true );
 	VK_Device_DeferDestroy( entry->image, entry->view, VK_NULL_HANDLE,
 			entry->allocation,
@@ -1409,7 +1431,7 @@ bool VK_Image_MakeDepthCopyTarget( idImage *image, int width, int height,
 	entry->image = newImage;
 	entry->allocation = newAllocation;
 	entry->view = newView;
-	entry->attachmentView = newView;
+	entry->attachmentView = newAttachmentView;
 	entry->sampler = VK_Image_GetSampler( TF_NEAREST, TR_CLAMP, false );
 	entry->format = depthFormat;
 	entry->usage = requiredUsage;
@@ -1454,7 +1476,34 @@ static void VK_Image_RecordUpload( VkCommandBuffer cmd, void *user ) {
 	VkImageMemoryBarrier2 toTransfer;
 	memset( &toTransfer, 0, sizeof( toTransfer ) );
 	toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-	toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	switch ( ctx->oldLayout ) {
+		case VK_IMAGE_LAYOUT_UNDEFINED:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+			toTransfer.srcAccessMask = 0;
+			break;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+				| VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+				| VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			toTransfer.srcAccessMask = 0;
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+			toTransfer.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+			toTransfer.srcAccessMask = 0;
+			break;
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+			toTransfer.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+			break;
+		default:
+			toTransfer.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+			toTransfer.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+			break;
+	}
 	toTransfer.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 	toTransfer.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
 	toTransfer.oldLayout = ctx->oldLayout;
@@ -1491,7 +1540,9 @@ static void VK_Image_RecordUpload( VkCommandBuffer cmd, void *user ) {
 	VkImageMemoryBarrier2 toShader = toTransfer;
 	toShader.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 	toShader.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-	toShader.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+	toShader.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+		| VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+		| VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 	toShader.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 	toShader.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	toShader.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -1698,9 +1749,15 @@ void idImage::SetTexParameters( void ) {
 	if ( entry == NULL ) {
 		return;
 	}
-	entry->sampler = VK_Image_GetSampler( filter, repeat, entry->numMips > 1, entry->explicitMipChain,
+	const VkSampler sampler = VK_Image_GetSampler( filter, repeat, entry->numMips > 1, entry->explicitMipChain,
 		SamplerLodBiasStep() );
-	entry->generation = vkImageGenerationCounter++;
+	// openQ4: a new generation drops every cached descriptor for the image.
+	// A refresh that resolves to the sampler it already has (a LOD-bias or
+	// anisotropy change that does not apply to it) leaves them valid.
+	if ( sampler != entry->sampler ) {
+		entry->sampler = sampler;
+		entry->generation = vkImageGenerationCounter++;
+	}
 }
 
 /*

@@ -105,7 +105,7 @@ private:
 	void					ExecuteWithRawText( const idCmdArgs &args, const char *rawText );
 	void					ExecuteCommandText( const char *text );
 	void					InsertCommandText( const char *text );
-	void					AppendCommandText( const char *text );
+	bool					AppendCommandText( const char *text );
 
 	static void				ListByFlags( const idCmdArgs &args, cmdFlags_t flags );
 	static void				List_f( const idCmdArgs &args );
@@ -707,7 +707,7 @@ void idCmdSystemLocal::InsertCommandText( const char *text ) {
 	int		i;
 
 	len = idLib::SizeToInt( strlen( text ) + 1, "idCmdSystemLocal::InsertCommandText" );
-	if ( len + textLength > (int)sizeof( textBuf ) ) {
+	if ( len + textLength >= (int)sizeof( textBuf ) ) {
 		common->Printf( "idCmdSystemLocal::InsertText: buffer overflow\n" );
 		return;
 	}
@@ -733,17 +733,18 @@ idCmdSystemLocal::AppendCommandText
 Adds command text at the end of the buffer, does NOT add a final \n
 ============
 */
-void idCmdSystemLocal::AppendCommandText( const char *text ) {
+bool idCmdSystemLocal::AppendCommandText( const char *text ) {
 	int l;
 	
 	l = idLib::SizeToInt( strlen( text ), "idCmdSystemLocal::AppendCommandText" );
 
 	if ( textLength + l >= (int)sizeof( textBuf ) ) {
 		common->Printf( "idCmdSystemLocal::AppendText: buffer overflow\n" );
-		return;
+		return false;
 	}
 	memcpy( textBuf + textLength, text, l );
 	textLength += l;
+	return true;
 }
 
 /*
@@ -783,8 +784,9 @@ void idCmdSystemLocal::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &
 			break;
 		}
 		case CMD_EXEC_APPEND: {
-			AppendCommandText( "_execTokenized\n" );
-			tokenizedCmds.Append( args );
+			if ( AppendCommandText( "_execTokenized\n" ) ) {
+				tokenizedCmds.Append( args );
+			}
 			break;
 		}
 		default: {
@@ -798,11 +800,17 @@ void idCmdSystemLocal::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &
 idCmdSystemLocal::ExecuteCommandBuffer
 ============
 */
+// openQ4: a config that execs itself, or a cvar whose vstr runs the same
+// vstr without a wait, refilled the buffer as fast as it emptied and hung the
+// game for good. No real config comes near this many commands between waits.
+static const int CMD_MAX_COMMANDS_PER_EXECUTE = 1 << 16;
+
 void idCmdSystemLocal::ExecuteCommandBuffer( void ) {
 	int			i;
 	char *		text;
 	int			quotes;
 	idCmdArgs	args;
+	int			executed = 0;
 
 	while( textLength ) {
 
@@ -817,6 +825,18 @@ void idCmdSystemLocal::ExecuteCommandBuffer( void ) {
 		if ( wait )	{
 			// skip out while text still remains in buffer, leaving it for next frame
 			wait--;
+			break;
+		}
+
+		if ( ++executed > CMD_MAX_COMMANDS_PER_EXECUTE ) {
+			common->Warning( "more than %d commands ran without a wait (an exec or vstr loop?); the rest of the command buffer was dropped",
+				CMD_MAX_COMMANDS_PER_EXECUTE );
+			memset( textBuf, 0, textLength );
+			textLength = 0;
+			for ( int pending = 0; pending < tokenizedCmds.Num(); pending++ ) {
+				tokenizedCmds[ pending ].ClearSensitive();
+			}
+			tokenizedCmds.Clear();
 			break;
 		}
 

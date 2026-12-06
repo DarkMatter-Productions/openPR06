@@ -18,6 +18,7 @@ struct idBounds {
 	idVec3 &operator[]( int i ) { return corners[i]; }
 	const idVec3 &operator[]( int i ) const { return corners[i]; }
 	bool IsCleared() const { return corners[0].x > corners[1].x; }
+	void Clear() { corners[0] = { 1e30f, 1e30f, 1e30f }; corners[1] = { -1e30f, -1e30f, -1e30f }; }
 	void TranslateSelf( const idVec3 &v ) {
 		for ( auto &c : corners ) for ( int i = 0; i < 3; ++i ) c[i] += v[i];
 	}
@@ -60,6 +61,7 @@ struct idEntity {
 	bool IsType( int t ) const { return t == type; }
 	bool IsBound() const { return master != nullptr; }
 	idEntity *GetBindMaster() const { return master; }
+	int GetInstance() const { return 0; }
 };
 struct idTrigger_Hurt : idEntity {
 	idTrigger_Hurt() { type = GetClassType(); }
@@ -72,6 +74,7 @@ struct idMover_Binary : idEntity {
 	static int GetClassType() { return 3; }
 	bool GetTranslationBounds( const idBounds &, idBounds & ) const;
 };
+struct idMover_Periodic : idEntity { static int GetClassType() { return 4; } };
 struct { Node spawnedEntities; } gameLocal;
 template<class T> struct List : std::vector<T> {
 	void Clear() { this->clear(); }
@@ -81,6 +84,8 @@ template<class T> struct List : std::vector<T> {
 struct navHazard_t { idBounds bounds; bool lethal; };
 struct rvNavMesh {
 	List<navHazard_t> hazards;
+	idBounds allHazardsBounds{ { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } };
+	idBounds lethalHazardsBounds{ { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } };
 	idBounds GetAgentBounds() const { return { { -16, -16, 0 }, { 16, 16, 72 } }; }
 	void GatherHazards();
 	int HazardAtFloor( const idVec3 & ) const;

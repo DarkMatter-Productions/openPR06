@@ -38,7 +38,18 @@ If you have questions concerning this license or the applicable additional terms
 static idCVar com_compilerOutput( "com_compilerOutput", "fs_cdpath", CVAR_SYSTEM,
 	"where dmap and AAS write .proc and .aas files: fs_cdpath (beside the engine) or fs_savepath" );
 
+// openQ4 MP-26: aasEnsure writes a running server's navigation to the save
+// path whatever com_compilerOutput says; NULL when nothing overrides it
+static const char *compilerOutputOverride = NULL;
+
+void Compiler_SetOutputOverride( const char *basePath ) {
+	compilerOutputOverride = basePath;
+}
+
 const char *Compiler_OutputBasePath( void ) {
+	if ( compilerOutputOverride != NULL ) {
+		return compilerOutputOverride;
+	}
 	return idStr::Icmp( com_compilerOutput.GetString(), "fs_savepath" ) == 0 ? "fs_savepath" : "fs_cdpath";
 }
 
@@ -85,8 +96,13 @@ Reachability_Read
 bool Reachability_Read( idLexer &src, idReachability *reach ) {
 	reach->travelType = src.ParseInt();
 	reach->toAreaNum = src.ParseInt();
-	src.Parse1DMatrix( 3, reach->start.ToFloatPtr() );
-	src.Parse1DMatrix( 3, reach->end.ToFloatPtr() );
+	// openQ4: report a missing vector, so a truncated file stops the area loop
+	if ( !src.Parse1DMatrix( 3, reach->start.ToFloatPtr() ) ) {
+		return false;
+	}
+	if ( !src.Parse1DMatrix( 3, reach->end.ToFloatPtr() ) ) {
+		return false;
+	}
 	reach->edgeNum = src.ParseInt();
 	reach->travelTime = src.ParseInt();
 	return true;
@@ -142,7 +158,9 @@ Reachability_Special_Read
 bool Reachability_Special_Read( idLexer &src, idReachability_Special *reach ) {
 	idToken key, value;
 
-	src.ExpectTokenString( "{" );
+	if ( !src.ExpectTokenString( "{" ) ) {
+		return false;
+	}
 	while( src.ReadToken( &key ) ) {
 		if ( key == "}" ) {
 			return true;
@@ -173,6 +191,7 @@ idAASSettings::idAASSettings( void ) {
 // jmarshall - aas 1.08
 	generateAllFaces = false;
 	generateTacticalFeatures = false;
+	iAASOnly = 0;
 // jmarshall end
 	writeBrushMap = false;
 	playerFlood = false;
@@ -195,6 +214,8 @@ idAASSettings::idAASSettings( void ) {
 	tt_startCrouching = 100;
 	tt_waterJump = 100;
 	tt_startWalkOffLedge = 100;
+	debugColor.Set( 1.0f, 0.0f, 0.0f, 1.0f );
+	debugDraw = true;
 }
 
 /*
@@ -579,6 +600,7 @@ bool idAASSettings::ValidEntity( const char *classname, bool* needFlyReachabilit
 	idStr			use_aas;
 	idVec3			size;
 	idBounds		bounds;
+	bounds.Zero();
 
 	if ( playerFlood ) {
 		if ( !strcmp( classname, "info_player_start" ) || !strcmp( classname , "info_player_deathmatch" ) || !strcmp( classname, "func_teleporter" ) ) {
@@ -626,6 +648,7 @@ idAASFileLocal::idAASFileLocal
 ================
 */
 idAASFileLocal::idAASFileLocal( void ) {
+	crc = 0;
 	version = AAS_FILEVERSION;
 	planeList.SetGranularity( AAS_PLANE_GRANULARITY );
 	vertices.SetGranularity( AAS_VERTEX_GRANULARITY );
@@ -664,6 +687,7 @@ idAASFileLocal::Clear
 ================
 */
 void idAASFileLocal::Clear( void ) {
+	DeleteReachabilities();
 	planeList.Clear();
 	vertices.Clear();
 	edges.Clear();
@@ -860,6 +884,29 @@ bool idAASFileLocal::Write( const idStr &fileName, unsigned int mapFileCRC ) {
 
 /*
 ================
+AAS_ParseSectionCount
+
+openQ4: a section's count comes from the file and sizes the list before any
+entry is read. The largest stock compile holds about 56,000 entries in one
+section; a negative count or one far past that is damage, and a count of two
+billion would ask for tens of gigabytes. The entry loops below stop at the
+first missing bracket, so a truncated file ends the load instead of running
+the claimed count of iterations at the end of the file.
+================
+*/
+static const int AAS_MAX_SECTION_COUNT = 1 << 22;
+
+static bool AAS_ParseSectionCount( idLexer &src, const char *section, int &count ) {
+	count = src.ParseInt();
+	if ( count < 0 || count > AAS_MAX_SECTION_COUNT ) {
+		src.Error( "idAASFileLocal::Load: %s count %d is out of range", section, count );
+		return false;
+	}
+	return src.ExpectTokenString( "{" ) != 0;
+}
+
+/*
+================
 idAASFileLocal::ParseIndex
 ================
 */
@@ -867,16 +914,19 @@ bool idAASFileLocal::ParseIndex( idLexer &src, idList<aasIndex_t> &indexes, aasD
 	int numIndexes, i;
 	aasIndex_t index;
 
-	numIndexes = src.ParseInt();
-	indexes.Resize( numIndexes );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "index", numIndexes ) ) {
 		return false;
 	}
+	indexes.Resize( numIndexes );
 	for ( i = 0; i < numIndexes; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		index = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		indexes.Append( index );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
@@ -892,8 +942,8 @@ idAASFileLocal::ParseFeatureIndex
 ================
 */
 bool idAASFileLocal::ParseFeatureIndex( idLexer &src ) {
-	const int numIndexes = src.ParseInt();
-	if ( numIndexes < 0 || !src.ExpectTokenString( "{" ) ) {
+	int numIndexes;
+	if ( !AAS_ParseSectionCount( src, "featureIndex", numIndexes ) ) {
 		return false;
 	}
 	featureIndexes.Resize( numIndexes );
@@ -918,8 +968,8 @@ Each feature is ( flags height normalx normaly x y z ).
 ================
 */
 bool idAASFileLocal::ParseFeatures( idLexer &src ) {
-	const int numFeatures = src.ParseInt();
-	if ( numFeatures < 0 || !src.ExpectTokenString( "{" ) ) {
+	int numFeatures;
+	if ( !AAS_ParseSectionCount( src, "features", numFeatures ) ) {
 		return false;
 	}
 	features.Resize( numFeatures );
@@ -988,11 +1038,10 @@ bool idAASFileLocal::ParsePlanes( idLexer &src ) {
 	idPlane plane;
 	idVec4 vec;
 
-	numPlanes = src.ParseInt();
-	planeList.Resize( numPlanes );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "planes", numPlanes ) ) {
 		return false;
 	}
+	planeList.Resize( numPlanes );
 	for ( i = 0; i < numPlanes; i++ ) {
 		src.ParseInt();
 		if ( !src.Parse1DMatrix( 4, vec.ToFloatPtr() ) ) {
@@ -1018,11 +1067,10 @@ bool idAASFileLocal::ParseVertices( idLexer &src ) {
 	int numVertices, i;
 	idVec3 vec;
 
-	numVertices = src.ParseInt();
-	vertices.Resize( numVertices );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "vertices", numVertices ) ) {
 		return false;
 	}
+	vertices.Resize( numVertices );
 	for ( i = 0; i < numVertices; i++ ) {
 		src.ParseInt();
 		if ( !src.Parse1DMatrix( 3, vec.ToFloatPtr() ) ) {
@@ -1046,17 +1094,20 @@ bool idAASFileLocal::ParseEdges( idLexer &src ) {
 	int numEdges, i;
 	aasEdge_t edge;
 
-	numEdges = src.ParseInt();
-	edges.Resize( numEdges );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "edges", numEdges ) ) {
 		return false;
 	}
+	edges.Resize( numEdges );
 	for ( i = 0; i < numEdges; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		edge.vertexNum[0] = src.ParseInt();
 		edge.vertexNum[1] = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		edges.Append( edge );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
@@ -1075,21 +1126,24 @@ bool idAASFileLocal::ParseFaces( idLexer &src ) {
 	int numFaces, i;
 	aasFace_t face;
 
-	numFaces = src.ParseInt();
-	faces.Resize( numFaces );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "faces", numFaces ) ) {
 		return false;
 	}
+	faces.Resize( numFaces );
 	for ( i = 0; i < numFaces; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		face.planeNum = src.ParseInt();
 		face.flags = src.ParseInt();
 		face.areas[0] = src.ParseInt();
 		face.areas[1] = src.ParseInt();
 		face.firstEdge = src.ParseInt();
 		face.numEdges = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		faces.Append( face );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
@@ -1112,18 +1166,27 @@ bool idAASFileLocal::ParseReachabilities( idLexer &src, int areaNum ) {
 
 	area = &areas[areaNum];
 
-	num = src.ParseInt();
-	src.ExpectTokenString( "{" );
 	area->reach = NULL;
 	area->rev_reach = NULL;
 	area->travelFlags = AreaContentsTravelFlags( areaNum );
+	if ( !AAS_ParseSectionCount( src, "reachability", num ) ) {
+		return false;
+	}
 	for ( j = 0; j < num; j++ ) {
-		memset( &reach, 0, sizeof( reach ) );
-		Reachability_Read( src, &reach );
+		reach = idReachability();
+		if ( !Reachability_Read( src, &reach ) ) {
+			return false;
+		}
 		switch( reach.travelType ) {
 			case TFL_SPECIAL:
 				newReach = special = new idReachability_Special();
-				Reachability_Special_Read( src, special );
+				// link before reading, so Clear() frees it if the read fails
+				special->next = area->reach;
+				area->reach = special;
+				if ( !Reachability_Special_Read( src, special ) ) {
+					return false;
+				}
+				area->reach = special->next;
 				break;
 			default:
 				newReach = new idReachability();
@@ -1138,8 +1201,7 @@ bool idAASFileLocal::ParseReachabilities( idLexer &src, int areaNum ) {
 		newReach->areaTravelTimes = NULL;
 		area->reach = newReach;
 	}
-	src.ExpectTokenString( "}" );
-	return true;
+	return src.ExpectTokenString( "}" ) != 0;
 }
 
 /*
@@ -1170,15 +1232,16 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 	aasArea_t area;
 	const bool hasTacticalFeatures = ( version.Icmp( "1.07" ) != 0 );
 
-	numAreas = src.ParseInt();
-	areas.Resize( numAreas );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "areas", numAreas ) ) {
 		return false;
 	}
+	areas.Resize( numAreas );
 	for ( i = 0; i < numAreas; i++ ) {
 		memset( &area, 0, sizeof( area ) );
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		area.flags = src.ParseInt();
 		area.contents = src.ParseInt();
 		area.firstFace = src.ParseInt();
@@ -1192,9 +1255,13 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 		}
 // jmarshall end
 		area.firstMarker = NULL;
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		areas.Append( area );
-		ParseReachabilities( src, i );
+		if ( !ParseReachabilities( src, i ) ) {
+			return false;
+		}
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
 		return false;
@@ -1226,17 +1293,21 @@ bool idAASFileLocal::ParseNodes( idLexer &src ) {
 	int numNodes, i;
 	aasNode_t node;
 
-	numNodes = src.ParseInt();
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "nodes", numNodes ) ) {
 		return false;
 	}
+	nodes.Resize( numNodes );
 	for ( i = 0; i < numNodes; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		node.planeNum = src.ParseInt();
 		node.children[0] = src.ParseInt();
 		node.children[1] = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		nodes.Append( node );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
@@ -1256,20 +1327,23 @@ bool idAASFileLocal::ParsePortals( idLexer &src ) {
 	int numPortals, i;
 	aasPortal_t portal;
 
-	numPortals = src.ParseInt();
-	portals.Resize( numPortals );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "portals", numPortals ) ) {
 		return false;
 	}
+	portals.Resize( numPortals );
 	for ( i = 0; i < numPortals; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		portal.areaNum = src.ParseInt();
 		portal.clusters[0] = src.ParseInt();
 		portal.clusters[1] = src.ParseInt();
 		portal.clusterAreaNum[0] = src.ParseInt();
 		portal.clusterAreaNum[1] = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		portals.Append( portal );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
@@ -1288,25 +1362,158 @@ bool idAASFileLocal::ParseClusters( idLexer &src ) {
 	int numClusters, i;
 	aasCluster_t cluster;
 
-	numClusters = src.ParseInt();
-	clusters.Resize( numClusters );
-	if ( !src.ExpectTokenString( "{" ) ) {
+	if ( !AAS_ParseSectionCount( src, "clusters", numClusters ) ) {
 		return false;
 	}
+	clusters.Resize( numClusters );
 	for ( i = 0; i < numClusters; i++ ) {
 		src.ParseInt();
-		src.ExpectTokenString( "(" );
+		if ( !src.ExpectTokenString( "(" ) ) {
+			return false;
+		}
 		cluster.numAreas = src.ParseInt();
 		cluster.numReachableAreas = src.ParseInt();
 		cluster.firstPortal = src.ParseInt();
 		cluster.numPortals = src.ParseInt();
-		src.ExpectTokenString( ")" );
+		if ( !src.ExpectTokenString( ")" ) ) {
+			return false;
+		}
 		clusters.Append( cluster );
 	}
 	if ( !src.ExpectTokenString( "}" ) ) {
 		return false;
 	}
 	isDummy[AAS_DUMMY_CLUSTERS] = ( numClusters == 0 );
+	return true;
+}
+
+/*
+================
+AAS_IndexOutside
+
+True when a signed reference (the sign picks a side or direction) does not
+name an entry of a list of count entries. Written without abs(), which
+overflows for INT_MIN.
+================
+*/
+static bool AAS_IndexOutside( int index, int count ) {
+	return index >= count || index <= -count;
+}
+
+/*
+================
+idAASFileLocal::ValidateReferences
+
+openQ4: area sampling, tracing, reachability goals and routing follow these
+indexes without bounds checks, starting in FinishAreas() during this load.
+Every one comes from the file, so refuse a file whose sections do not index
+each other instead of reading outside them. Entry 0 of the portal and cluster
+lists is the reserved dummy (portal 0 names cluster 0, which has no areas),
+as area 0 is. The stock files all pass.
+
+openPR06: Prey's AAS compiler wrote entry 0 of the edge, face and cluster lists
+without initialising it (lotaa.aas48's edge 0 is ( 464569184 464660512 )), and
+nothing reads those reserved entries, so they are not checked. All 35 retail
+Prey AAS files pass that way and none passes without it.
+================
+*/
+bool idAASFileLocal::ValidateReferences( void ) const {
+	const int numPlanes = planeList.Num();
+	const char *problem = NULL;
+	int problemIndex = 0;
+	int i, j;
+
+	for ( i = 1; i < edges.Num() && !problem; i++ ) {
+		for ( j = 0; j < 2; j++ ) {
+			if ( edges[i].vertexNum[j] < 0 || edges[i].vertexNum[j] >= vertices.Num() ) {
+				problem = "edge %d names a vertex outside the vertices";
+				problemIndex = i;
+			}
+		}
+	}
+	for ( i = 0; i < edgeIndex.Num() && !problem; i++ ) {
+		if ( AAS_IndexOutside( edgeIndex[i], edges.Num() ) ) {
+			problem = "edge index entry %d names an edge outside the edges";
+			problemIndex = i;
+		}
+	}
+	for ( i = 1; i < faces.Num() && !problem; i++ ) {
+		const aasFace_t &face = faces[i];
+		// the trace and the area sampler also read the opposite plane, planeNum ^ 1
+		if ( ( face.planeNum | 1 ) >= numPlanes ) {
+			problem = "face %d is on a plane outside the planes";
+		} else if ( face.firstEdge < 0 || face.numEdges < 0 || face.firstEdge > edgeIndex.Num() - face.numEdges ) {
+			problem = "face %d's edges run outside the edge index";
+		} else if ( face.areas[0] < 0 || face.areas[0] >= areas.Num() || face.areas[1] < 0 || face.areas[1] >= areas.Num() ) {
+			problem = "face %d borders an area outside the areas";
+		}
+		problemIndex = i;
+	}
+	for ( i = 0; i < faceIndex.Num() && !problem; i++ ) {
+		if ( AAS_IndexOutside( faceIndex[i], faces.Num() ) ) {
+			problem = "face index entry %d names a face outside the faces";
+			problemIndex = i;
+		}
+	}
+	for ( i = 0; i < areas.Num() && !problem; i++ ) {
+		const aasArea_t &area = areas[i];
+		if ( area.firstFace < 0 || area.numFaces < 0 || area.firstFace > faceIndex.Num() - area.numFaces ) {
+			problem = "area %d's faces run outside the face index";
+		} else if ( area.cluster > 0 && ( area.cluster >= clusters.Num() || area.clusterAreaNum < 0 ||
+				area.clusterAreaNum >= clusters[area.cluster].numAreas ) ) {
+			problem = "area %d is outside its cluster";
+		} else if ( area.cluster < 0 && -area.cluster >= portals.Num() ) {
+			problem = "area %d names a portal outside the portals";
+		}
+		problemIndex = i;
+	}
+	for ( i = 0; i < nodes.Num() && !problem; i++ ) {
+		const aasNode_t &node = nodes[i];
+		if ( ( node.planeNum | 1 ) >= numPlanes ) {
+			problem = "node %d splits on a plane outside the planes";
+		}
+		for ( j = 0; j < 2 && !problem; j++ ) {
+			const int child = node.children[j];
+			if ( child > 0 ? child >= nodes.Num() : AAS_IndexOutside( child, areas.Num() ) ) {
+				problem = "node %d has a child outside the nodes or areas";
+			}
+		}
+		problemIndex = i;
+	}
+	for ( i = 1; i < portals.Num() && !problem; i++ ) {
+		const aasPortal_t &portal = portals[i];
+		if ( portal.areaNum < 0 || portal.areaNum >= areas.Num() ) {
+			problem = "portal %d names an area outside the areas";
+		}
+		for ( j = 0; j < 2 && !problem; j++ ) {
+			const int cluster = portal.clusters[j];
+			if ( cluster < 0 || cluster >= clusters.Num() || portal.clusterAreaNum[j] < 0 ||
+					portal.clusterAreaNum[j] >= clusters[cluster].numAreas ) {
+				problem = "portal %d is outside a cluster it joins";
+			}
+		}
+		problemIndex = i;
+	}
+	for ( i = 0; i < portalIndex.Num() && !problem; i++ ) {
+		if ( portalIndex[i] < 0 || portalIndex[i] >= portals.Num() ) {
+			problem = "portal index entry %d names a portal outside the portals";
+			problemIndex = i;
+		}
+	}
+	for ( i = 1; i < clusters.Num() && !problem; i++ ) {
+		const aasCluster_t &cluster = clusters[i];
+		if ( cluster.numAreas < 0 || cluster.numReachableAreas < 0 ) {
+			problem = "cluster %d has a negative area count";
+		} else if ( cluster.firstPortal < 0 || cluster.numPortals < 0 || cluster.firstPortal > portalIndex.Num() - cluster.numPortals ) {
+			problem = "cluster %d's portals run outside the portal index";
+		}
+		problemIndex = i;
+	}
+
+	if ( problem ) {
+		common->Warning( "error loading %s: %s.", name.c_str(), va( problem, problemIndex ) );
+		return false;
+	}
 	return true;
 }
 
@@ -1336,7 +1543,13 @@ void idAASFileLocal::FinishAreas( void ) {
 		return;
 	}
 
-	for ( i = 0; i < areas.Num(); i++ ) {
+	if ( areas.Num() > 0 ) {
+		areas[0].center.Zero();
+		areas[0].bounds.Clear();
+		areas[0].ceiling = 0.0f;
+	}
+
+	for ( i = 1; i < areas.Num(); i++ ) {
 		areas[i].center = AreaReachableGoal( i );
 		areas[i].bounds = AreaBounds( i );
 	}
@@ -1345,21 +1558,25 @@ void idAASFileLocal::FinishAreas( void ) {
 	// through idAASLocal::AreaCeiling(), which clamps flying-AI movement and
 	// bounds tether goal searches. It is not stored in the file, so failing to
 	// derive it here left every area reporting a ceiling of 0 and broke both.
-	for ( i = 0; i < areas.Num(); i++ ) {
+	for ( i = 1; i < areas.Num(); i++ ) {
 		if ( areas[i].flags & AREA_FLOOR ) {
 			aasTrace_t	trace;
 			int			traceAreas[AAS_CEILING_TRACE_MAX_AREAS];
 			idVec3		tracePoints[AAS_CEILING_TRACE_MAX_AREAS];
+			idVec3		start;
 			idVec3		end;
 
 			trace.areas = traceAreas;
 			trace.points = tracePoints;
 			trace.maxAreas = AAS_CEILING_TRACE_MAX_AREAS;
+			trace.getOutOfSolid = true;
 
+			start = areas[i].center;
+			start.z += 1.0f;
 			end = areas[i].center;
 			end.z += AAS_FLOOR_CEILING_TRACE_HEIGHT;
 
-			Trace( trace, areas[i].center, end );
+			Trace( trace, start, end );
 			areas[i].ceiling = trace.endpos.z;
 
 			// stop at the first point where the probe left this area
@@ -1370,7 +1587,7 @@ void idAASFileLocal::FinishAreas( void ) {
 				}
 			}
 		} else {
-			idVec3 point( 0.0f, 0.0f, AAS_NONFLOOR_CEILING_PROBE_Z );
+			idVec3 point( areas[i].center.x, areas[i].center.y, AAS_NONFLOOR_CEILING_PROBE_Z );
 			PushPointIntoAreaNum( i, point );
 			areas[i].ceiling = point.z;
 		}
@@ -1487,9 +1704,6 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		}
 	}
 
-	FinishAreas();
-	ValidateTactical();
-
 	if ( !IsDummyFile( mapFileCRC ) ) {
 		if ( vertices.Num() == 0 || edges.Num() == 0 || faces.Num() == 0 ) {
 			// Retail 1.4.2 refuses these files the same way (Quake4.exe
@@ -1505,12 +1719,23 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 			return false;
 		}
 
+		if ( !ValidateReferences() ) {
+			return false;
+		}
+
 		depth = MaxTreeDepth();
 		if ( depth > MAX_AAS_TREE_DEPTH ) {
 			src.Error( "idAASFileLocal::Load: tree depth = %d", depth );
+			return false;
 		}
 
+		FinishAreas();
+		ValidateTactical();
+
 		common->Printf( "done.\n" );
+	} else {
+		FinishAreas();
+		ValidateTactical();
 	}
 
 	return true;

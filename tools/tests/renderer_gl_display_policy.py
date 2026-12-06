@@ -35,7 +35,11 @@ struct Cvar {
     int GetInteger()const{return value;}bool IsModified()const{return modified;}
     void ClearModified(){modified=false;}void SetInteger(int v){value=v;modified=true;++writes;}
 } r_swapInterval,r_multiSamples,r_glCopyTargetState;
-using uint64=unsigned long long;
+using uint64=unsigned long long;using int64=long long;
+// idlib's idMath::INT_MAX: Math.h undefines the C macro to make room for it.
+#include <climits>
+#undef INT_MAX
+struct idMath {static constexpr int INT_MAX=2147483647;};
 static bool bypass=false,contextOkay=true,swapOkay=true,setOkay=true,readOkay=true,ignoreSet=false;
 static int interval=0,sampleBuffers=0,samples=0,setCalls=0,swaps=0;
 static int R_GetEffectiveSwapInterval(){return bypass?0:r_swapInterval.GetInteger();}
@@ -133,6 +137,11 @@ static idImage sceneColor,sceneDepth,*rbSceneColorImage=nullptr,*rbSceneDepthSte
 static RenderTexture sceneTexture,*rbSceneRenderTexture=nullptr;
 static int rbSceneRenderTextureSamples=0,rbBackendTemporalHistoryFrame=0,rbSceneRenderTargetClearedFrame=0;
 static bool rbBackendTemporalHistoryValid=true;
+// A VR frame keeps the other eye's temporal history in a stored slot (draw_common.cpp's
+// rbTemporalStoredSlot), and the cleared-target record names the default target (an eye) too.
+static bool rbTemporalStoredBackendValid=true;static int rbTemporalStoredBackendFrame=0;
+static void RB_InvalidateStoredTemporalHistory(){rbTemporalStoredBackendValid=false;rbTemporalStoredBackendFrame=-1;}
+static const RenderTexture* rbSceneRenderTargetClearedTarget=nullptr;
 struct Images {
     idImage* ScratchImage(const char* name,const idImageOpts* opts,int,int,int){
         idImage* image=std::strcmp(name,"_hdrSceneColor")==0?&sceneColor:&sceneDepth;image->opts=*opts;return image;
@@ -173,7 +182,10 @@ int main(){
     idImage depthCopy;viewDef_t view;
     sampleBuffers=1;samples=4;r_multiSamples.value=0;SDL3_RecordDisplayParameters();
     blits=copies=readPixels=0;assert(depthCopy.CopyDepthbuffer(0,0,32,32));assert(blits==1 && copies==0 && readPixels==0);
+    // A new scene target invalidates both temporal history slots and forgets which default target it cleared.
+    rbTemporalStoredBackendValid=true;rbTemporalStoredBackendFrame=3;rbSceneRenderTargetClearedTarget=&sceneTexture;
     assert(RB_EnsureSceneRenderTexture(&view));assert(sceneColor.opts.numMSAASamples==4 && sceneDepth.opts.numMSAASamples==4);
+    assert(!rbBackendTemporalHistoryValid && !rbTemporalStoredBackendValid && rbTemporalStoredBackendFrame==-1 && !rbSceneRenderTargetClearedTarget);
     // A context without multisample textures (macOS's GL 2.1 legacy context,
     // whose window carries MSAA) keeps the target single-sample, so the images
     // equal the request and are not reallocated every frame (#257).
@@ -186,6 +198,9 @@ int main(){
     idImage sourceDepth;sourceDepth.opts.numMSAASamples=4;RenderTexture source;source.depth=&sourceDepth;backEnd.renderTexture=&source;
     GLEW_EXT_framebuffer_blit=false;blits=copies=readPixels=0;
     assert(depthCopy.CopyDepthbuffer(0,0,32,32));assert(readPixels==1 && copies==0);
+    // A readback larger than an int can count is refused before anything is read, and the image keeps its size.
+    {const int w=depthCopy.opts.width,h=depthCopy.opts.height;readPixels=0;
+     assert(!depthCopy.CopyDepthbuffer(0,0,65536,65536));assert(readPixels==0 && depthCopy.opts.width==w && depthCopy.opts.height==h);}
     sourceDepth.opts.numMSAASamples=0;sampleBuffers=1;samples=4;SDL3_RecordDisplayParameters();
     // r_debugRenderToTexture 1 reports the depth copies a frame made: each successful copy counts once.
     const int countedDepthCopies=backEnd.c_copyDepthBuffer;
@@ -292,9 +307,10 @@ using GLbitfield=unsigned;using GLclampf=float;using GLfloat=float;
 #define ID_INLINE inline
 template<class T> T Max(T a,T b){return std::max(a,b);}
 enum : unsigned {GL_FALSE=0,GL_TRUE=1,GL_POLYGON_BIT=0x8,GL_DEPTH_BUFFER_BIT=0x100,GL_STENCIL_BUFFER_BIT=0x400,GL_VIEWPORT_BIT=0x800,
-    GL_ENABLE_BIT=0x2000,GL_COLOR_BUFFER_BIT=0x4000,GL_SCISSOR_BIT=0x80000,GL_ALL_ATTRIB_BITS=0xFFFFFFFFu,
+    GL_ENABLE_BIT=0x2000,GL_COLOR_BUFFER_BIT=0x4000,GL_SCISSOR_BIT=0x80000,GL_MULTISAMPLE_BIT=0x20000000u,GL_ALL_ATTRIB_BITS=0xFFFFFFFFu,
     GL_CULL_FACE=0x0B44,GL_DEPTH_TEST=0x0B71,GL_STENCIL_TEST=0x0B90,GL_VIEWPORT=0x0BA2,GL_BLEND=0x0BE2,GL_SCISSOR_BOX=0x0C10,
-    GL_SCISSOR_TEST=0x0C11,GL_COLOR_CLEAR_VALUE=0x0C22,GL_MAX_VIEWPORT_DIMS=0x0D3A,GL_TEXTURE_2D=0x0DE1,GL_ARRAY_BUFFER_BINDING_ARB=0x8894};
+    GL_SCISSOR_TEST=0x0C11,GL_COLOR_CLEAR_VALUE=0x0C22,GL_MAX_VIEWPORT_DIMS=0x0D3A,GL_TEXTURE_2D=0x0DE1,
+    GL_SAMPLE_ALPHA_TO_COVERAGE=0x809E,GL_ARRAY_BUFFER_BINDING_ARB=0x8894};
 enum {CVAR_RENDERER=1,CVAR_INTEGER=2};
 struct idCmdSystem {template<int,int> static void ArgCompletion_Integer(){}};
 struct idCVar {
@@ -311,11 +327,12 @@ struct idVertexCache {
     static void InvalidateBufferBindings(){cacheKnows=false;++cacheInvalidations;}
 };
 // the driver
-struct DriverState {bool blend=false,scissorTest=false,stencil=false,cull=false,depth=false,texture=false;int scissor[4]={0,0,640,480},viewport[4]={0,0,640,480};float clear[4]={0,0,0,0};};
+struct DriverState {bool blend=false,scissorTest=false,stencil=false,cull=false,depth=false,alphaToCoverage=false,texture=false;int scissor[4]={0,0,640,480},viewport[4]={0,0,640,480};float clear[4]={0,0,0,0};};
 static DriverState driver;static DriverState driverStack[64];static GLbitfield driverMask[64];static int driverDepth=0;
 static unsigned arrayBuffer=0;static int queries=0;
 static bool* driverEnable(GLenum cap){switch(cap){case GL_BLEND:return &driver.blend;case GL_SCISSOR_TEST:return &driver.scissorTest;
-    case GL_STENCIL_TEST:return &driver.stencil;case GL_CULL_FACE:return &driver.cull;case GL_DEPTH_TEST:return &driver.depth;default:return &driver.texture;}}
+    case GL_STENCIL_TEST:return &driver.stencil;case GL_CULL_FACE:return &driver.cull;case GL_DEPTH_TEST:return &driver.depth;
+    case GL_SAMPLE_ALPHA_TO_COVERAGE:return &driver.alphaToCoverage;default:return &driver.texture;}}
 static void glEnable(GLenum cap){*driverEnable(cap)=true;}
 static void glDisable(GLenum cap){*driverEnable(cap)=false;}
 static GLboolean glIsEnabled(GLenum cap){++queries;return *driverEnable(cap)?GL_TRUE:GL_FALSE;}
@@ -329,6 +346,7 @@ static void glPopAttrib(){assert(driverDepth>0);const DriverState& s=driverStack
     if(m&(GL_ENABLE_BIT|GL_STENCIL_BUFFER_BIT))driver.stencil=s.stencil;
     if(m&(GL_ENABLE_BIT|GL_POLYGON_BIT))driver.cull=s.cull;
     if(m&(GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT))driver.depth=s.depth;
+    if(m&(GL_ENABLE_BIT|GL_MULTISAMPLE_BIT))driver.alphaToCoverage=s.alphaToCoverage;
     if(m&GL_ENABLE_BIT)driver.texture=s.texture;
     if(m&GL_SCISSOR_BIT)std::memcpy(driver.scissor,s.scissor,sizeof(s.scissor));
     if(m&GL_VIEWPORT_BIT)std::memcpy(driver.viewport,s.viewport,sizeof(s.viewport));
@@ -357,9 +375,11 @@ int main(){
     assert(box(GL_VIEWPORT,0,0,640,480) && queries==3);assert(clear(0,0,0,0) && queries==4);assert(clear(0,0,0,0) && queries==4);
     // What the renderer sets is answered without the driver.
     queries=0;
-    glEnable(GL_SCISSOR_TEST);glEnable(GL_STENCIL_TEST);glEnable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glDisable(GL_STENCIL_TEST);
+    glEnable(GL_SCISSOR_TEST);glEnable(GL_STENCIL_TEST);glEnable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);glDisable(GL_STENCIL_TEST);
     assert(glIsEnabled(GL_SCISSOR_TEST)==GL_TRUE && glIsEnabled(GL_STENCIL_TEST)==GL_FALSE && glIsEnabled(GL_CULL_FACE)==GL_TRUE
-        && glIsEnabled(GL_DEPTH_TEST)==GL_TRUE && glIsEnabled(GL_BLEND)==GL_TRUE);
+        && glIsEnabled(GL_DEPTH_TEST)==GL_TRUE && glIsEnabled(GL_BLEND)==GL_TRUE && glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE)==GL_TRUE);
+    glPushAttrib(GL_MULTISAMPLE_BIT);glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);assert(glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE)==GL_FALSE);glPopAttrib();
+    assert(glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE)==GL_TRUE && driver.alphaToCoverage);
     glScissor(10,20,300,200);glViewport(5,6,1280,720);glClearColor(0.25f,0.5f,0.75f,1.0f);
     assert(box(GL_SCISSOR_BOX,10,20,300,200) && box(GL_VIEWPORT,5,6,1280,720) && clear(0.25f,0.5f,0.75f,1.0f));
     assert(queries==0 && driver.scissorTest && driver.blend && !driver.stencil && driver.viewport[2]==1280);

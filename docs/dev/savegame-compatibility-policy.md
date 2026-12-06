@@ -193,6 +193,13 @@ still refused, with a warning that names the missing build number, because its
 layout cannot be known. A build-0 executable also accepts no unstamped legacy
 payload.
 
+The engine preflight takes a payload's layout build from
+`OpenQ4_SaveGameReadLayoutBuild` in `SaveGameReleases.h`, which reads a build-0
+executable's own unnumbered payload as the current layout. openQ4 also routes its
+Quake 4 game module's `idRestoreGame::ReadBuildNumber` through it, because that
+module decodes fields added within a format version; PREY's game module decodes no
+field by build, so in openPR06 the preflight is the only reader of the layout build.
+
 A serializer comparison of the release trees shows what this recovers. The
 first v3 build (640) and 0.10.0 share one layout; 0.11.0 adds
 `idPhysics_Player::swimSpeed`; 0.11.0 and 0.12.0 are identical; 0.13.0 adds

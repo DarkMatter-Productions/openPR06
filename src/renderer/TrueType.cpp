@@ -193,9 +193,14 @@ int idTrueTypeFont::TableOffset( const char *tag, int *size ) const {
 		if ( reader.U32( entry ) != wanted ) {
 			continue;
 		}
-		const int offset = (int)reader.U32( entry + 8 );
-		const int tableSize = (int)reader.U32( entry + 12 );
-		if ( offset < 0 || tableSize < 0 || !reader.InRange( offset, tableSize ) ) {
+		const unsigned int rawOffset = reader.U32( entry + 8 );
+		const unsigned int rawTableSize = reader.U32( entry + 12 );
+		if ( rawOffset > (unsigned int)fileLength || rawTableSize > (unsigned int)( fileLength - (int)rawOffset ) ) {
+			return -1;
+		}
+		const int offset = (int)rawOffset;
+		const int tableSize = (int)rawTableSize;
+		if ( !reader.InRange( offset, tableSize ) ) {
 			return -1;
 		}
 		if ( size != NULL ) {
@@ -255,7 +260,11 @@ bool idTrueTypeFont::ParseTables() {
 		}
 		const int platform = reader.U16( record );
 		const int encoding = reader.U16( record + 2 );
-		const int subOffset = cmapOffset + (int)reader.U32( record + 4 );
+		const unsigned int relOffset = reader.U32( record + 4 );
+		if ( relOffset > (unsigned int)( fileLength - cmapOffset ) ) {
+			continue;
+		}
+		const int subOffset = cmapOffset + (int)relOffset;
 		if ( !reader.InRange( subOffset, 4 ) ) {
 			continue;
 		}
@@ -352,11 +361,16 @@ int idTrueTypeFont::CodepointFromFormat4( int tableOffset, int codepoint ) const
 int idTrueTypeFont::CodepointFromFormat12( int tableOffset, int codepoint ) const {
 	ttReader reader( fileData, fileLength );
 
-	const int groupCount = (int)reader.U32( tableOffset + 12 );
+	if ( !reader.InRange( tableOffset, 16 ) ) {
+		return 0;
+	}
+	const unsigned int rawGroupCount = reader.U32( tableOffset + 12 );
+	const int maxGroups = ( fileLength - ( tableOffset + 16 ) ) / 12;
+	const int groupCount = ( rawGroupCount > (unsigned int)maxGroups ) ? maxGroups : (int)rawGroupCount;
 	int low = 0;
 	int high = groupCount - 1;
 	while ( low <= high ) {
-		const int mid = ( low + high ) >> 1;
+		const int mid = low + ( ( high - low ) >> 1 );
 		const int group = tableOffset + 16 + mid * 12;
 		const unsigned int startChar = reader.U32( group );
 		const unsigned int endChar = reader.U32( group + 4 );
@@ -365,7 +379,7 @@ int idTrueTypeFont::CodepointFromFormat12( int tableOffset, int codepoint ) cons
 		} else if ( (unsigned int)codepoint > endChar ) {
 			low = mid + 1;
 		} else {
-			return (int)( reader.U32( group + 8 ) + ( codepoint - startChar ) );
+			return (int)( reader.U32( group + 8 ) + ( (unsigned int)codepoint - startChar ) );
 		}
 	}
 	return 0;
@@ -411,17 +425,25 @@ bool idTrueTypeFont::GlyphDataRange( int glyphIndex, int &offset, int &size ) co
 		if ( ( glyphIndex + 2 ) * 4 > locaLength ) {
 			return false;
 		}
-		start = (int)reader.U32( locaOffset + glyphIndex * 4 );
-		end = (int)reader.U32( locaOffset + glyphIndex * 4 + 4 );
+		const unsigned int rawStart = reader.U32( locaOffset + glyphIndex * 4 );
+		const unsigned int rawEnd = reader.U32( locaOffset + glyphIndex * 4 + 4 );
+		if ( rawStart > (unsigned int)fileLength || rawEnd > (unsigned int)fileLength ) {
+			return false;
+		}
+		start = (int)rawStart;
+		end = (int)rawEnd;
 	}
 
-	if ( !reader.IsValid() || end <= start ) {
+	if ( !reader.IsValid() || start < 0 || end <= start ) {
 		// An empty range is legal and means a blank glyph such as space.
 		offset = -1;
 		size = 0;
-		return reader.IsValid();
+		return reader.IsValid() && start >= 0 && end >= 0;
 	}
 
+	if ( start > fileLength - glyfOffset ) {
+		return false;
+	}
 	offset = glyfOffset + start;
 	size = end - start;
 	return reader.InRange( offset, size );
@@ -826,9 +848,28 @@ static void R_AccumulateEdge( float *accumulate, int width, int height, idVec2 f
 		}
 
 		// The sub-span crosses one or more column boundaries; split it by the
-		// fraction of vertical travel spent in each column.
+		// fraction of vertical travel spent in each column. Clamp column bounds
+		// to [0, width - 1] so out-of-range glyph coordinates cannot spin the loop.
 		const float inverseWidth = 1.0f / ( xEnd - xStart );
 		float previous = 0.0f;
+		if ( lastColumn < 0 ) {
+			line[0] += signedSpan;
+			continue;
+		}
+		if ( firstColumn >= width ) {
+			continue;
+		}
+		if ( firstColumn < 0 ) {
+			const float t0 = Max( 0.0f, Min( 1.0f, ( 0.0f - xStart ) * inverseWidth ) );
+			if ( t0 > 0.0f ) {
+				line[0] += signedSpan * t0;
+				previous = t0;
+			}
+			firstColumn = 0;
+		}
+		if ( lastColumn >= width ) {
+			lastColumn = width - 1;
+		}
 		for ( int column = firstColumn; column <= lastColumn; column++ ) {
 			float boundary = Min( (float)( column + 1 ), xEnd );
 			float t = ( boundary - xStart ) * inverseWidth;
@@ -842,13 +883,6 @@ static void R_AccumulateEdge( float *accumulate, int width, int height, idVec2 f
 			const float segEnd = Min( xEnd, (float)( column + 1 ) );
 			const float centre = 0.5f * ( segStart + segEnd );
 			const float contribution = signedSpan * slice;
-			if ( column < 0 ) {
-				line[0] += contribution;
-				continue;
-			}
-			if ( column >= width ) {
-				continue;
-			}
 			const float right = 1.0f - ( centre - (float)column );
 			line[column] += contribution * right;
 			line[column + 1] += contribution * ( 1.0f - right );

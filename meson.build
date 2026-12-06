@@ -295,6 +295,14 @@ if get_option('build_native_tests')
     files('tools/tests/native/BSEParticleMathTest.cpp'),
     include_directories: root_include_dir, install: false)
   test('openq4-bse-particle-math', bse_particle_math_test, timeout: 60)
+  screen_touch_core_test = executable('openq4-screen-touch-core-test',
+    files('tools/tests/native/ScreenTouchCoreTest.cpp'),
+    include_directories: root_include_dir, install: false)
+  test('openq4-screen-touch-core', screen_touch_core_test, timeout: 30)
+  os_listing_cache_test = executable('openq4-os-listing-cache-test',
+    files('tools/tests/native/OSListingCacheTest.cpp'),
+    include_directories: root_include_dir, dependencies: dependency('threads'), install: false)
+  test('openq4-os-listing-cache', os_listing_cache_test, timeout: 60)
   test('openq4-vulkan-material-sources', py,
     args: [files('tools/build/vulkan_material_sources.py'), '--check'], timeout: 30)
   test('openpr06-retained-screens', py,
@@ -690,6 +698,7 @@ if get_option('build_native_tests')
   test('openq4-compressor', openq4_compressor_test, timeout: 30)
 
 
+
   openq4_core_safety_test = executable(
     'openq4-core-safety-test',
     files(
@@ -866,6 +875,18 @@ if get_option('build_native_tests')
     timeout: 30,
   )
 
+  openq4_md5_mesh_refinement_core_test = executable(
+    'openq4-md5-mesh-refinement-core-test',
+    files('tools/tests/native/Md5MeshRefinementCoreTest.cpp'),
+    include_directories: root_include_dir,
+    install: false,
+  )
+  test(
+    'openq4-md5-mesh-refinement-core',
+    openq4_md5_mesh_refinement_core_test,
+    timeout: 30,
+  )
+
   openq4_renderer_contracts_test = executable(
     'openq4-renderer-contracts-test',
     files(
@@ -1004,6 +1025,18 @@ if get_option('build_native_tests')
   test(
     'openq4-console-input',
     openq4_console_input_test,
+    timeout: 30,
+  )
+
+  openq4_console_presentation_test = executable(
+    'openq4-console-presentation-test',
+    files('tools/tests/native/ConsolePresentationTest.cpp'),
+    include_directories: root_include_dir,
+    install: false,
+  )
+  test(
+    'openq4-console-presentation',
+    openq4_console_presentation_test,
     timeout: 30,
   )
 
@@ -1448,8 +1481,13 @@ if build_engine or get_option('build_native_tests')
     # an unchanged case count, so their bound is a hang guard for every host.
     # 'menus' grew to 48-58 s on the fast runners with November's menu work and
     # overran 120 s on macOS Intel, so it shares the page matrices' bound.
+    # 'pointer-reach' walks every control of every menu. The persisted Start
+    # Server page (0f7fdf523) roughly tripled it: 33 s to 93 s on Linux and
+    # 94 s to 161-240 s on Windows x64. Windows ARM64 and the macOS arm64
+    # lanes run it with no timeout multiplier and overran 120 s, so it has
+    # the longest bound.
     retained_screens_groups = {'menus': 300, 'pause': 120, 'strogg-pause': 120, 'loading-hud': 120, 'pages': 300, 'strogg-pages': 120, 'mp-pages': 300, 'mp-card': 120,
-      'mp-vote-match': 120, 'mp-admin': 120, 'mp-settings-welcome': 120, 'pointer-reach': 120, 'optics': 240}
+      'mp-vote-match': 120, 'mp-admin': 120, 'mp-settings-welcome': 120, 'pointer-reach': 420, 'optics': 240}
     foreach group, timeout : retained_screens_groups
     endforeach
     # The menus inside the window's safe area (ui-visual-design.md 13.3), in
@@ -3492,6 +3530,9 @@ if build_renderer_vk and build_engine
       'tools/tests/native/VulkanDeviceSelectionTest.cpp',
       dependencies: vk_device_selection_dep, install: false)
     test('openq4-vulkan-device-selection', vk_device_selection_test, timeout: 30)
+    vk_window_reconcile_test = executable('openq4-vulkan-window-reconcile-test',
+      'tools/tests/native/VulkanWindowReconcileTest.cpp', install: false)
+    test('openq4-vulkan-window-reconcile', vk_window_reconcile_test, timeout: 30)
   endif
 
   # Compile authored material shaders in process. The pinned, static compiler
@@ -3555,6 +3596,17 @@ if build_renderer_vk and build_engine
   if host_system == 'windows'
     renderer_vk_module_args += ['-DVK_USE_PLATFORM_WIN32_KHR', '-DGLAPI=extern']
     renderer_vk_c_args += ['-DGLAPI=extern']
+  elif host_system == 'linux'
+    # Linux shared modules already build with hidden visibility and a version
+    # script exporting only GetRenderAPI. Disable GCC's default semantic
+    # interposition so PIC builds retain cross-function inlining and IPA parity
+    # with MSVC and Clang.
+    if cpp.has_argument('-fno-semantic-interposition')
+      renderer_vk_module_args += ['-fno-semantic-interposition']
+    endif
+    if cc.has_argument('-fno-semantic-interposition')
+      renderer_vk_c_args += ['-fno-semantic-interposition']
+    endif
   endif
   renderer_vk_link_args = []
   renderer_vk_link_depends = []

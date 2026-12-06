@@ -218,6 +218,7 @@ typedef enum {
 	RETAINED_SUBPAGE_CREATE_SERVER,	// Multiplayer's Create Server
 	RETAINED_SUBPAGE_JOIN_GAME,		// Multiplayer's Join Game, the server browser
 	RETAINED_SUBPAGE_DEMOS,			// Multiplayer's Demos, the demo library
+	RETAINED_SUBPAGE_MP_PREFERENCES,	// Multiplayer's Preferences
 	RETAINED_SUBPAGE_SETTINGS_CONTROLS,	// Settings' CONTROLS
 	RETAINED_SUBPAGE_SETTINGS_GAME,	// Settings' GAME OPTIONS
 	RETAINED_SUBPAGE_SETTINGS_AUDIO,	// Settings' AUDIO
@@ -269,6 +270,10 @@ public:
 	// Arena's result handoff keeps the completed fade held while Stop tears
 	// down the live world and the result GUI is prepared.
 	void				StopPreservingWipe();
+	// Stops the active game and network session for process exit without
+	// re-priming main-menu resources that Shutdown() is about to destroy.
+	void				StopForShutdown();
+	bool				IsInStop() const { return stopDepth > 0; }
 
 	virtual void		UpdateScreen( bool outOfSequence = true );
 
@@ -489,6 +494,11 @@ public:
 	bool				OpenRetainedPlayerSetup( idUserInterface *gui );
 	bool				PublishRetainedPlayerSetup( idUserInterface *gui, bool rebuild = false );
 	void				HandleRetainedPlayerSetupRequest( idUserInterface *gui, const char *payload );
+	bool				RetainedMpPreferencesAvailable() const;
+	bool				OpenRetainedMpPreferences();
+	void				ReturnRetainedMpPreferences();
+	void				PublishRetainedMpPreferences( idUserInterface *gui );
+	void				HandleRetainedMpPreferencesRequest( idUserInterface *gui, const char *request );
 	// The right stick (section 13.5), its deflection -1..1 held for `seconds`:
 	// y scrolls the view's detail area and x turns Player Setup's preview, as
 	// its Rotation row does. Whether anything moved.
@@ -556,6 +566,10 @@ public:
 	bool				OnScreenKeyboardEvent( const sysEvent_t *event );
 	void				HandleOnScreenKeyboardRequest( const char *request, int key );
 	void				DrawOnScreenKeyboard( int presentationTime );
+	// and over the pull-down console, typing into its edit line
+	bool				UpdateConsoleKeyboard( int mode, int time );
+	void				HandleConsoleKeyboardRequest( const char *request, int key );
+	void				ReleaseConsoleKeyboard( int time );
 	void				HandleRetainedNoticeAction( idUserInterface *gui, int slot );
 	// The stock browser's server tooltip, kept for the hovered row while the
 	// classic main menu runs (idServerScan::GUIUpdateHover).
@@ -585,6 +599,10 @@ public:
 	// The menu GUI that ProcessEvent actually delivers input to (a retained
 	// screen covering guiActive receives it instead of guiActive).
 	idUserInterface *	MenuInputGUI() const;
+	// One pointer across menu screens: a screen that takes menu input starts
+	// where the last one's cursor stood, and a hand-over still moves it.
+	void				CarryMenuPointer();
+	void				MoveBlockedMenuPointer( idUserInterface *gui, const sysEvent_t *event );
 	void				UpdateRetainedMultiplayer();
 	void				RetainedMultiplayerFrameEvent();
 	void				RetireRetainedMultiplayer( bool release );
@@ -656,6 +674,20 @@ public:
 	void				CompleteWipe();
 	void				ClearWipe();
 
+	// A game started from the menus fades the screen to black and hands it to
+	// the start-up view at once, which presents through a game-module reload
+	// and the old level's unload until the loading screen takes over, instead
+	// of a held black screen. FadeToStartView fades and hands over (false
+	// where the view cannot present: ui_retained 0, no renderer, a dedicated
+	// server); `reveal` waits out the view's fade in from black, for a caller
+	// whose next step presents nothing (a module reload). The view ends when
+	// the loading screen begins, a GUI opens, or no map change follows.
+	bool				CanPresentStartView() const;
+	bool				FadeToStartView( bool reveal );
+	void				BeginStartView( bool reveal );
+	void				EndStartView();
+	bool				StartViewActive() const;
+
 	void				ShowLoadingGui();
 	void				PublishLoadingIntro( int presentationTime );
 	void				ShowSubtitle( const idStrList& lines );
@@ -724,6 +756,7 @@ public:
 	idStr				currentMapName;			// for checking reload on same level
 	idStr				currentFilterString;		// for checking reload on same filtered level
 	bool				mapSpawned;				// cleared on Stop()
+	bool				levelResourcesLoaded;	// true once a map or render demo began loading media; cleared on ReleaseLevelResources()
 
 	int					numClients;				// from serverInfo
 
@@ -815,6 +848,9 @@ public:
 	idStr                   retainedDetailCampaign;
 	bool                    wipeToBlack = false;
 	int                     wipeFadeStarted = 0, wipeFadeDuration = 0;
+	// StartMenuServer's black: held into the map change, and released if the
+	// menu comes back instead (a server that failed to start)
+	bool                    menuStartWipeHeld = false;
 	retainedSubpage_t	retainedSubpageKind;	// the sub-page the change goes to or comes back from
 	bool				retainedHomeReturning;
 	// WarmRetainedPages: the page on screen and its focused control when they
@@ -911,6 +947,11 @@ public:
 	// Retained documents that fell back to their stock screens this session.
 	idStrList			retainedStock;
 	int					retainedHandoffUntil;
+	// The GUI that last took menu input (identity only, never dereferenced)
+	// and where its cursor stood (CarryMenuPointer).
+	const idUserInterface *	menuPointerGui;
+	float				menuPointerX;
+	float				menuPointerY;
 	// The retained loading screen's phase line and prompt device, published
 	// only while that screen presents the load (-1: not published yet).
 	float				retainedPointerX;		// the home screen's last published pointer
@@ -942,10 +983,16 @@ public:
 	int					retainedMpPageLeft;		// the stock Multiplayer page it last left for, which Back returns from
 	int					retainedMpPageAt;		// presentation time that page takes over
 	idStrList			retainedSetupModels, retainedSetupNames;
+	idStrList			retainedSetupMarineModels, retainedSetupMarineNames;
+	idStrList			retainedSetupStroggModels, retainedSetupStroggNames;
 	idStr				retainedSetupCvar, retainedSetupValue, retainedSetupLanguage;
 	unsigned int		retainedSetupCatalog;
-	int					retainedSetupFirst, retainedSetupDeclCount;
+	int					retainedSetupFirst, retainedSetupDeclCount, retainedSetupPreviewTeam;
 	float				retainedSetupRotation;
+	idUserInterface *	guiRetainedMpPreferences;	// the retained Multiplayer Preferences page (NULL until it loads)
+	idUserInterface *	retainedMpPreferencesParent;
+	HandleGuiCommand_t	retainedMpPreferencesParentHandle;
+	idStrList			retainedMpPrefsModels, retainedMpPrefsMarineModels, retainedMpPrefsStroggModels;
 	idUserInterface *	guiRetainedSettingsPage;	// the retained SETTINGS page (NULL until it loads)
 	int					retainedSettingsDest;		// the stock settings panel it is leaving for (0: none)
 	int					retainedSettingsLeft;		// the stock panel it last left for, which Back returns from
@@ -1000,6 +1047,7 @@ public:
 	int					oskLayer;					// its layer (OnScreenKeyboard.h)
 	bool				oskShift;					// capitals until the next letter
 	bool				oskEnding;					// DONE committed the field: its edit ends once the commit settles
+	bool				oskConsole;					// it types into the pull-down console instead of a field
 	idUserInterface *	retainedControlsParent;		// the screen it returns to, and that screen's handler
 	HandleGuiCommand_t	retainedControlsParentHandle;
 	int					retainedControlsCapture;	// the row waiting for a key, or -1
@@ -1049,7 +1097,9 @@ public:
 
 	//=====================================
 	void				Clear();
-	void				StopInternal( bool preserveWipe );
+	void				StopInternal( bool preserveWipe, bool forShutdown = false );
+	void				ReleaseLevelResources( bool forShutdown );
+	void				ReleaseRetainedLevelGuis();
 
 	void				DrawCmdGraph();
 	void				Draw();

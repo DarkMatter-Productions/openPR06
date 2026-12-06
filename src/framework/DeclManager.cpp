@@ -684,7 +684,7 @@ void BuildHuffmanCode_r( huffmanNode_t *node, huffmanCode_t code, huffmanCode_t 
 		huffmanCode_t newCode = code;
 		assert( code.numBits < sizeof( codes[0].bits ) * 8 );
 		newCode.numBits++;
-		if ( code.numBits > maxHuffmanBits ) {
+		if ( newCode.numBits > maxHuffmanBits ) {
 			maxHuffmanBits = newCode.numBits;
 		}
 		BuildHuffmanCode_r( node->children[0], newCode, codes );
@@ -726,6 +726,14 @@ int HuffmanHeight_r( huffmanNode_t *node ) {
 	return right + 1;
 }
 
+struct huffmanDecodeEntry_t {
+	short			symbol;
+	byte			bitsUsed;
+	huffmanNode_t *	node;
+};
+
+static huffmanDecodeEntry_t huffmanDecodeLut[256];
+
 /*
 ================
 SetupHuffman
@@ -763,6 +771,18 @@ void SetupHuffman( void ) {
 
 	huffmanTree = firstNode;
 
+	for ( int prefix = 0; prefix < 256; prefix++ ) {
+		huffmanNode_t *cur = huffmanTree;
+		int bits = 0;
+		while ( bits < 8 && cur->symbol == -1 ) {
+			cur = cur->children[ ( prefix >> bits ) & 1 ];
+			bits++;
+		}
+		huffmanDecodeLut[prefix].symbol = static_cast<short>( cur->symbol );
+		huffmanDecodeLut[prefix].bitsUsed = static_cast<byte>( bits );
+		huffmanDecodeLut[prefix].node = ( cur->symbol == -1 ) ? cur : NULL;
+	}
+
 	height = HuffmanHeight_r( firstNode );
 	assert( maxHuffmanBits == height );
 }
@@ -775,7 +795,9 @@ ShutdownHuffman
 void ShutdownHuffman( void ) {
 	if ( huffmanTree ) {
 		FreeHuffmanTree_r( huffmanTree );
+		huffmanTree = NULL;
 	}
+	memset( huffmanDecodeLut, 0, sizeof( huffmanDecodeLut ) );
 }
 
 /*
@@ -812,23 +834,53 @@ HuffmanDecompressText
 ================
 */
 int HuffmanDecompressText( char *text, int textLength, const byte *compressed, int compressedSize ) {
-	int i, bit;
-	idBitMsg msg;
-	huffmanNode_t *node;
+	uint64_t bitBuf = 0;
+	int bitsAvail = 0;
+	int bytePos = 0;
+	int totalBitsConsumed = 0;
 
-	msg.Init( compressed, compressedSize );
-	msg.SetSize( compressedSize );
-	msg.BeginReading();
-	for ( i = 0; i < textLength; i++ ) {
-		node = huffmanTree;
-		do {
-			bit = msg.ReadBits( 1 );
-			node = node->children[bit];
-		} while( node->symbol == -1 );
-		text[i] = node->symbol;
+	for ( int i = 0; i < textLength; i++ ) {
+		if ( bitsAvail < 8 ) {
+			if ( bitsAvail < 0 ) {
+				bitsAvail = 0;
+			}
+			while ( bitsAvail <= 56 && bytePos < compressedSize ) {
+				bitBuf |= static_cast<uint64_t>( compressed[bytePos++] ) << bitsAvail;
+				bitsAvail += 8;
+			}
+		}
+		const huffmanDecodeEntry_t &entry = huffmanDecodeLut[ bitBuf & 0xFFu ];
+		if ( entry.symbol >= 0 ) {
+			bitBuf >>= entry.bitsUsed;
+			bitsAvail -= entry.bitsUsed;
+			totalBitsConsumed += entry.bitsUsed;
+			text[i] = static_cast<char>( entry.symbol );
+		} else {
+			bitBuf >>= 8;
+			bitsAvail -= 8;
+			totalBitsConsumed += 8;
+			huffmanNode_t *node = entry.node;
+			do {
+				if ( bitsAvail <= 0 ) {
+					if ( bytePos < compressedSize ) {
+						bitBuf = compressed[bytePos++];
+						bitsAvail = 8;
+					} else {
+						bitBuf = 0;
+						bitsAvail = 8;
+					}
+				}
+				const int bit = static_cast<int>( bitBuf & 1u );
+				bitBuf >>= 1;
+				bitsAvail--;
+				totalBitsConsumed++;
+				node = node->children[bit];
+			} while ( node->symbol == -1 );
+			text[i] = static_cast<char>( node->symbol );
+		}
 	}
-	text[i] = '\0';
-	return msg.GetReadCount();
+	text[textLength] = '\0';
+	return ( totalBitsConsumed + 7 ) >> 3;
 }
 
 /*
@@ -941,8 +993,10 @@ int idDeclFile::ReadText( void **buffer, ID_TIME_T *fileTimestamp ) const {
 		*fileTimestamp = file->Timestamp();
 	}
 	if ( buffer != NULL ) {
-		byte *text = (byte *)Mem_ClearedAlloc( length + 1 );
-		file->Read( text, length );
+		byte *text = (byte *)Mem_Alloc( length + 1 );
+		const int readLen = file->Read( text, length );
+		const int zeroStart = ( readLen > 0 && readLen <= length ) ? readLen : 0;
+		memset( text + zeroStart, 0, static_cast<size_t>( length - zeroStart + 1 ) );
 		*buffer = text;
 	}
 	fileSystem->CloseFile( file );
@@ -1053,13 +1107,21 @@ int idDeclFile::LoadAndParse( bool unique ) {
 		common->FatalError( "couldn't load %s", fileName.c_str() );
 		return 0;
 	}
-	idStr finalPreprocessedBuffer = buffer;
-	Mem_Free(buffer);
+	struct ScopedDeclBuffer {
+		char *ptr;
+		~ScopedDeclBuffer() {
+			if ( ptr != NULL ) {
+				Mem_Free( ptr );
+			}
+		}
+	};
+	ScopedDeclBuffer scopedBuffer = { buffer };
+	const int textLength = idLib::SizeToInt( strlen( buffer ), "idDeclFile::LoadAndParse" );
 
 	strippedName = fileName;
 	strippedName.StripFileExtension();
 
-	if ( !src.LoadMemory(finalPreprocessedBuffer.c_str(), finalPreprocessedBuffer.Length(), fileName ) ) {
+	if ( !src.LoadMemory( buffer, textLength, fileName ) ) {
 		common->Error( "Couldn't parse %s", fileName.c_str() );
 		return 0;
 	}
@@ -1070,7 +1132,7 @@ int idDeclFile::LoadAndParse( bool unique ) {
 	}
 
 	src.SetFlags( DECL_LEXER_FLAGS );
-	checksum = MD5_BlockChecksum(finalPreprocessedBuffer.c_str(), finalPreprocessedBuffer.Length());
+	checksum = MD5_BlockChecksum( buffer, textLength );
 	fileSize = length;
 
 	// scan through, identifying each individual declaration
@@ -1169,7 +1231,9 @@ int idDeclFile::LoadAndParse( bool unique ) {
 			src.UnreadToken( &token );
 			src.SkipBracedSection();
 			const int sourceSize = src.GetFileOffset() - startMarker;
-			declDefinition = finalPreprocessedBuffer.Mid( startMarker, sourceSize );
+			if ( startMarker >= 0 && sourceSize > 0 && startMarker + sourceSize <= textLength ) {
+				declDefinition.Append( buffer + startMarker, sourceSize );
+			}
 		}
 		declManagerLocal.EvaluateInlineGuide( name, declDefinition );
 		size = src.GetFileOffset() - startMarker;
@@ -1327,23 +1391,29 @@ int idDeclFile::LoadAndParse( idFile *file ) {
 
 		const int indexToStoreAt = atoi( indexString.c_str() );
 		const int packedTextLength = atoi( sizeString.c_str() );
-		if ( packedTextLength <= 0 ) {
+		const int fileLen = file->Length();
+		const int filePos = file->Tell();
+		const int maxPackedDeclBytes = 16 * 1024 * 1024;
+		if ( packedTextLength <= 0 || packedTextLength > maxPackedDeclBytes ||
+			 ( fileLen > 0 && filePos >= 0 && packedTextLength > fileLen - filePos ) ) {
 			common->Warning( "Invalid packed decl length %d in '%s'", packedTextLength, fileName.c_str() );
-			continue;
+			break;
+		}
+		if ( indexToStoreAt < -1 || indexToStoreAt > ( 1 << 20 ) ) {
+			common->Warning( "Invalid packed decl index %d in '%s'", indexToStoreAt, fileName.c_str() );
+			break;
 		}
 
-		char *buffer = (char *)Mem_Alloc( packedTextLength + 1 );
-		const int readBytes = file->Read( buffer, packedTextLength );
+		idTempArray<char> buffer( packedTextLength + 1 );
+		const int readBytes = file->Read( buffer.Ptr(), packedTextLength );
 		if ( readBytes <= 0 ) {
-			Mem_Free( buffer );
 			common->Warning( "Could not read packed decl text in '%s'", fileName.c_str() );
 			break;
 		}
 		buffer[readBytes] = '\0';
 
 		idStr packedText;
-		packedText.Append( buffer, readBytes );
-		Mem_Free( buffer );
+		packedText.Append( buffer.Ptr(), readBytes );
 
 		checksum = MD5_BlockChecksum( packedText.c_str(), readBytes );
 		fileSize = readBytes;
@@ -1827,8 +1897,8 @@ rvDeclGuide::RemoveOuterBracing
 */
 void rvDeclGuide::RemoveOuterBracing( void ) {
 	const int closeBrace = mDefinition.Last( '}' );
-	if ( closeBrace > 0 ) {
-		mDefinition = mDefinition.Left( closeBrace - 1 );
+	if ( closeBrace >= 0 ) {
+		mDefinition = mDefinition.Left( closeBrace );
 	}
 
 	const int openBrace = mDefinition.Find( '{' );
@@ -1865,25 +1935,35 @@ bool rvDeclGuide::Evaluate( idLexer *src, idStr &definition ) {
 
 	definition = mDefinition;
 
+	idStr expanded;
 	for ( int i = 0; i < mNumParms && i < MAX_GUIDE_PARMS; i++ ) {
 		const int parmLength = mParms[i].Length();
 		if ( parmLength <= 0 ) {
 			continue;
 		}
 
-		int searchOffset = 0;
-		while ( searchOffset <= definition.Length() ) {
-			const char *match = strstr( definition.c_str() + searchOffset, mParms[i].c_str() );
-			if ( match == NULL ) {
-				break;
-			}
-
-			const int matchOffset = (int)( match - definition.c_str() );
-			idStr prefix = definition.Mid( 0, matchOffset );
-			idStr suffix = definition.Mid( matchOffset + parmLength, definition.Length() - matchOffset - parmLength );
-			definition = prefix + arguments[i] + suffix;
-			searchOffset = matchOffset + arguments[i].Length();
+		const char *base = definition.c_str();
+		const char *cursor = base;
+		const char *match = strstr( cursor, mParms[i].c_str() );
+		if ( match == NULL ) {
+			continue;
 		}
+
+		expanded.Empty();
+		expanded.CapLength( 0 );
+		while ( match != NULL ) {
+			const int prefixLen = static_cast<int>( match - cursor );
+			if ( prefixLen > 0 ) {
+				expanded.Append( cursor, prefixLen );
+			}
+			expanded.Append( arguments[i] );
+			cursor = match + parmLength;
+			match = strstr( cursor, mParms[i].c_str() );
+		}
+		if ( *cursor != '\0' ) {
+			expanded.Append( cursor );
+		}
+		definition = expanded;
 	}
 
 	return true;
@@ -2684,9 +2764,9 @@ void idDeclManagerLocal::BuildPackedDeclText( idDeclLocal *decl, idStr &declText
 
 	if ( decl->declState == DS_PARSED && decl->textSource != NULL ) {
 		const int textLength = decl->GetTextLength();
-		char *text = (char *)_alloca( textLength + 1 );
-		decl->GetText( text );
-		declText.Append( text, textLength );
+		idTempArray<char> text( textLength + 1 );
+		decl->GetText( text.Ptr() );
+		declText.Append( text.Ptr(), textLength );
 		return;
 	}
 
@@ -2720,7 +2800,10 @@ void idDeclManagerLocal::WriteDecls( idFile *file, idDeclFile *declFile, const i
 
 		idStr declText;
 		BuildPackedDeclText( decl, declText );
-		int linearIndex = linearLists[(int)decl->type].FindIndex( decl );
+		const idList<idDeclLocal*> &typeList = linearLists[(int)decl->type];
+		int linearIndex = ( decl->index >= 0 && decl->index < typeList.Num() && typeList[decl->index] == decl )
+			? decl->index
+			: typeList.FindIndex( decl );
 		if ( linearIndex < 0 ) {
 			linearIndex = decl->index;
 		}
@@ -2792,7 +2875,6 @@ idDeclManagerLocal::GetChecksum
 */
 int idDeclManagerLocal::GetChecksum( void ) const {
 	int i, j, total, num;
-	int *checksumData;
 
 	// get the total number of decls
 	total = 0;
@@ -2801,7 +2883,7 @@ int idDeclManagerLocal::GetChecksum( void ) const {
 	}
 
 	const int checksumCapacity = total > 0 ? total * 2 : 2;
-	checksumData = (int *) _alloca16( checksumCapacity * sizeof( int ) );
+	OPENQ4_ALLOC16_SCRATCH( int, checksumData, checksumCapacity );
 
 	total = 0;
 	for ( i = 0; i < DECL_MAX_TYPES; i++ ) {
@@ -3085,9 +3167,9 @@ void idDeclManagerLocal::PrintType( const idCmdArgs &args, declType_t type ) {
 	common->Printf( "source: %s:%i\n", decl->sourceFile->fileName.c_str(), decl->sourceLine );
 	common->Printf( "----------\n" );
 	if ( decl->textSource != NULL ) {
-		char *declText = (char *)_alloca( decl->textLength + 1 );
-		decl->GetText( declText );
-		common->Printf( "%s\n", declText );
+		idTempArray<char> declText( decl->textLength + 1 );
+		decl->GetText( declText.Ptr() );
+		common->Printf( "%s\n", declText.Ptr() );
 	} else {
 		common->Printf( "NO SOURCE\n" );
 	}
@@ -3243,13 +3325,12 @@ bool idDeclManagerLocal::RenameDecl( declType_t type, const char* oldName, const
 	decl->name = canonicalNewName;
 
 
-	// add it to the hash table
-	//hashTables[(int)decl->type].Set( decl->name, decl );
+	// Remove the old hash item before adding the new one so idHashIndex's
+	// intrusive indexChain slot is unlinked cleanly before reuse.
+	hashTables[typeIndex].Remove( hash, decl->index );
+
 	int newhash = hashTables[typeIndex].GenerateKey( canonicalNewName, false );
 	hashTables[typeIndex].Add( newhash, decl->index );
-
-	//Remove the old hash item
-	hashTables[typeIndex].Remove(hash, decl->index);
 
 	return true;
 }
@@ -3500,8 +3581,8 @@ bool idDeclManagerLocal::Validate( declType_t type, int iIndex, idStr &strReport
 	}
 
 	const int textLength = decl->GetTextLength();
-	char *declText = (char *)_alloca( textLength + 1 );
-	decl->GetText( declText );
+	idTempArray<char> declText( textLength + 1 );
+	decl->GetText( declText.Ptr() );
 	declText[textLength] = '\0';
 
 	struct declValidationToolState_t {
@@ -3514,7 +3595,7 @@ bool idDeclManagerLocal::Validate( declType_t type, int iIndex, idStr &strReport
 		int oldEditors;
 	} validationToolState;
 
-	return decl->Validate( declText, textLength, strReportTo );
+	return decl->Validate( declText.Ptr(), textLength, strReportTo );
 }
 
 /*
@@ -3885,7 +3966,7 @@ idDeclLocal *idDeclManagerLocal::FindTypeWithoutParsing( declType_t type, const 
 	decl->everReferenced = false;
 	decl->parsedOutsideLevelLoad = !insideLevelLoad;
 
-	if ( indexToStoreAt >= 0 ) {
+	if ( indexToStoreAt >= 0 && indexToStoreAt <= ( 1 << 20 ) ) {
 		while ( linearLists[typeIndex].Num() < indexToStoreAt ) {
 			idDeclLocal *placeholder = new idDeclLocal;
 			placeholder->name = "";
@@ -3899,9 +3980,24 @@ idDeclLocal *idDeclManagerLocal::FindTypeWithoutParsing( declType_t type, const 
 		decl->index = indexToStoreAt;
 		if ( indexToStoreAt < linearLists[typeIndex].Num() ) {
 			idDeclLocal *oldDecl = linearLists[typeIndex][indexToStoreAt];
-			if ( oldDecl != NULL && oldDecl->name.Length() > 0 ) {
-				int oldHash = hashTables[typeIndex].GenerateKey( oldDecl->name.c_str(), false );
-				hashTables[typeIndex].Remove( oldHash, indexToStoreAt );
+			if ( oldDecl != NULL ) {
+				if ( oldDecl->name.Length() > 0 ) {
+					int oldHash = hashTables[typeIndex].GenerateKey( oldDecl->name.c_str(), false );
+					hashTables[typeIndex].Remove( oldHash, indexToStoreAt );
+				}
+				// Unlink oldDecl from its sourceFile->decls list before freeing it so
+				// reload/shutdown walks never follow a dangling pointer.
+				if ( oldDecl->sourceFile != NULL ) {
+					idDeclLocal **link = &oldDecl->sourceFile->decls;
+					while ( *link != NULL ) {
+						if ( *link == oldDecl ) {
+							*link = oldDecl->nextInFile;
+							break;
+						}
+						link = &( *link )->nextInFile;
+					}
+					oldDecl->nextInFile = NULL;
+				}
 			}
 			DeleteLocalDecl( oldDecl );
 			linearLists[typeIndex][indexToStoreAt] = decl;
@@ -4122,9 +4218,12 @@ void idDeclLocal::SetTextLocal( const char *text, const int length ) {
 #endif
 
 #ifdef USE_COMPRESSED_DECLS
-	int maxBytesPerCode = ( maxHuffmanBits + 7 ) >> 3;
-	byte *compressed = (byte *)_alloca( length * maxBytesPerCode );
-	compressedLength = HuffmanCompressText( text, length, compressed, length * maxBytesPerCode );
+	const int maxBytesPerCode = Max( 1, ( maxHuffmanBits + 7 ) >> 3 );
+	const int maxCompressedBytes = length * maxBytesPerCode;
+	byte stackCompressed[16384];
+	idTempArray<byte> heapCompressed( maxCompressedBytes > (int)sizeof( stackCompressed ) ? maxCompressedBytes : 0 );
+	byte *compressed = ( maxCompressedBytes > (int)sizeof( stackCompressed ) ) ? heapCompressed.Ptr() : stackCompressed;
+	compressedLength = HuffmanCompressText( text, length, compressed, maxCompressedBytes );
 	textSource = (char *)Mem_Alloc( compressedLength );
 	memcpy( textSource, compressed, compressedLength );
 #else
@@ -4186,10 +4285,10 @@ bool idDeclLocal::ReplaceSourceFileText( void ) {
 	}
 
 	// insert new text
-	char *declText = (char *) _alloca( textLength + 1 );
-	GetText( declText );
+	idTempArray<char> declText( textLength + 1 );
+	GetText( declText.Ptr() );
 	memmove( buffer + sourceTextOffset + textLength, buffer + sourceTextOffset + sourceTextLength, oldFileLength - sourceTextOffset - sourceTextLength );
-	memcpy( buffer + sourceTextOffset, declText, textLength );
+	memcpy( buffer + sourceTextOffset, declText.Ptr(), textLength );
 
 	// write out new file
 	file = fileSystem->OpenFileWrite( GetFileName(), "fs_devpath" );
@@ -4394,11 +4493,15 @@ void idDeclLocal::ParseLocal( bool noCaching ) {
 	declState = DS_PARSED;
 
 	// parse
-	char *declText = (char *) _alloca( ( GetTextLength() + 1 ) * sizeof( char ) );
+	const int initialTextLength = GetTextLength();
+	char stackDeclText[8192];
+	idTempArray<char> heapDeclText( initialTextLength + 1 > (int)sizeof( stackDeclText ) ? initialTextLength + 1 : 0 );
+	char *declText = ( initialTextLength + 1 > (int)sizeof( stackDeclText ) ) ? heapDeclText.Ptr() : stackDeclText;
 	GetText( declText );
 
-	int parseTextLength = GetTextLength();
+	int parseTextLength = initialTextLength;
 	char *parseText = declText;
+	idStr expandedStubText;
 
 	if ( idStr::Icmpn( parseText, "{ STUB:", 7 ) == 0 ) {
 		// The packed stub is the stable declaration identity shared by clients and
@@ -4458,9 +4561,9 @@ void idDeclLocal::ParseLocal( bool noCaching ) {
 
 					SetTextLocal( definition.c_str(), definition.Length() );
 					checksum = packedStubChecksum;
-					parseTextLength = definition.Length();
-					parseText = (char *)_alloca( parseTextLength + 1 );
-					memcpy( parseText, definition.c_str(), parseTextLength + 1 );
+					expandedStubText = definition;
+					parseTextLength = expandedStubText.Length();
+					parseText = const_cast<char *>( expandedStubText.c_str() );
 				}
 			} else {
 				common->Warning( "Couldn't open %s for reading packed decl stub.", sourceFile->fileName.c_str() );

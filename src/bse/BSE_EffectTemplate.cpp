@@ -119,7 +119,22 @@ void rvDeclEffect::DeleteSegment(int index) {
 		return;
 	}
 
-	mSegmentTemplates.RemoveIndex(index);
+	mSegmentTemplates[index].GetParticleTemplate()->Purge();
+	mSegmentTemplates[index].GetParticleTemplate()->PurgeTraceModel();
+
+	const int count = mSegmentTemplates.Num();
+	for (int i = index; i < count - 1; ++i) {
+		mSegmentTemplates[i] = mSegmentTemplates[i + 1];
+	}
+	// Detach owned pointers on the vacated tail slot so a subsequent Alloc()/Duplicate()
+	// cannot double-free resources now owned by mSegmentTemplates[count - 2].
+	mSegmentTemplates[count - 1].GetParticleTemplate()->DetachOwnedPointers();
+	mSegmentTemplates[count - 1].mSegmentName.Clear();
+	mSegmentTemplates.SetNum(count - 1, false);
+
+	for (int i = 0; i < mSegmentTemplates.Num(); ++i) {
+		mSegmentTemplates[i].EvaluateTrailSegment(this);
+	}
 }
 
 void rvDeclEffect::CreateEditorOriginal(void) {
@@ -299,7 +314,7 @@ void rvDeclEffect::Finish() {
 	mFlags = preservedFlags;
 	mMinDuration = 0.0f;
 	mMaxDuration = 0.0f;
-	mSegmentTemplates.SetNum(mSegmentTemplates.Num(), false);
+	mSegmentTemplates.Condense();
 
 	for (int j = 0; j < mSegmentTemplates.Num(); j++)
 	{
@@ -357,6 +372,7 @@ bool rvDeclEffect::Parse(const char* text, const int textLength, bool noCaching)
 		return false;
 	}
 
+	rvSegmentTemplate segment;
 	while (src.ReadToken(&token))
 	{
 		if (token == "}") {
@@ -366,11 +382,13 @@ bool rvDeclEffect::Parse(const char* text, const int textLength, bool noCaching)
 
 		const int segmentType = BSE_ParseSegmentType(token);
 		if (segmentType != SEG_NONE) {
-			rvSegmentTemplate segment;
 			segment.Init(this);
-			segment.Parse(this, segmentType, &src);
-			if (segment.Finish(this)) {
+			if (segment.Parse(this, segmentType, &src) && segment.Finish(this)) {
 				mSegmentTemplates.Append(segment);
+				segment.GetParticleTemplate()->DetachOwnedPointers();
+			} else {
+				segment.GetParticleTemplate()->Purge();
+				segment.GetParticleTemplate()->PurgeTraceModel();
 			}
 		}
 		else if (!token.Icmp("cutOffDistance")) {
@@ -383,12 +401,15 @@ bool rvDeclEffect::Parse(const char* text, const int textLength, bool noCaching)
 		else
 		{
 			src.Warning("^4BSE:^1 Invalid segment type '%s' (file: %s, line: %d)\n", token.c_str(), GetFileName(), src.GetLineNum());
-			src.SkipBracedSection(true);
+			if (src.CheckTokenString("{")) {
+				src.SkipBracedSection(false);
+			}
 		}
 	}
 
 	if (!parsed) {
 		src.Warning("^4BSE:^1 Unexpected end of effect '%s'", GetName());
+		FreeData();
 		return false;
 	}
 

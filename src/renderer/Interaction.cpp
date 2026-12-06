@@ -569,7 +569,8 @@ static bool R_EnsureShadowMapCasterCaches( srfTriangles_t *casterTris, const idR
 	}
 #endif
 
-	if ( !casterTris->ambientCache && !R_CreateAmbientCache( casterTris, false ) ) {
+	if ( ( !casterTris->ambientCache || ( casterTris->tempAmbientCache && casterTris->tempAmbientCacheFrame != tr.frameCount ) )
+		&& !R_CreateAmbientCache( casterTris, false ) ) {
 		return false;
 	}
 
@@ -710,12 +711,12 @@ static bool R_ShadowMapOffscreenLiveCasterSkips( const viewLight_t *vLight,
 static void R_RecordShadowMapCaster( viewLight_t *vLight,
 		const idRenderEntityLocal *entityDef, const idMaterial *shader,
 		const srfTriangles_t *casterTris, const bool translucent,
-		const bool expandedCaster, const bool localOwnership ) {
+		const bool expandedCaster, const bool localOwnership,
+		const bool dynamicCaster ) {
 	if ( vLight == NULL ) {
 		return;
 	}
 
-	const bool dynamicCaster = R_ShadowMapCasterIsDynamic( entityDef, shader );
 	vLight->shadowMapCasterCount++;
 	if ( shader != NULL && shader->Coverage() == MC_PERFORATED ) {
 		vLight->shadowMapAlphaCasterCount++;
@@ -750,7 +751,11 @@ static void R_RecordShadowMapCaster( viewLight_t *vLight,
 	int hash = static_cast<int>( 2166136261u );
 	hash = R_ShadowMapHashInt( hash, entityDef != NULL ? entityDef->index : -1 );
 	hash = R_ShadowMapHashInt( hash, shader != NULL ? static_cast<int>( shader->Coverage() ) : -1 );
-	hash = R_ShadowMapHashString( hash, shader != NULL ? shader->GetName() : NULL );
+	if ( shader != NULL && shader->Index() >= 0 ) {
+		hash = R_ShadowMapHashInt( hash, shader->Index() );
+	} else {
+		hash = R_ShadowMapHashString( hash, shader != NULL ? shader->GetName() : NULL );
+	}
 	hash = R_ShadowMapHashInt( hash, shader != NULL ? shader->GetNumStages() : 0 );
 	hash = R_ShadowMapHashInt( hash,
 		shader != NULL ? static_cast<int>( shader->GetCullType() ) : -1 );
@@ -1238,18 +1243,44 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 	// it is debatable if non-shadowing lights should light back faces. we aren't at the moment
 	includeBackFaces = allFaces || R_LightIncludesBackFaces( ent, light, shader );
 
-	// allocate a new surface for the lit triangles
-	newTri = R_AllocStaticTriSurf();
+	// Fast bounds rejection before allocating surface/facing/cull arrays: if
+	// every corner of tri->bounds lies strictly behind any light frustum plane,
+	// no triangle of this surface can survive frustum culling (classic or PBR).
+	if ( cullInfo.cullBits == NULL && tri->numIndexes > 0
+#if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
+			&& tri->primBatchMesh == NULL
+#endif
+		) {
+		int frontBits = 0;
+		for ( i = 0; i < 6; i++ ) {
+			R_GlobalPlaneToLocal( ent->modelMatrix, -light->frustum[i], cullInfo.localClipPlanes[i] );
+			const float dist = tri->bounds.PlaneDistance( cullInfo.localClipPlanes[i] );
+			if ( dist < 0.0f ) {
+				return NULL;
+			}
+			if ( dist >= LIGHT_CLIP_EPSILON ) {
+				frontBits |= 1 << i;
+			}
+		}
+		if ( frontBits == ( ( 1 << 6 ) - 1 ) ) {
+			cullInfo.cullBits = LIGHT_CULL_ALL_FRONT;
+		}
+	}
 
-	// save a reference to the original surface
-	newTri->ambientSurface = const_cast<srfTriangles_t *>(tri);
-
-	// the light surface references the verts of the ambient surface
-	newTri->numVerts = tri->numVerts;
-	R_ReferenceStaticTriSurfVerts( newTri, tri );
+	// calculate cull information before allocating newTri so surfaces that
+	// cull down to zero triangles avoid all tri-surface and index heap churn
+	R_CalcInteractionCullBits( ent, tri, light, cullInfo );
+	if ( !includeBackFaces ) {
+		R_CalcInteractionFacing( ent, tri, light, cullInfo );
+	}
 
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	if ( tri->primBatchMesh != NULL ) {
+		// allocate a new surface for the lit triangles
+		newTri = R_AllocStaticTriSurf();
+		newTri->ambientSurface = const_cast<srfTriangles_t *>(tri);
+		newTri->numVerts = tri->numVerts;
+		R_ReferenceStaticTriSurfVerts( newTri, tri );
 		// Keep packed interaction surfaces tied to the source MD5R mesh and
 		// sil-trace/transform state so the ARB2 interaction path can follow
 		// retail's per-prim-batch light-tri submission when available.
@@ -1260,17 +1291,7 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 		newTri->skinToModelTransforms = tri->skinToModelTransforms;
 		newTri->skinToModelTransformsAlloc = NULL;
 		newTri->numSkinToModelTransforms = tri->numSkinToModelTransforms;
-	}
-#endif
 
-	// calculate cull information
-	if ( !includeBackFaces ) {
-		R_CalcInteractionFacing( ent, tri, light, cullInfo );
-	}
-	R_CalcInteractionCullBits( ent, tri, light, cullInfo );
-
-#if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
-	if ( tri->primBatchMesh != NULL ) {
 		const byte *facing = includeBackFaces ? NULL : cullInfo.facing;
 		const byte *cullBits = ( cullInfo.cullBits == LIGHT_CULL_ALL_FRONT ) ? NULL : cullInfo.cullBits;
 		if ( R_MD5R_CreateLightTris( *tri, newTri, c_backfaced, c_distance, facing, cullBits, includeBackFaces ) ) {
@@ -1287,8 +1308,22 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 			R_ResizeStaticTriSurfIndexes( newTri, 0 );
 			newTri->numIndexes = 0;
 		}
-	}
+	} else
 #endif
+	{
+		newTri = NULL;
+	}
+
+	// Stage accepted indices into a stack/scratch buffer so we allocate
+	// newTri and its exact-size index array at most once (no over-alloc + resize),
+	// and return NULL with zero heap churn when every triangle is culled.
+	const int kStackLightIndexes = 4096;
+	glIndex_t stackIndexes[ kStackLightIndexes ];
+	const bool needsIndexScratch = !( cullInfo.cullBits == LIGHT_CULL_ALL_FRONT && includeBackFaces ) && tri->numIndexes > 0;
+	idTempArray<glIndex_t> heapScratchIndexes(
+		( needsIndexScratch && tri->numIndexes > kStackLightIndexes )
+			? static_cast<unsigned int>( tri->numIndexes ) : 0u );
+	bool referenceAmbientIndexes = false;
 
 	// if the surface is completely inside the light frustum
 	if ( cullInfo.cullBits == LIGHT_CULL_ALL_FRONT ) {
@@ -1298,18 +1333,15 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 		if ( includeBackFaces ) {
 
 			// the whole surface is lit so the light surface just references the indexes of the ambient surface
-			R_ReferenceStaticTriSurfIndexes( newTri, tri );
+			referenceAmbientIndexes = true;
 			numIndexes = tri->numIndexes;
 			bounds = tri->bounds;
 
 		} else {
 
-			// the light tris indexes are going to be a subset of the original indexes so we generally
-			// allocate too much memory here but we decrease the memory block when the number of indexes is known
-			R_AllocStaticTriSurfIndexes( newTri, tri->numIndexes );
+			indexes = ( tri->numIndexes <= kStackLightIndexes ) ? stackIndexes : heapScratchIndexes.Ptr();
 
 			// back face cull the individual triangles
-			indexes = newTri->indexes;
 			const byte *facing = cullInfo.facing;
 			for ( faceNum = i = 0; i < tri->numIndexes; i += 3, faceNum++ ) {
 				if ( !facing[ faceNum ] ) {
@@ -1322,23 +1354,22 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 				numIndexes += 3;
 			}
 
-			// get bounds for the surface
-			R_BoundInteractionSurface( tri, indexes, numIndexes, bounds );
-
-			// decrease the size of the memory block to the size of the number of used indexes
-			R_ResizeStaticTriSurfIndexes( newTri, numIndexes );
+			if ( numIndexes == tri->numIndexes ) {
+				referenceAmbientIndexes = true;
+				bounds = tri->bounds;
+			} else if ( numIndexes > 0 || keepEmpty ) {
+				R_BoundInteractionSurface( tri, indexes, numIndexes, bounds );
+			}
 		}
 
 	} else {
 
-		// the light tris indexes are going to be a subset of the original indexes so we generally
-		// allocate too much memory here but we decrease the memory block when the number of indexes is known
-		R_AllocStaticTriSurfIndexes( newTri, tri->numIndexes );
+		indexes = ( tri->numIndexes <= kStackLightIndexes ) ? stackIndexes : heapScratchIndexes.Ptr();
 
 		// cull individual triangles
-		indexes = newTri->indexes;
 		const byte *facing = cullInfo.facing;
 		const byte *cullBits = cullInfo.cullBits;
+		const bool precise = r_usePreciseTriangleInteractions.GetBool();
 		for ( faceNum = i = 0; i < tri->numIndexes; i += 3, faceNum++ ) {
 			int i1, i2, i3;
 
@@ -1363,7 +1394,7 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 				continue;
 			}
 
-			if ( r_usePreciseTriangleInteractions.GetBool() ) {
+			if ( precise && tri->verts != NULL ) {
 				// do a precise clipped cull if none of the points is completely inside the frustum
 				// note that we do not actually use the clipped triangle, which would have Z fighting issues.
 				if ( cullBits[i1] && cullBits[i2] && cullBits[i3] ) {
@@ -1381,16 +1412,33 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 			numIndexes += 3;
 		}
 
-		// get bounds for the surface
-		R_BoundInteractionSurface( tri, indexes, numIndexes, bounds );
-
-		// decrease the size of the memory block to the size of the number of used indexes
-		R_ResizeStaticTriSurfIndexes( newTri, numIndexes );
+		if ( numIndexes == tri->numIndexes ) {
+			referenceAmbientIndexes = true;
+			bounds = tri->bounds;
+		} else if ( numIndexes > 0 || keepEmpty ) {
+			R_BoundInteractionSurface( tri, indexes, numIndexes, bounds );
+		}
 	}
 
 	if ( !numIndexes && !keepEmpty ) {
-		R_ReallyFreeStaticTriSurf( newTri );
+		if ( newTri != NULL ) {
+			R_ReallyFreeStaticTriSurf( newTri );
+		}
 		return NULL;
+	}
+
+	if ( newTri == NULL ) {
+		newTri = R_AllocStaticTriSurf();
+		newTri->ambientSurface = const_cast<srfTriangles_t *>(tri);
+		newTri->numVerts = tri->numVerts;
+		R_ReferenceStaticTriSurfVerts( newTri, tri );
+	}
+
+	if ( referenceAmbientIndexes ) {
+		R_ReferenceStaticTriSurfIndexes( newTri, tri );
+	} else if ( numIndexes > 0 ) {
+		R_AllocStaticTriSurfIndexes( newTri, numIndexes );
+		memcpy( newTri->indexes, indexes, numIndexes * sizeof( glIndex_t ) );
 	}
 
 	newTri->numIndexes = numIndexes;
@@ -1641,6 +1689,73 @@ idInteraction *idInteraction::AllocAndLink( idRenderEntityLocal *edef, idRenderL
 
 /*
 ===============
+idInteraction::AllocAndLinkEmpty
+
+Allocate an interaction already known not to intersect the light frustum and
+link it directly at the tail of the entity and light interaction lists, avoiding
+the head-link -> MakeEmpty() unlink/relink and receiver-scan churn.
+===============
+*/
+idInteraction *idInteraction::AllocAndLinkEmpty( idRenderEntityLocal *edef, idRenderLightLocal *ldef ) {
+	if ( !edef || !ldef ) {
+		common->Error( "idInteraction::AllocAndLinkEmpty: NULL parm" );
+	}
+
+	idRenderWorldLocal *renderWorld = edef->world;
+
+	idInteraction *interaction = renderWorld->interactionAllocator.Alloc();
+
+	interaction->dynamicModelFrameCount = 0;
+
+	interaction->lightDef = ldef;
+	interaction->entityDef = edef;
+
+	interaction->numSurfaces = 0;		// empty
+	interaction->surfaces = NULL;
+
+	interaction->frustumState = idInteraction::FRUSTUM_UNINITIALIZED;
+	interaction->frustumAreas = NULL;
+
+	interaction->stencilReceiverGeneration = -1;
+	interaction->stencilReceiverNeeded = false;
+	interaction->buildModel = NULL;
+	interaction->unbuiltVisitView = -1;
+	interaction->shadowVolumesSuppressed = false;
+
+	// link directly at the end of the light's list
+	interaction->lightNext = NULL;
+	interaction->lightPrev = ldef->lastInteraction;
+	ldef->lastInteraction = interaction;
+	if ( interaction->lightPrev != NULL ) {
+		interaction->lightPrev->lightNext = interaction;
+	} else {
+		ldef->firstInteraction = interaction;
+	}
+
+	// link directly at the end of the entity's list
+	interaction->entityNext = NULL;
+	interaction->entityPrev = edef->lastInteraction;
+	edef->lastInteraction = interaction;
+	if ( interaction->entityPrev != NULL ) {
+		interaction->entityPrev->entityNext = interaction;
+	} else {
+		edef->firstInteraction = interaction;
+	}
+
+	// update the interaction table
+	if ( renderWorld->interactionTable && !ldef->interactionTableDetached ) {
+		int index = ldef->index * renderWorld->interactionTableWidth + edef->index;
+		if ( renderWorld->interactionTable[index] != NULL ) {
+			common->Error( "idInteraction::AllocAndLinkEmpty: non NULL table entry" );
+		}
+		renderWorld->interactionTable[ index ] = interaction;
+	}
+
+	return interaction;
+}
+
+/*
+===============
 idInteraction::FreeSurfaces
 
 Frees the surfaces, but leaves the interaction linked in, so it
@@ -1766,6 +1881,10 @@ Makes the interaction empty and links it at the end of the entity's and light's 
 void idInteraction::MakeEmpty( void ) {
 
 	// an empty interaction has no surfaces
+	if ( surfaces != NULL ) {
+		R_StaticFree( surfaces );
+		surfaces = NULL;
+	}
 	numSurfaces = 0;
 	stencilReceiverGeneration = -1;
 	buildModel = NULL;
@@ -2442,6 +2561,11 @@ void idInteraction::AddActiveInteraction( void ) {
 	// We will need the dynamic surface created to make interactions, even if the
 	// model itself wasn't visible.  This just returns a cached value after it
 	// has been generated once in the view.
+	struct shadowOnlyDynamicModelScope_t {
+		bool previous;
+		explicit shadowOnlyDynamicModelScope_t( bool enable ) : previous( R_PushShadowOnlyDynamicModel( enable ) ) {}
+		~shadowOnlyDynamicModelScope_t() { R_PopShadowOnlyDynamicModel( previous ); }
+	} shadowOnlyScope( vEntity->scissorRect.IsEmpty() && !entityDef->parms.forceUpdate && r_rayTracing.GetInteger() == 0 );
 	idRenderModel *model = R_EntityDefDynamicModel( entityDef );
 	if ( model == NULL || model->NumSurfaces() <= 0 ) {
 		return;
@@ -2520,6 +2644,32 @@ void idInteraction::AddActiveInteraction( void ) {
 	// (R_ShadowMapLinkPrelightCaster). The world surfaces stand aside for it.
 	const bool worldCastsFromPrelight =
 		prelightOwnsShadows && R_ShadowMapPrelightCaster( lightDef ) != NULL;
+	// Entity/light shadow-suppression and light-motion flags are invariant
+	// across all surfaces of this interaction; hoist them out of the loop.
+	bool shadowSuppressed = false;
+	if ( interactionHasShadows && !r_skipSuppress.GetBool() ) {
+		// OPENPR06: a Prey portal or mirror subview suppresses as the view it
+		// serves (R_EffectiveViewIDForSubview), not by its own view id.
+		const int effectiveViewID = R_EffectiveViewIDForSubview();
+		if ( entityDef->parms.suppressShadowInViewID &&
+			entityDef->parms.suppressShadowInViewID == effectiveViewID ) {
+			shadowSuppressed = true;
+		}
+		// A levelshot leaves out the player's view models, so their shadows
+		// go with them: a view model can still reach the view as a
+		// shadow-only entity of a light it is in.
+		if ( R_ShouldSuppressViewModelForLevelshot( effectiveViewID,
+				entityDef->parms.allowSurfaceInViewID, entityDef->parms.weaponDepthHackInViewID ) ) {
+			shadowSuppressed = true;
+		}
+		if ( entityDef->parms.suppressShadowInLightID &&
+			entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
+			shadowSuppressed = true;
+		}
+	}
+	const bool lightHoldsStill = ( interactionHasShadows && !shadowSuppressed && shadowMapCasterPolicyActive )
+		? !R_ShadowMapLightIsMoving( lightDef, tr.frameCount )
+		: false;
 
 	// for each surface of this entity / light interaction
 	for ( int i = 0; i < numSurfaces; i++ ) {
@@ -2562,7 +2712,7 @@ void idInteraction::AddActiveInteraction( void ) {
 							if ( !R_CreatePackedSurfaceFrameCaches( ambientTris, sint->shader->ReceivesLighting(), true ) ) {
 								canAddLightSurf = false;
 							}
-						} else if ( !ambientTris->ambientCache ) {
+						} else if ( !ambientTris->ambientCache || ( ambientTris->tempAmbientCache && ambientTris->tempAmbientCacheFrame != tr.frameCount ) ) {
 							if ( !R_CreateAmbientCache( ambientTris, sint->shader->ReceivesLighting() ) ) {
 								canAddLightSurf = false;
 							}
@@ -2674,36 +2824,7 @@ void idInteraction::AddActiveInteraction( void ) {
 			}
 		}
 
-		if ( !interactionHasShadows ) {
-			continue;
-		}
-		bool shadowSuppressed = false;
-		if ( !r_skipSuppress.GetBool() ) {
-			if ( entityDef->parms.suppressShadowInViewID &&
-				entityDef->parms.suppressShadowInViewID == R_EffectiveViewIDForSubview() ) {
-				shadowSuppressed = true;
-			}
-			// OPENPR06: a levelshot leaves out the player's view models, so
-			// their shadows go with them. A view model is never admitted to a
-			// shadow map, and its volume turned the light's pass into a stencil
-			// hybrid in shots the weapon is not even in.
-			if ( R_ShouldSuppressViewModelForLevelshot( R_EffectiveViewIDForSubview(),
-					entityDef->parms.allowSurfaceInViewID, entityDef->parms.weaponDepthHackInViewID ) ) {
-				shadowSuppressed = true;
-			}
-			// A levelshot leaves out the player's view models, so their shadows
-			// go with them: a view model can still reach the view as a
-			// shadow-only entity of a light it is in.
-			if ( R_ShouldSuppressViewModelForLevelshot( tr.viewDef->renderView.viewID,
-					entityDef->parms.allowSurfaceInViewID, entityDef->parms.weaponDepthHackInViewID ) ) {
-				shadowSuppressed = true;
-			}
-			if ( entityDef->parms.suppressShadowInLightID &&
-				entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
-				shadowSuppressed = true;
-			}
-		}
-		if ( shadowSuppressed ) {
+		if ( !interactionHasShadows || shadowSuppressed ) {
 			continue;
 		}
 
@@ -2750,11 +2871,9 @@ void idInteraction::AddActiveInteraction( void ) {
 			// each time the player crossed its range, in either direction.
 			// A light that moves draws its map every frame whatever is in
 			// it, so its casters keep the LOD.
-			const bool lightHoldsStill =
-				!R_ShadowMapLightIsMoving( lightDef, tr.frameCount );
+			const bool dynamicCasterSurf = R_ShadowMapCasterIsDynamic( entityDef, shadowShader );
 			const bool casterLODAdmitted = sint->shadowStencilEligible
-				|| ( lightHoldsStill
-					&& !R_ShadowMapCasterIsDynamic( entityDef, shadowShader ) )
+				|| ( lightHoldsStill && !dynamicCasterSurf )
 				|| R_CachedInteractionShadowLODAdmitted( sint, entityDef );
 			const bool skipPointLightEmitterCaster =
 				R_CachedShouldSkipPointLightEmitterCaster( sint, vLight, shadowShader, localLightOrigin, lightDef->parms.lightRadius );
@@ -2813,11 +2932,10 @@ void idInteraction::AddActiveInteraction( void ) {
 					R_TouchShadowMapCache( casterTris->ambientCache );
 					R_TouchShadowMapCache( casterTris->indexCache );
 					R_RecordShadowMapCaster( vLight, entityDef, shadowShader,
-						casterTris, false, shadowMapCasterOnly, shadowMapNoSelfShadow );
+						casterTris, false, shadowMapCasterOnly, shadowMapNoSelfShadow, dynamicCasterSurf );
 
 					// dynamic casters go to their own chains so cached static
 					// tiles stay valid while they move (composed per frame)
-					const bool dynamicCasterSurf = R_ShadowMapCasterIsDynamic( entityDef, shadowShader );
 					if ( shadowMapNoSelfShadow ) {
 						R_LinkShadowMapCasterSurf( dynamicCasterSurf ? &vLight->localShadowMapDynamicCasters : &vLight->localShadowMapCasters,
 							casterTris, vEntity, &entityDef->parms, shadowShader, shadowScissor );
@@ -2837,7 +2955,7 @@ void idInteraction::AddActiveInteraction( void ) {
 					R_TouchShadowMapCache( casterTris->ambientCache );
 					R_TouchShadowMapCache( casterTris->indexCache );
 					R_RecordShadowMapCaster( vLight, entityDef, shadowShader,
-						casterTris, true, shadowMapCasterOnly, shadowMapNoSelfShadow );
+						casterTris, true, shadowMapCasterOnly, shadowMapNoSelfShadow, dynamicCasterSurf );
 
 					if ( shadowMapNoSelfShadow ) {
 						R_LinkShadowMapCasterSurf( &vLight->localTranslucentShadowMapCasters,
@@ -3046,6 +3164,11 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 	int shadowTris = 0;
 	int shadowTriVerts = 0;
 	int shadowTriIndexes = 0;
+
+	if ( tr.primaryWorld == NULL ) {
+		common->Printf( "No primary render world loaded.\n" );
+		return;
+	}
 
 	for ( int i = 0; i < tr.primaryWorld->entityDefs.Num(); i++ ) {
 		idRenderEntityLocal	*def = tr.primaryWorld->entityDefs[i];

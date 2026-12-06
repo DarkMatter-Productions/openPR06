@@ -504,6 +504,13 @@ idCVar r_hdrGamutCompression( "r_hdrGamutCompression", "1.0", CVAR_RENDERER | CV
 idCVar r_hdrSRGBTextures( "r_hdrSRGBTextures", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "experimental strict sRGB texture decode path; disabled by default until the full renderer is linearized" );
 idCVar r_hdrSRGB( "r_hdrSRGB", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "experimental final framebuffer sRGB conversion path; disabled by default until the full renderer is linearized" );
 idCVar r_hdrDebugView( "r_hdrDebugView", "0", CVAR_RENDERER | CVAR_INTEGER, "HDR debug view: 0 = off, 1 = pre-tonemap heatmap, 2 = log-luminance grayscale", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+// HDR display output (VK-08). Vulkan only: OpenGL, GLES and VR present SDR.
+idCVar r_hdrOutput( "r_hdrOutput", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "HDR display output on Vulkan: 0 = off (SDR), 1 = automatic, when the display is in HDR mode and the surface offers HDR10 or scRGB, 2 = whenever the surface offers an HDR colour space, whatever the display reports. The interface stays at paper white and tone-mapped highlights use the range above it (r_hdrToneMap)", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+idCVar r_hdrOutputFormat( "r_hdrOutputFormat", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "HDR output encoding: 0 = automatic (HDR10, then scRGB), 1 = HDR10 (10-bit, ST 2084, Rec. 2020), 2 = scRGB (16-bit float, linear Rec. 709)", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+idCVar r_hdrOutputPeak( "r_hdrOutputPeak", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "peak brightness of the HDR display in nits; 0 = what the display reports, or 1000 when it reports nothing", 0.0f, 10000.0f );
+idCVar r_hdrOutputPaperWhite( "r_hdrOutputPaperWhite", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "brightness of SDR white (the interface and everything below the tone curve's shoulder) on an HDR display, in nits; 0 = the operating system's SDR content brightness, or 200 when it reports nothing", 0.0f, 1000.0f );
+idCVar r_hdrOutputSDRCurve( "r_hdrOutputSDRCurve", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "how HDR output decodes the SDR composition: 0 = gamma 2.2, as an SDR monitor shows it, 1 = piecewise sRGB, as the Windows desktop shows SDR applications in HDR mode", 0, 1, idCmdSystem::ArgCompletion_Integer<0,1> );
+idCVar r_hdrOutputCalibration( "r_hdrOutputCalibration", "0", CVAR_RENDERER | CVAR_BOOL, "draw the HDR calibration pattern over the frame: a peak-brightness patch against the display's maximum and a paper-white reference" );
 idCVar r_crt( "r_crt", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "enable CRT monitor post-process" );
 idCVar r_crtAmount( "r_crtAmount", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "overall blend amount for the CRT monitor post-process", 0.0f, 1.0f );
 idCVar r_crtScanlineStrength( "r_crtScanlineStrength", "0.55", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "scanline intensity for the CRT monitor post-process", 0.0f, 1.0f );
@@ -621,12 +628,36 @@ idCVar r_shadowMapStaticCutouts( "r_shadowMapStaticCutouts", "1", CVAR_RENDERER 
 idCVar r_shadowMapPointCompose( "r_shadowMapPointCompose", "1", CVAR_RENDERER | CVAR_BOOL, "draw a point light's moving and cutout casters over a copy of its cached static cube instead of re-rendering all six faces every view; 0 restores the full re-render for comparison" );
 idCVar r_shadowMapPointLayered( "r_shadowMapPointLayered", "1", CVAR_RENDERER | CVAR_BOOL, "draw the six faces of a point-light shadow cube into one layered target, the vertex shader choosing each face (OpenGL: ARB_shader_viewport_layer_array or AMD_vertex_shader_layer; Vulkan: VK_EXT_shader_viewport_index_layer), so a cube costs one render-target switch or rendering scope instead of six; 0 attaches each face in turn for comparison" );
 idCVar r_shadowMapCacheCSM( "r_shadowMapCacheCSM", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "allow static-cache reuse for view-fitted CSM/global shadow-map passes" );
+
+// Vulkan ray tracing (RT-01..RT-07, docs/dev/vulkan-ray-tracing.md)
+idCVar r_rayTracing( "r_rayTracing", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Vulkan ray tracing mode: 0 = off (classic Vulkan), 1 = hybrid (RT shadows, AO, reflections), 2 = path traced", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+idCVar r_rtShadows( "r_rtShadows", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "enable ray-traced shadows in Hybrid RT mode (0 falls back to shadow maps/stencil)" );
+idCVar r_rtAO( "r_rtAO", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "enable ray-traced ambient occlusion in Hybrid RT mode (0 falls back to SSAO)" );
+idCVar r_rtReflections( "r_rtReflections", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "enable ray-traced reflections in Hybrid RT mode (0 falls back to classic env/probes)" );
+idCVar r_rtBounces( "r_rtBounces", "2", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "maximum indirect light bounces in Path Traced mode (1..6)", 1, 6, idCmdSystem::ArgCompletion_Integer<1,6> );
+idCVar r_rtSamplesPerPixel( "r_rtSamplesPerPixel", "1", CVAR_RENDERER | CVAR_INTEGER, "path-traced samples per pixel per frame (1..16)", 1, 16, idCmdSystem::ArgCompletion_Integer<1,16> );
+idCVar r_rtReSTIR( "r_rtReSTIR", "1", CVAR_RENDERER | CVAR_BOOL, "enable ReSTIR-DI spatiotemporal light importance sampling in Path Traced mode" );
+idCVar r_rtDenoise( "r_rtDenoise", "1", CVAR_RENDERER | CVAR_BOOL, "enable SVGF spatiotemporal variance-guided denoising for RT lighting and reflections" );
+idCVar r_rtUpscale( "r_rtUpscale", "1", CVAR_RENDERER | CVAR_BOOL, "enable edge-directed spatial reconstruction and contrast-adaptive sharpening when scaling RT views" );
+idCVar r_rtPrimaryRays( "r_rtPrimaryRays", "0", CVAR_RENDERER | CVAR_BOOL, "Path Traced primary visibility: 0 = rasterized G-buffer (exact decals/deforms/weapon hack), 1 = traced primary rays" );
+idCVar r_rtReferenceAccumulate( "r_rtReferenceAccumulate", "0", CVAR_RENDERER | CVAR_BOOL, "converged multi-frame path-traced accumulation reference mode (disables spatial blur while camera is still)" );
+idCVar r_rtLightRadius( "r_rtLightRadius", "1.0", CVAR_RENDERER | CVAR_FLOAT, "virtual emitter radius multiplier for soft RT shadows (0 = crisp point shadows)", 0.0f, 4.0f );
+idCVar r_rtIndirectScale( "r_rtIndirectScale", "1.0", CVAR_RENDERER | CVAR_FLOAT, "multiplier on calibrated indirect bounce lighting in Path Traced mode", 0.0f, 3.0f );
+idCVar r_rtEmissiveScale( "r_rtEmissiveScale", "1.0", CVAR_RENDERER | CVAR_FLOAT, "multiplier on calibrated emissive surface lighting in Path Traced mode", 0.0f, 3.0f );
+idCVar r_rtSceneRadius( "r_rtSceneRadius", "2048.0", CVAR_RENDERER | CVAR_FLOAT, "beyond-view ray-tracing scene radius around the camera in world units", 256.0f, 8192.0f );
+idCVar r_rtMaxPortalDepth( "r_rtMaxPortalDepth", "3", CVAR_RENDERER | CVAR_INTEGER, "maximum portal hops walked beyond the camera area for off-screen RT geometry", 0, 8, idCmdSystem::ArgCompletion_Integer<0,8> );
+idCVar r_rtMemoryBudgetMB( "r_rtMemoryBudgetMB", "256", CVAR_RENDERER | CVAR_INTEGER, "device memory budget in MiB for RT acceleration structures and buffers", 32, 2048 );
+idCVar r_rtDeterministic( "r_rtDeterministic", "0", CVAR_RENDERER | CVAR_BOOL, "use deterministic per-frame RNG seeds for reproducible RT captures and render demos" );
+idCVar r_rtDebug( "r_rtDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "RT debug visualization: 0=off, 1=RT shadows, 2=RTAO, 3=RTR, 4=albedo, 5=normal, 6=roughness/metallic, 7=emissive, 8=direct, 9=indirect, 10=variance/history", 0, 10, idCmdSystem::ArgCompletion_Integer<0,10> );
+idCVar r_rtForceFallback( "r_rtForceFallback", "0", CVAR_RENDERER | CVAR_BOOL, "fault-injection drill: force Vulkan ray tracing unavailable to verify clean raster fallback" );
+idCVar r_rayTracingAvailable( "r_rayTracingAvailable", "0", CVAR_RENDERER | CVAR_ROM | CVAR_BOOL, "1 when the active Vulkan renderer supports hardware ray tracing" );
+idCVar r_rayTracingStatus( "r_rayTracingStatus", "requires_vulkan", CVAR_RENDERER | CVAR_ROM, "ray-tracing availability status token (ready, requires_vulkan, no_rt_extensions, fallback_active)" );
 idCVar r_shadowMapTranslucentFilterRadius( "r_shadowMapTranslucentFilterRadius", "-1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "translucent shadow moment filter radius in texels, -1 = inherit opaque shadow radius", -1.0f, 8.0f );
 idCVar r_shadowMapTranslucentMinVariance( "r_shadowMapTranslucentMinVariance", "0.00001", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "minimum variance used when resolving translucent shadow moments", 0.000001f, 0.01f );
 idCVar r_shadowMapTranslucentBleedReduction( "r_shadowMapTranslucentBleedReduction", "0.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "light-bleed reduction applied to translucent shadow moment resolve", 0.0f, 0.95f );
 idCVar r_shadowMapGpuSyncTimings( "r_shadowMapGpuSyncTimings", "0", CVAR_RENDERER | CVAR_BOOL, "diagnostic-only: glFinish around shadow-map passes to report GPU-synchronized milliseconds" );
 idCVar r_shadowMapGpuTimerQueries( "r_shadowMapGpuTimerQueries", "1", CVAR_RENDERER | CVAR_BOOL, "use non-blocking GL timer queries for shadow-map GPU diagnostics when available" );
-idCVar r_heatHazeDepthReject( "r_heatHazeDepthReject", "1", CVAR_RENDERER | CVAR_BOOL, "keep heat haze from refracting the first-person weapon and other geometry in front of the haze: a refracted sample nearer than the haze reads the undistorted pixel instead" );
+idCVar r_heatHazeDepthReject( "r_heatHazeDepthReject", "-1", CVAR_RENDERER | CVAR_INTEGER, "keep heat haze from refracting the first-person weapon and other geometry in front of the haze: a refracted sample nearer than the haze reads the undistorted pixel instead. -1 = on from the Performance preset up, and on Minimum, Low Power and Low (com_machineSpec 0) only in a view that has copied the scene depth for something else, 0 = off, 1 = on", -1, 1 );
 idCVar r_softParticles( "r_softParticles", "-1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "depth-fade eligible BSE particles against opaque scene depth: -1 = on from the Performance preset up, off on Minimum, Low Power and Low (com_machineSpec 0), 0 = off, 1 = on", -1, 1 );
 /*
 ================
@@ -640,18 +671,47 @@ either, so the automatic setting follows the preset tier; the presets own
 com_machineSpec.
 ================
 */
-bool R_SoftParticlesEnabled( void ) {
-	const int mode = r_softParticles.GetInteger();
-	if ( mode >= 0 ) {
-		return mode != 0;
-	}
+static bool R_BottomPresetTier( void ) {
 	// the framework's cvar: its record outlives this module, so it is found once
 	static idCVar *machineSpec = NULL;
 	if ( machineSpec == NULL && cvarSystem != NULL ) {
 		machineSpec = cvarSystem->Find( "com_machineSpec" );
 	}
-	// an unset tier (-1, before the first detection) keeps them on
-	return machineSpec == NULL || machineSpec->GetInteger() != 0;
+	// an unset tier (-1, before the first detection) is not a bottom one
+	return machineSpec != NULL && machineSpec->GetInteger() == 0;
+}
+
+bool R_SoftParticlesEnabled( void ) {
+	const int mode = r_softParticles.GetInteger();
+	if ( mode >= 0 ) {
+		return mode != 0;
+	}
+	return !R_BottomPresetTier();
+}
+
+/*
+================
+R_HeatHazeDepthRejectEnabled
+R_HeatHazeDepthRejectCaptures
+
+The heat-haze depth test reads a copy of the scene depth. With soft particles
+off, the bottom presets' haze was the only reader left in the main view, and
+the copy for it cost 1.8 to 2.0 ms of a frame on an Intel Iris Xe at 1080p.
+The automatic setting therefore tests wherever a view has the copy, and makes
+the copy for the haze alone only from the Performance preset up. Without it
+the haze draws as retail: it can refract the weapon in front of it.
+================
+*/
+bool R_HeatHazeDepthRejectEnabled( void ) {
+	return r_heatHazeDepthReject.GetInteger() != 0;
+}
+
+bool R_HeatHazeDepthRejectCaptures( void ) {
+	const int mode = r_heatHazeDepthReject.GetInteger();
+	if ( mode >= 0 ) {
+		return mode != 0;
+	}
+	return !R_BottomPresetTier();
 }
 
 idCVar r_softParticleFadeDistance( "r_softParticleFadeDistance", "64", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "world-unit distance over which r_softParticles fades particle intersections", 1.0f, 512.0f );
@@ -669,6 +729,10 @@ idCVar r_useCachedDynamicModels( "r_useCachedDynamicModels", "1", CVAR_RENDERER 
 idCVar r_useRepeatedStateReuse( "r_useRepeatedStateReuse", "1", CVAR_RENDERER | CVAR_BOOL, "keep model-space dynamic snapshots across transform-only entity updates so repeated-state presentation frames skip CPU re-skinning" );
 idCVar r_useNewSkinning( "r_useNewSkinning", "1", CVAR_RENDERER | CVAR_BOOL, "use retail-style SIMD MD5 skinning data" );
 idCVar r_gpuSkinning( "r_gpuSkinning", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use exact four-weight GPU deformation for eligible animated surfaces" );
+idCVar r_md5Subdivision( "r_md5Subdivision", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "shape-preserving Phong subdivision for animated MD5 characters: 0 = off, 1 = medium (4x tris), 2 = high (16x tris)", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+idCVar r_md5SubdivisionCreaseAngle( "r_md5SubdivisionCreaseAngle", "45", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "face dihedral angle threshold in degrees above which edges refine linearly as creases during MD5 mesh refinement", 5.0f, 180.0f );
+idCVar r_md5SubdivisionStrength( "r_md5SubdivisionStrength", "0.55", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Phong curvature strength for MD5 mesh refinement (values below 1 avoid bulging)", 0.0f, 1.0f );
+idCVar r_md5SubdivisionScope( "r_md5SubdivisionScope", "0", CVAR_RENDERER | CVAR_INTEGER, "MD5 mesh refinement scope: 0 = animated characters, 1 = all eligible MD5 models", 0, 1, idCmdSystem::ArgCompletion_Integer<0,1> );
 idCVar r_useFastSkinning( "r_useFastSkinning", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "approximate MD5 tangent skinning with the dominant joint only" );
 idCVar r_deriveBiTangents( "r_deriveBiTangents", "0", CVAR_RENDERER | CVAR_BOOL, "derive bitangents from skinned normals and tangents" );
 idCVar r_forceConvertMD5R( "r_forceConvertMD5R", "0", CVAR_RENDERER | CVAR_BOOL, "prefer source md5/proc assets over any future prebuilt MD5R companions" );
@@ -979,6 +1043,7 @@ idCVar r_useOptimizedShadows( "r_useOptimizedShadows", "1", CVAR_RENDERER | CVAR
 idCVar r_useScissor( "r_useScissor", "1", CVAR_RENDERER | CVAR_BOOL, "scissor clip as portals and lights are processed" );
 idCVar r_useCombinerDisplayLists( "r_useCombinerDisplayLists", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_NOCHEAT, "put all nvidia register combiner programming in display lists" );
 idCVar r_useDepthBoundsTest( "r_useDepthBoundsTest", "1", CVAR_RENDERER | CVAR_BOOL, "use depth bounds test to reduce shadow fill" );
+idCVar r_interactionDepthBounds( "r_interactionDepthBounds", "1", CVAR_RENDERER | CVAR_BOOL, "use hardware depth bounds test on opaque light interactions (0 = off, for comparison)" );
 
 idCVar r_screenFraction( "r_screenFraction", "100", CVAR_ARCHIVE | CVAR_RENDERER | CVAR_INTEGER, "main-scene resolution scale percentage; values above 100 enable offscreen supersampling", 10, 200 );
 idCVar r_resolutionScaleMode( "r_resolutionScaleMode", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "screen-fraction mode below native resolution: 0 = legacy cropped world viewport with no upscale (fill-rate testing), 1 = bilinear upscale, 2 = high-quality upscale, 3 = nearest-neighbour upscale (sharp, no blur). On OpenGL ES 1 and 2 crop the world render and blit it back out bilinear and 3 does the same with a point filter. Every mode leaves the HUD and menus at native resolution; supersampling uses the scene-target resolve path", 0, 3, idCmdSystem::ArgCompletion_Integer<0,3> );
@@ -1575,9 +1640,10 @@ static bool R_CheckPortableExtensions( bool legacyPolicy, char *error, int error
 	// GL_ARB_texture_env_combine
 	glConfig.textureEnvCombineAvailable = R_CheckRequiredExtension( "GL_ARB_texture_env_combine" );
 
-	// GL_ARB_texture_cube_map
-	glConfig.cubeMapAvailable = R_CheckRequiredExtension( "GL_ARB_texture_cube_map" );
-	if ( glConfig.cubeMapAvailable && ( GLEW_ARB_seamless_cube_map || glConfig.glVersion >= 3.2f ) ) {
+	// GL_ARB_texture_cube_map (core in OpenGL 1.3+, Core profile, and OpenGL ES 2.0+)
+	glConfig.cubeMapAvailable = programmableOnlyProfile || glConfig.glVersion >= 1.3f || R_CheckRequiredExtension( "GL_ARB_texture_cube_map" );
+	if ( glConfig.cubeMapAvailable && glConfig.backendCaps.profile != RENDERER_CONTEXT_PROFILE_ES &&
+			( GLEW_ARB_seamless_cube_map || glConfig.glVersion >= 3.2f ) ) {
 		glEnable( GL_TEXTURE_CUBE_MAP_SEAMLESS );
 		common->Printf( "...enabled GL_TEXTURE_CUBE_MAP_SEAMLESS\n" );
 	}
@@ -1588,8 +1654,8 @@ static bool R_CheckPortableExtensions( bool legacyPolicy, char *error, int error
 	// GL_ARB_texture_env_add
 	glConfig.textureEnvAddAvailable = R_CheckExtension( "GL_ARB_texture_env_add" );
 
-	// GL_ARB_texture_non_power_of_two
-	glConfig.textureNonPowerOfTwoAvailable = R_CheckExtension( "GL_ARB_texture_non_power_of_two" );
+	// GL_ARB_texture_non_power_of_two (core in OpenGL 2.0+, Core profile, and OpenGL ES 2.0+)
+	glConfig.textureNonPowerOfTwoAvailable = programmableOnlyProfile || glConfig.glVersion >= 2.0f || R_CheckExtension( "GL_ARB_texture_non_power_of_two" );
 
 	// GL 1.3/GL_ARB_texture_compression + GL_S3_s3tc
 	// DRI drivers may have GL_ARB_texture_compression but no GL_EXT_texture_compression_s3tc
@@ -1679,8 +1745,12 @@ static bool R_CheckPortableExtensions( bool legacyPolicy, char *error, int error
 	//	glColorTableEXT = ( void ( APIENTRY * ) ( int, int, int, int, int, const void * ) ) GLimp_ExtensionPointer( "glColorTableEXT" );
 	}
 
-	// GL_EXT_texture3D (not currently used for anything)
-	glConfig.texture3DAvailable = R_CheckExtension( "GL_EXT_texture3D" );
+	// GL_EXT_texture3D (core in OpenGL 1.2+, Core profile, and OpenGL ES 3.0+)
+	glConfig.texture3DAvailable =
+		( glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES && glConfig.glVersion >= 3.0f ) ||
+		glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_CORE ||
+		glConfig.glVersion >= 1.2f ||
+		R_CheckExtension( "GL_EXT_texture3D" );
 	if ( glConfig.texture3DAvailable ) {
 	//	glTexImage3D = 
 	//		(void (APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *) )
@@ -2526,6 +2596,8 @@ static bool R_InitOpenGLInternal( bool legacyPolicy, bool forceWindow, char *err
 
 	// Reset our gamma
 	R_SetColorMappings();
+	r_rayTracingAvailable.SetBool( false );
+	r_rayTracingStatus.SetString( "requires_vulkan" );
 	R_RecordRendererStartupPhase( RENDERER_STARTUP_PHASE_READY );
 
 #ifdef _WIN32
@@ -3050,6 +3122,10 @@ extension: "screenshot shots/view.png" always writes PNG. TGA stays the
 default because capture harnesses read screenshots/shot<n>.tga.
 ====================
 */
+// openQ4: the screenshot command puts the console away, as the stock one does;
+// this keeps it in the shot, for captures of the console itself.
+idCVar r_screenshotConsole( "r_screenshotConsole", "0", CVAR_RENDERER | CVAR_BOOL,
+	"1 keeps the console in a screenshot command's capture instead of putting it away first" );
 idCVar r_screenshotFormat( "r_screenshotFormat", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
 		"file format of automatically named screenshots: 0 = TGA, 1 = PNG (compressed by image_pngCompressionLevel)", 0, 1 );
 
@@ -3112,7 +3188,10 @@ bool R_ReadTiledPixels( int width, int height, byte *buffer, renderView_t *ref =
 			tr.viewportOffset[1] = -yo;
 
 			if ( ref ) {
+				const bool prevSuppressStereo = tr.suppressDesktopStereo;
+				tr.suppressDesktopStereo = true;
 				tr.BeginFrame( oldWidth, oldHeight );
+				tr.suppressDesktopStereo = prevSuppressStereo;
 				if ( tr.portalSkyCaptureViewCallback != NULL && tr.primaryWorld != NULL ) {
 					renderView_t portalSkyView = *ref;
 					if ( tr.portalSkyCaptureViewCallback( ref, &portalSkyView ) ) {
@@ -4336,7 +4415,9 @@ void R_ScreenShot_f( const idCmdArgs &args ) {
 	}
 
 	// put the console away
-	console->Close();
+	if ( !r_screenshotConsole.GetBool() ) {
+		console->Close();
+	}
 
 	tr.TakeScreenshot( width, height, checkname, blends, NULL );
 	if ( r_screenshotCaptureFailed ) {
@@ -5261,6 +5342,7 @@ void GfxInfo_f( const idCmdArgs &args ) {
 	}
 	RendererModule_PrintGfxInfo();
 	R_GpuSkinning_PrintGfxInfo();
+	R_Md5Refinement_PrintGfxInfo();
 	RendererCompatibilityGates_PrintGfxInfo();
 	RendererTierContract_PrintGfxInfo();
 	RendererBootstrap_PrintGfxInfo();
@@ -5901,6 +5983,10 @@ void GfxInfo_f( const idCmdArgs &args ) {
 	R_ModernGLExecutor_PrintGfxInfo();
 #ifndef OPENQ4_RENDERER_VK_MODULE
 	RB_HDRPrintGfxInfo();
+	// HDR display output is the Vulkan renderer's (VK-08); say so here rather
+	// than leave a request silently without effect.
+	common->Printf( "HDR output: requested=%d active=0 encoding=SDR reason=this renderer presents SDR (HDR display output needs r_renderApi vulkan)\n",
+		r_hdrOutput.GetInteger() );
 #endif
 	R_ModernClusteredLighting_PrintGfxInfo();
 	R_ModernShadowPlanner_PrintGfxInfo();
@@ -6675,24 +6761,34 @@ void R_InitCommands( void ) {
 	cmdSystem->AddCommand( "rendererBenchmarkCapture", R_RendererBenchmarkCapture_f, CMD_FL_RENDERER, "print renderer benchmark summary; optional relative CSV path writes retained frame timings" );
 	cmdSystem->AddCommand( "rendererUploadSelfTest", R_RendererUploadSelfTest_f, CMD_FL_RENDERER, "run renderer upload stream self tests" );
 	cmdSystem->AddCommand( "rendererGpuSkinningSelfTest", R_RendererGpuSkinningSelfTest_f, CMD_FL_RENDERER, "run renderer GPU skinning contract self tests" );
+	cmdSystem->AddCommand( "rendererMd5RefinementStatus", R_Md5Refinement_Status_f, CMD_FL_RENDERER, "report shape-preserving MD5 character mesh refinement status and loaded model counts" );
 	cmdSystem->AddCommand( "rendererContractsSelfTest", R_RendererContractsSelfTest_f, CMD_FL_RENDERER, "run renderer layout and buffer contract self tests" );
 #ifdef OPENQ4_RENDERER_VK_MODULE
 	extern void R_RendererVulkanRenderTargetsSelfTest_f( const idCmdArgs &args );
 	extern void R_RendererVulkanHDRInfo_f( const idCmdArgs &args );
 	extern void R_RendererVulkanHDRSelfTest_f( const idCmdArgs &args );
+	extern void R_RendererVulkanHDROutputCapture_f( const idCmdArgs &args );
 	extern void R_RendererVulkanTemporalMotionSelfTest_f( const idCmdArgs &args );
 	extern void R_RendererVulkanMemoryInfo_f( const idCmdArgs &args );
 	extern void R_RendererVulkanPresentTiming_f( const idCmdArgs &args );
+	extern void R_RendererVulkanRTInfo_f( const idCmdArgs &args );
+	extern void R_RTResetAccumulation_f( const idCmdArgs &args );
 	cmdSystem->AddCommand( "rendererPresentTiming", R_RendererVulkanPresentTiming_f,
 			CMD_FL_RENDERER, "when frames reached the display since the last 'rendererPresentTiming reset' (r_vkPresentTiming 1, VK_KHR_present_wait)" );
 	cmdSystem->AddCommand( "rendererVulkanTemporalMotionSelfTest", R_RendererVulkanTemporalMotionSelfTest_f,
 			CMD_FL_RENDERER, "test Vulkan rigid temporal motion and history rejection on the active GPU" );
 	cmdSystem->AddCommand( "rendererVulkanMemoryInfo", R_RendererVulkanMemoryInfo_f,
 			CMD_FL_RENDERER, "report Vulkan memory heap usage, budget and live allocations" );
+	cmdSystem->AddCommand( "rendererVulkanRTInfo", R_RendererVulkanRTInfo_f,
+			CMD_FL_RENDERER, "report Vulkan hardware ray tracing availability, mode, BLAS/TLAS counts, memory, and calibration" );
+	cmdSystem->AddCommand( "rtResetAccumulation", R_RTResetAccumulation_f,
+			CMD_FL_RENDERER, "reset Vulkan ray tracing temporal history and converged reference accumulation" );
 	cmdSystem->AddCommand( "rendererVulkanHDRSelfTest", R_RendererVulkanHDRSelfTest_f,
 			CMD_FL_RENDERER, "test Vulkan floating-point scenes and exposure on the active GPU" );
 	cmdSystem->AddCommand( "rendererVulkanHDRInfo", R_RendererVulkanHDRInfo_f,
-			CMD_FL_RENDERER, "report Vulkan HDR luminance and exposure state" );
+			CMD_FL_RENDERER, "report Vulkan HDR luminance, exposure and display output state" );
+	cmdSystem->AddCommand( "rendererVulkanHDROutputCapture", R_RendererVulkanHDROutputCapture_f,
+			CMD_FL_RENDERER, "write the next presented HDR image, decoded to linear Rec. 709 nits, to screenshots/<name>.pfm" );
 	cmdSystem->AddCommand( "rendererVulkanRenderTargetsSelfTest", R_RendererVulkanRenderTargetsSelfTest_f,
 			CMD_FL_RENDERER, "validate Vulkan cubemap render targets and color/depth captures on the active device" );
 #endif
@@ -6796,6 +6892,7 @@ void idRenderSystemLocal::Clear( void ) {
 	tiledWindow[1] = 0;
 	tiledUIViewport[0] = tiledUIViewport[1] = tiledUIViewport[2] = tiledUIViewport[3] = 0;
 	tiledUIViewportSaved = false;
+	suppressDesktopStereo = false;
 	backEndRenderer = BE_BAD;
 	backEndRendererHasVertexPrograms = false;
 	backEndRendererMaxLight = 1.0f;
@@ -6848,6 +6945,7 @@ void idRenderSystemLocal::Clear( void ) {
 	disableLevelshotEntityCulling = false;
 	memset( &vrFrame, 0, sizeof( vrFrame ) );
 	memset( &vrFrameResult, 0, sizeof( vrFrameResult ) );
+	vrFrameBegun = false;
 	vrFrontEndTarget = -1;
 	vrWindowWidth = 0;
 	vrWindowHeight = 0;
@@ -7016,7 +7114,9 @@ void idRenderSystemLocal::BeginLevelLoad( void ) {
 #ifdef OPENQ4_RENDERER_VK_MODULE
 	// keep what the last map compiled even if this session never exits cleanly
 	extern void VK_Device_PersistPipelineCache( const char *reason );
+	extern void VK_RayTracing_OnWorldChanged( void );
 	VK_Device_PersistPipelineCache( "since the last save" );
+	VK_RayTracing_OnWorldChanged();
 #endif
 	// SetUnderwaterView is the only writer of this state, and it is driven by the game
 	// each frame. A map change started while the player was submerged would otherwise

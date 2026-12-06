@@ -981,7 +981,9 @@ public:
 		bool textOpacity=false;
 		std::vector<Filter*> maskFilters;
 		for (auto handle : filters) {
-			auto& filter = *reinterpret_cast<Filter*>(handle);
+			auto* filterPtr = reinterpret_cast<Filter*>(handle);
+			if (!filterPtr) continue;
+			auto& filter = *filterPtr;
 			opacity *= filter.opacitySource ? *filter.opacitySource : filter.opacity;
 			if (filters.size()==1) { opacitySource=filter.opacitySource; textOpacity=filter.textOpacity; }
 			if (filter.mask || filter.recording) {
@@ -1510,14 +1512,18 @@ public:
 	}
 	void Close(Rml::FileHandle handle) override { delete reinterpret_cast<File*>(handle); }
 	size_t Read(void* buffer, size_t size, Rml::FileHandle handle) override {
-		auto& file = *reinterpret_cast<File*>(handle);
+		auto* filePtr = reinterpret_cast<File*>(handle);
+		if (!filePtr || !buffer || size == 0 || filePtr->position >= filePtr->data.size()) return 0;
+		auto& file = *filePtr;
 		size = std::min(size, file.data.size() - file.position);
 		if (size) std::memcpy(buffer, file.data.data() + file.position, size);
 		file.position += size;
 		return size;
 	}
 	bool Seek(Rml::FileHandle handle, long offset, int origin) override {
-		auto& file = *reinterpret_cast<File*>(handle);
+		auto* filePtr = reinterpret_cast<File*>(handle);
+		if (!filePtr) return false;
+		auto& file = *filePtr;
 		if (origin != SEEK_SET && origin != SEEK_CUR && origin != SEEK_END) return false;
 		const auto base = static_cast<std::int64_t>(origin == SEEK_SET ? 0 : origin == SEEK_CUR ? file.position : file.data.size());
 		const auto position = base + static_cast<std::int64_t>(offset);
@@ -1525,7 +1531,10 @@ public:
 		file.position = static_cast<size_t>(position);
 		return true;
 	}
-	size_t Tell(Rml::FileHandle handle) override { return reinterpret_cast<File*>(handle)->position; }
+	size_t Tell(Rml::FileHandle handle) override {
+		auto* filePtr = reinterpret_cast<File*>(handle);
+		return filePtr ? filePtr->position : 0;
+	}
 private:
 	Host& host;
 };
@@ -1583,10 +1592,15 @@ public:
 			face->size = size;
 			face->metrics = {size, metrics.ascent, metrics.descent, metrics.lineSpacing, metrics.xHeight,
 				metrics.descent * .5f, std::max(1.f, size / 16.f), false};
+			liveFaces[reinterpret_cast<std::uintptr_t>(face.get())] = face.get();
 		}
 		return reinterpret_cast<Rml::FontFaceHandle>(face.get());
 	}
-	const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override { return reinterpret_cast<Face*>(handle)->metrics; }
+	const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override {
+		static const Rml::FontMetrics emptyMetrics{};
+		const auto it = liveFaces.find(static_cast<std::uintptr_t>(handle));
+		return it != liveFaces.end() ? it->second->metrics : emptyMetrics;
+	}
 	// A 'pre' line reaches the engine with its line break, and a control
 	// character has no glyph: it draws nothing and takes no room, rather than
 	// the face's missing-glyph mark.
@@ -1598,9 +1612,9 @@ public:
 	// font submission. Unknown/released handles and non-editable strings fail
 	// without dereferencing a stale face or changing the legacy streaming path.
 	std::shared_ptr<const TextRun> QueryRun(std::uintptr_t handle, std::string_view string, float letterSpacing) {
-		const Face* face = nullptr;
-		for (const auto& item : faces) if (reinterpret_cast<std::uintptr_t>(item.second.get()) == handle) { face = item.second.get(); break; }
-		if (!face) return {};
+		const auto it = liveFaces.find(handle);
+		if (it == liveFaces.end()) return {};
+		const Face* face = it->second;
 		std::string error;
 		return runs.Get(handle, string, letterSpacing,
 			[&](std::uint32_t codepoint) { return Lookup(*face, codepoint); }, error);
@@ -1608,7 +1622,9 @@ public:
 	int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext& shaping, Rml::Character) override {
 		const std::string_view text(string.begin(), string.size());
 		if (const auto run = QueryRun(handle, text, shaping.letter_spacing)) return run->roundedWidth;
-		const auto& face = *reinterpret_cast<Face*>(handle);
+		const auto it = liveFaces.find(static_cast<std::uintptr_t>(handle));
+		if (it == liveFaces.end()) return 0;
+		const auto& face = *it->second;
 		const float width = WalkTextRun(text, shaping.letter_spacing,
 			[&](std::uint32_t codepoint) { return Lookup(face, codepoint); });
 		return static_cast<int>(std::lround(width));
@@ -1618,12 +1634,17 @@ public:
 		const Rml::TextShapingContext& shaping, Rml::TexturedMeshList& meshes) override {
 		const std::string_view text(string.begin(), string.size());
 		std::string lastMaterial;
-		const auto emit = [&](const TextRunGlyph& record) {
+		const auto emit = [&](const TextRunGlyph& record, std::size_t reserveGlyphs = 0) {
 			const auto& glyph = record.glyph;
 			if (!glyph.material.empty() && glyph.width > 0 && glyph.height > 0) {
 				if (meshes.empty() || lastMaterial != glyph.material) {
 					meshes.push_back({{}, manager.LoadTexture("material:" + glyph.material)});
 					lastMaterial = glyph.material;
+					if (reserveGlyphs > 0) {
+						auto& newMesh = meshes.back().mesh;
+						newMesh.vertices.reserve(reserveGlyphs * 4);
+						newMesh.indices.reserve(reserveGlyphs * 6);
+					}
 				}
 				auto& mesh = meshes.back().mesh;
 				const int base = static_cast<int>(mesh.vertices.size());
@@ -1635,21 +1656,39 @@ public:
 			}
 		};
 		if (const auto run = QueryRun(handle, text, shaping.letter_spacing)) {
-			for (const auto& record : run->glyphs) emit(record);
+			const auto& glyphs = run->glyphs;
+			for (std::size_t i = 0; i < glyphs.size(); ++i) {
+				const auto& g = glyphs[i].glyph;
+				std::size_t batchCount = 0;
+				if (!g.material.empty() && g.width > 0 && g.height > 0 && (meshes.empty() || lastMaterial != g.material)) {
+					batchCount = 1;
+					for (std::size_t j = i + 1; j < glyphs.size(); ++j) {
+						const auto& ng = glyphs[j].glyph;
+						if (ng.material.empty() || ng.width <= 0 || ng.height <= 0) continue;
+						if (ng.material != g.material) break;
+						++batchCount;
+					}
+				}
+				emit(glyphs[i], batchCount);
+			}
 			return run->roundedWidth;
 		}
-		const auto& face = *reinterpret_cast<Face*>(handle);
+		const auto it = liveFaces.find(static_cast<std::uintptr_t>(handle));
+		if (it == liveFaces.end()) return 0;
+		const auto& face = *it->second;
 		const float width = WalkTextRun(text, shaping.letter_spacing,
-			[&](std::uint32_t codepoint) { return Lookup(face, codepoint); }, emit);
+			[&](std::uint32_t codepoint) { return Lookup(face, codepoint); },
+			[&](const TextRunGlyph& record) { emit(record, 0); });
 		return static_cast<int>(std::lround(width));
 	}
-	void ReleaseFontResources() override { runs.Clear(); faces.clear(); }
-	void Shutdown() override { runs.Clear(); faces.clear(); }
+	void ReleaseFontResources() override { runs.Clear(); liveFaces.clear(); faces.clear(); }
+	void Shutdown() override { runs.Clear(); liveFaces.clear(); faces.clear(); }
 private:
 	Host& host;
 	System& system;
 	TextRunCache runs;
 	std::map<std::string, std::unique_ptr<Face>> faces;
+	std::unordered_map<std::uintptr_t, const Face*> liveFaces;
 };
 
 // openQ4: a canonical load builds its elements from the model with typed
@@ -2048,13 +2087,17 @@ struct Runtime::Impl {
 	// opening on its first control shows none to a player at the mouse.
 	bool tooltipKeyed = false;
 	double tooltipSince = 0, tooltipHidden = -std::numeric_limits<double>::infinity();
+	// A tooltip fading out (TooltipSpec::leave): its state keeps the text
+	// until the exit's end, so the card stays shown while it fades.
+	bool tooltipLeaving = false;
+	double tooltipLeaveEnd = 0;
 	float tooltipLeft = 0, tooltipTop = 0;
 	static constexpr double TooltipPointerSeconds = 0.3, TooltipFocusSeconds = 0.5, TooltipGroupSeconds = 0.3;
 	// Input hides a tooltip until the subject changes, and ends its group.
 	void QuietTooltip() { tooltipQuiet = true; tooltipHidden = -std::numeric_limits<double>::infinity(); }
 	void ResetTooltip() {
-		tooltipSubject.clear(); tooltipByPointer = tooltipShown = tooltipQuiet = tooltipGroup = tooltipPlaced = tooltipKeyed = false;
-		tooltipSince = 0; tooltipHidden = -std::numeric_limits<double>::infinity();
+		tooltipSubject.clear(); tooltipByPointer = tooltipShown = tooltipQuiet = tooltipGroup = tooltipPlaced = tooltipKeyed = tooltipLeaving = false;
+		tooltipSince = 0; tooltipLeaveEnd = 0; tooltipHidden = -std::numeric_limits<double>::infinity();
 	}
 	// A program's focus request that the current layout could not take: its
 	// control appears with the same state change. The next frame's layout
@@ -2487,11 +2530,22 @@ struct Runtime::Impl {
 		if (!node || !node->control || !node->control->detail) subject.clear();
 		if (subject != detailSubject || byPointer != detailByPointer) detailPlaced = false;
 		detailSubject = subject; detailByPointer = byPointer;
-		const StateValues change{{spec.state, subject.empty() ? spec.none : *node->control->detail}};
+		const double nextValue = subject.empty() ? spec.none : *node->control->detail;
+		const auto current = state.Variables().find(spec.state);
+		if (current != state.Variables().end()) {
+			if (const auto* existing = std::get_if<double>(&current->second); existing && *existing == nextValue) return false;
+		}
+		const StateValues change{{spec.state, nextValue}};
 		if (!state.WouldChange(change)) return false;
-		State candidate = state; std::string error;
-		if (!candidate.Set(change,error) || !ValidModals(candidate,motion,error)) { host.Log(true,error); return false; }
-		state = std::move(candidate); ApplyControlBindings(); ApplyMotion(); return true;
+		std::string error;
+		if (!interaction.HasAuthoredModals()) {
+			if (!state.Set(change,error)) { host.Log(true,error); return false; }
+		} else {
+			State candidate = state;
+			if (!candidate.Set(change,error) || !ValidModals(candidate,motion,error)) { host.Log(true,error); return false; }
+			state = std::move(candidate);
+		}
+		ApplyControlBindings(); ApplyMotion(); return true;
 	}
 	// Places the detail card beside its subject by the card's measured box
 	// (DetailSpec). A hidden card, or none, is not placed. True when it moved.
@@ -2529,6 +2583,21 @@ struct Runtime::Impl {
 		card->SetProperty(Rml::PropertyId::Top,Rml::Property(top,Rml::Unit::PX));
 		return true;
 	}
+	// Puts the values the tooltip's exit animates back to their authored ones.
+	void RestoreTooltipCard(const TooltipSpec& spec) {
+		motion.Cancel(spec.leave,CancelPolicy::Hold,time);
+		PropertyValues authored;
+		for (const auto& timeline : canonical->Model().timelines) {
+			if (timeline.id != spec.leave) continue;
+			for (const auto& track : timeline.tracks) {
+				const PropertyKey key{track.node,track.property};
+				if (const auto found = motion.Base().find(key); found != motion.Base().end()) authored.emplace(key,found->second);
+			}
+			break;
+		}
+		std::string error;
+		if (!authored.empty() && !motion.WriteValues(authored,error)) host.Log(true,error);
+	}
 	// Writes the tooltip's text to its state once its subject has waited its
 	// delay (TooltipSpec), and empties it otherwise. True when the state
 	// changed (its bindings are then applied).
@@ -2563,12 +2632,38 @@ struct Runtime::Impl {
 		const bool enter = show && !tooltipShown && !tooltipGroup;
 		// The group runs from the last moment one showed.
 		if (show) tooltipHidden = time;
-		tooltipShown = show;
-		const StateValues change{{spec.state, show ? text : std::string{}}};
+		const bool wasShown = std::exchange(tooltipShown,show);
+		if (show && tooltipLeaving) {
+			// One shows again mid-exit: the card comes back at rest.
+			tooltipLeaving = false; motion.Cancel(spec.leave,CancelPolicy::RestoreBase,time);
+		}
+		// One that goes without another taking its place fades out
+		// (popover.leave), from wherever its entrance had reached.
+		bool fading = false;
+		if (!show && wasShown && !spec.leave.empty()) {
+			for (const auto& timeline : canonical->Model().timelines) {
+				if (timeline.id != spec.leave) continue;
+				tooltipLeaving = fading = motion.Play(spec.leave,time);
+				tooltipLeaveEnd = time+timeline.durationMs/1000.0;
+				if (fading) ApplyMotion();
+				break;
+			}
+		}
+		if (tooltipLeaving) {
+			if (time < tooltipLeaveEnd) return fading;
+			// Faded out: the card goes, and returns to its authored values
+			// so the next one shown at once (a replacement) is not invisible.
+			tooltipLeaving = false; RestoreTooltipCard(spec);
+		}
+		const std::string nextTooltip = show ? text : std::string{};
+		const auto current = state.Variables().find(spec.state);
+		if (current != state.Variables().end()) {
+			if (const auto* existing = std::get_if<std::string>(&current->second); existing && *existing == nextTooltip) return false;
+		}
+		const StateValues change{{spec.state, nextTooltip}};
 		if (!state.WouldChange(change)) return false;
-		State candidate = state; std::string error;
-		if (!candidate.Set(change,error)) { host.Log(true,error); return false; }
-		state = std::move(candidate);
+		std::string error;
+		if (!state.Set(change,error)) { host.Log(true,error); return false; }
 		if (enter && !spec.enter.empty()) motion.Play(spec.enter,time);
 		ApplyControlBindings(); ApplyMotion(); return true;
 	}
@@ -2702,7 +2797,7 @@ struct Runtime::Impl {
 			for (int i = 0; i < node->GetNumChildren(); ++i) {
 				auto* child = node->GetChild(i);
 				const auto& id = child->GetId();
-				if ((!id.empty() && std::find(controls.begin(),controls.end(),id) != controls.end()) || holdsControl(child)) return true;
+				if ((!id.empty() && interaction.Role(id).has_value()) || holdsControl(child)) return true;
 			}
 			return false;
 		};
@@ -4321,6 +4416,9 @@ bool Runtime::Layout(const Viewport& viewport,double seconds) {
 	impl->valueView.SetSafeArea(viewport.safeLeft,viewport.safeTop,viewport.safeRight,viewport.safeBottom);
 	if (impl->pointerPresent) viewport.WindowToDocument(impl->windowPointerX,impl->windowPointerY,impl->pointerX,impl->pointerY);
 	if (std::isfinite(seconds)) impl->time = std::max(impl->time, seconds);
+	impl->valueView.SetClock(impl->time,impl->motion.ReducedMotion());
+	// A list fading in or out repaints its opacity each frame until it settles.
+	if (impl->valueView.Fading()) impl->presentationDirty=true;
 	ContextClock clock(*impl->services,impl->time,impl->strictPreparation?&impl->preparationFailed:nullptr);
 	impl->AdvanceTouch();
 	const auto presentationStart=impl->Stats().Now();
@@ -4558,6 +4656,25 @@ bool Runtime::QueryTextFit(const std::string& id, std::string_view text, TextFit
 		if (glyph.codepoint == ' ') candidate.lastWhitespace = static_cast<int>(glyph.byteStart);
 	}
 	result = candidate;
+	return true;
+}
+bool Runtime::QueryTextCarets(const std::string& id, std::string_view text, std::vector<float>& carets) const {
+	carets.clear();
+	if (!impl->document || !impl->services || !impl->canonical || text.size() > TextInputMaxBytes) return false;
+	const auto* node = impl->canonical->Model().FindNode(id);
+	if (!node || node->type != "text" || node->legacyText) return false;
+	auto* element = impl->CanonicalElement(id);
+	if (!element || !element->IsVisible(true)) return false;
+	const auto face = element->GetFontFaceHandle();
+	if (!face) return false;
+	if (text.empty()) { carets.push_back(0); return true; }
+	const auto run = impl->services->fonts.QueryRun(face,text,element->GetComputedValues().letter_spacing());
+	if (!run || !run->monotonicLtr || run->carets.size() != run->glyphs.size()+1) return false;
+	carets.reserve(run->carets.size());
+	for (const auto& caret : run->carets) {
+		if (!std::isfinite(caret.x)) { carets.clear(); return false; }
+		carets.push_back(caret.x);
+	}
 	return true;
 }
 bool Runtime::SetProperty(const std::string& id, const std::string& property, const std::string& value) {
@@ -4925,6 +5042,12 @@ bool Runtime::CanActivateControl(const std::string& id, double seconds) {
     if(!Mutate())return false;
 
 	if (!impl->canonical || !std::isfinite(seconds) || seconds < 0) return false;
+	if (impl->document && impl->viewport.width > 0 && impl->viewport.height > 0 &&
+		!impl->interactionLayoutDirty && !impl->presentationDirty && !impl->scrollLayoutDirty &&
+		impl->interaction.OpenPopup().empty() && !impl->motion.HasPlaying() &&
+		impl->appliedStateRevision == impl->state.Revision()) {
+		return impl->interaction.CanActivate(id);
+	}
 	if(!impl->UpdateInteraction(seconds,false,true))return false;
 	return impl->interaction.CanActivate(id);
 }

@@ -1141,19 +1141,15 @@ static bool Session_ValidateSaveGamePayload( idFile *file, const idStr &savePath
 
 	if ( valid ) {
 		const openQ4SaveGameRelease_t *release = OpenQ4_FindSaveGameRelease( payloadBuild, payloadSourceStamp.c_str(), payloadSourceFileCount );
-		int layoutBuild = OpenQ4_SaveGameLayoutBuild( payloadVersion, payloadBuild, payloadSourceStamp.c_str(), payloadSourceFileCount );
-		// openPR06: a source tree without git history (GitHub's "Download ZIP")
-		// builds as build 0, older than every save layout, and refused every save
-		// it wrote (issue #36). A payload with this executable's own build and
-		// exact source stamp was written by this executable: read it as the
-		// current layout.
-		const bool unnumberedOwnPayload = BUILD_NUMBER <= 0 && payloadBuild == BUILD_NUMBER &&
-			OPENQ4_SAVEGAME_COMPAT_SOURCE_FILE_COUNT >= 0 &&
-			payloadSourceFileCount == OPENQ4_SAVEGAME_COMPAT_SOURCE_FILE_COUNT &&
-			payloadSourceStamp.Icmp( OPENQ4_SAVEGAME_COMPAT_SOURCE_HASH ) == 0;
-		if ( unnumberedOwnPayload ) {
-			layoutBuild = OPENQ4_SAVEGAME_CURRENT_LAYOUT;
-		}
+		// openPR06 (issue #36): a source tree without git history (GitHub's "Download ZIP") builds
+		// as build 0, older than every save layout, so the floor below refused
+		// every save such a build wrote, its own included. A payload with this
+		// executable's own build and exact source stamp was written by this
+		// executable: it is read as the current layout, here and by the game
+		// module, which decodes the payload with the same function.
+		const int layoutBuild = OpenQ4_SaveGameReadLayoutBuild( payloadVersion, payloadBuild,
+			payloadSourceStamp.c_str(), payloadSourceFileCount,
+			BUILD_NUMBER, OPENQ4_SAVEGAME_COMPAT_SOURCE_HASH, OPENQ4_SAVEGAME_COMPAT_SOURCE_FILE_COUNT );
 		const int minimumBuild = payloadVersion == OPENQ4_SAVEGAME_V2_VERSION ?
 			OPENQ4_SAVEGAME_V2_FIRST_RELEASE_BUILD : SESSION_OPENQ4_SAVEGAME_MINIMUM_SUPPORTED_BUILD;
 		// Version 5 loads on every build in the portable family; earlier
@@ -3090,8 +3086,12 @@ void idSessionLocal::PrimeMainMenuGuiResources( void ) {
 	}
 	renderSystem->PreloadImage( fallbackLevelshot );
 
-	// The GUI buffers this command when it activates. Resolve the shader during
-	// startup/level load so the first in-game menu never parses it on demand.
+	// The GUI buffers these commands when it activates. Resolve them during
+	// startup/level load so returning to the main menu never parses them late.
+#if !defined(HUMANHEAD)
+	// openPR06: Quake 4's title music shader; Prey's title plays its own.
+	declManager->FindSound( "main_menu" );
+#endif
 	declManager->FindSound( "main_menu_gameplay" );
 #if defined(HUMANHEAD)
 	// openPR06: the retained menus' hover and step cues (UserInterfaceRetained.cpp),
@@ -3099,6 +3099,9 @@ void idSessionLocal::PrimeMainMenuGuiResources( void ) {
 	declManager->FindSound( "openpr06_menu_hover" );
 	declManager->FindSound( "openpr06_menu_step" );
 #endif
+	if ( guiRetainedLoad != NULL ) {
+		UI_RetainedPrecacheImage( fallbackLevelshot );
+	}
 }
 
 static void Session_DrawFallbackLoadingScreen() {
@@ -3222,7 +3225,8 @@ static const char *Session_GetLongMPGameTypeName( const char *gametype ) {
 	// openQ4's own modes, by the names mp/GameTypes.cpp gives them.
 	static const char *const openQ4Modes[][2] = {
 		{ "Duel", "#str_41300" }, { "Clan Arena", "#str_41301" }, { "Freeze Tag", "#str_41302" }, { "Red Rover", "#str_41303" },
-		{ "Overload", "#str_41304" }, { "Harvester", "#str_41305" }, { "Domination", "#str_41306" }, { "Attack Defend", "#str_41307" }
+		{ "Overload", "#str_41304" }, { "Harvester", "#str_41305" }, { "Domination", "#str_41306" }, { "Attack Defend", "#str_41307" },
+		{ "Horde", "#str_41308" }
 	};
 	for ( int i = 0; i < static_cast<int>( sizeof( openQ4Modes ) / sizeof( openQ4Modes[0] ) ); ++i ) {
 		if ( !idStr::Icmp( gametype, openQ4Modes[i][0] ) ) {
@@ -4477,6 +4481,7 @@ void idSessionLocal::Clear() {
 	cinematicStateValid = false;
 	cinematicActive = false;
 	mapSpawned = false;
+	levelResourcesLoaded = false;
 	openq4::NativeInputBeforeSessionChange();
 	guiActive = NULL;
 	// uiManager owns and frees these, and an engine reload frees them with it.
@@ -4539,8 +4544,14 @@ void idSessionLocal::Clear() {
 	retainedMpPageLeft = 0;
 	retainedMpPageAt = 0;
 	retainedSetupModels.Clear(); retainedSetupNames.Clear();
+	retainedSetupMarineModels.Clear(); retainedSetupMarineNames.Clear();
+	retainedSetupStroggModels.Clear(); retainedSetupStroggNames.Clear();
 	retainedSetupCvar.Clear(); retainedSetupValue.Clear(); retainedSetupLanguage.Clear();
-	retainedSetupCatalog = 0; retainedSetupFirst = 0; retainedSetupDeclCount = -1; retainedSetupRotation = 200;
+	retainedSetupCatalog = 0; retainedSetupFirst = 0; retainedSetupDeclCount = -1; retainedSetupPreviewTeam = -1; retainedSetupRotation = 200;
+	guiRetainedMpPreferences = NULL;
+	retainedMpPreferencesParent = NULL;
+	retainedMpPreferencesParentHandle = NULL;
+	retainedMpPrefsModels.Clear(); retainedMpPrefsMarineModels.Clear(); retainedMpPrefsStroggModels.Clear();
 	guiRetainedSettingsPage = NULL;
 	retainedSettingsDest = 0;
 	retainedSettingsLeft = 0;
@@ -4577,6 +4588,7 @@ void idSessionLocal::Clear() {
 	oskLayer = 0;
 	oskShift = false;
 	oskEnding = false;
+	oskConsole = false;
 	retainedControlsParent = NULL;
 	retainedControlsParentHandle = NULL;
 	retainedControlsCapture = -1;
@@ -4605,6 +4617,8 @@ void idSessionLocal::Clear() {
 	retainedMultiplayerHandoffUntil = 0;
 	retainedStock.Clear();
 	retainedHandoffUntil = 0;
+	menuPointerGui = NULL;
+	menuPointerX = menuPointerY = 0.0f;
 	retainedPointerX = retainedPointerY = 0.0f;
 	retainedLoadingActive = false;
 	loadingIntroStartMsec = 0;
@@ -4703,7 +4717,7 @@ called on errors and game exits
 ===============
 */
 void idSessionLocal::Stop() {
-	StopInternal( false );
+	StopInternal( false, false );
 }
 
 /*
@@ -4715,18 +4729,168 @@ world teardown until the destination GUI has received its reveal event.
 ===============
 */
 void idSessionLocal::StopPreservingWipe() {
-	StopInternal( true );
+	StopInternal( true, false );
+}
+
+/*
+===============
+idSessionLocal::StopForShutdown
+
+Stops the active game and network session before configuration flush/engine exit
+without re-priming main-menu resources that Shutdown() is about to destroy.
+===============
+*/
+void idSessionLocal::StopForShutdown() {
+	StopInternal( false, true );
+}
+
+void Session_StopForShutdown( void ) {
+	sessLocal.StopForShutdown();
+}
+
+/*
+===============
+idSessionLocal::ReleaseLevelResources
+
+Reclaims level-owned world, game, renderer, sound, decl, BSE, and GUI resources
+after disconnecting or aborting a map load, leaving front-end menus and
+persistent engine assets intact and ready to present.
+===============
+*/
+void idSessionLocal::ReleaseLevelResources( bool forShutdown ) {
+	const bool declInsideLoad = declManager != NULL && declManager->GetInsideLoad();
+	if ( !levelResourcesLoaded && currentMapName.IsEmpty() && !declInsideLoad ) {
+		return;
+	}
+
+	const int startMsec = Sys_Milliseconds();
+	levelResourcesLoaded = false;
+
+	ClearRetainedLoadingRoster();
+	Session_ReleaseLoadingBackground( !forShutdown );
+
+	currentMapName.Clear();
+	currentFilterString.Clear();
+	lastCheckPoint = -1;
+
+	mapSpawnData.serverInfo.Clear();
+	mapSpawnData.syncedCVars.Clear();
+	for ( int i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
+		mapSpawnData.userInfo[i].Clear();
+		mapSpawnData.persistentPlayerInfo[i].Clear();
+	}
+	memset( &mapSpawnData.mapSpawnUsercmd, 0, sizeof( mapSpawnData.mapSpawnUsercmd ) );
+
+	// Drop retained level screens and loading GUI references before purging.
+	ReleaseRetainedLevelGuis();
+	RetainedUI_ClearModelWorlds();
+
+	// Release game-side level state (mapFile, AAS, multiplayer game state,
+	// unused MD5 animations) while the render world is still intact.
+	// OPENPR06-GATED(D9): Prey's v7 idGame has no main-menu command service;
+	// its own map shutdown releases the level.
+	if ( game != NULL ) {
+		PreyGame_HandleMainMenuCommands( "releaseLevelMemory", NULL );
+	}
+
+	// Free the render world's BSP/proc geometry, portals, light grids, and
+	// level-owned area models before the renderer purges unreferenced models
+	// and images.
+	if ( rw != NULL ) {
+		rw->InitFromMap( NULL );
+	}
+
+	if ( forShutdown ) {
+		// On engine shutdown, avoid re-priming main-menu media that Shutdown()
+		// is about to destroy, while still balancing any interrupted load.
+		if ( declInsideLoad ) {
+			if ( renderSystem != NULL ) {
+				renderSystem->EndLevelLoad();
+			}
+			if ( soundSystem != NULL ) {
+				soundSystem->EndLevelLoad( NULL );
+			}
+			declManager->EndLevelLoad();
+			if ( bse != NULL ) {
+				bse->EndLevelLoad();
+			}
+		}
+		return;
+	}
+
+	if ( renderSystem != NULL ) {
+		renderSystem->ShutdownSpecialEffects();
+	}
+
+	// Run a menu-only level-load purge cycle: mark non-persistent decls, models,
+	// images, and sounds unreferenced, purge gameplay/level GUIs, re-reference
+	// only the surviving front-end/menu GUIs and persistent materials, then free
+	// everything left unreferenced.
+	if ( declManager != NULL ) {
+		declManager->BeginLevelLoad();
+	}
+	if ( renderSystem != NULL ) {
+		renderSystem->BeginLevelLoad();
+	}
+	if ( soundSystem != NULL ) {
+		soundSystem->BeginLevelLoad();
+	}
+	if ( bse != NULL ) {
+		bse->BeginLevelLoad();
+	}
+
+	if ( uiManager != NULL ) {
+		UI_PurgeLevelGuis();
+		UI_ReloadForLevelLoad();
+	}
+
+	if ( declManager != NULL ) {
+		whiteMaterial = declManager->FindMaterial( "_white" );
+		if ( preserveWipeDuringStop && wipeMaterial != NULL ) {
+			wipeMaterial = declManager->FindMaterial( wipeMaterial->GetName() );
+		}
+	}
+
+#ifndef ID_DEDICATED
+	if ( !IsDedicatedServer() ) {
+		PrimeMainMenuGuiResources();
+	}
+#endif
+
+	// OPENPR06-GATED(D9): Prey's v7 idGameEdit has no FlushUnusedAnims; its
+	// animation manager keeps what the level referenced, as retail did.
+
+	if ( renderSystem != NULL ) {
+		renderSystem->EndLevelLoad();
+	}
+	if ( soundSystem != NULL ) {
+		soundSystem->EndLevelLoad( NULL );
+	}
+	if ( declManager != NULL ) {
+		declManager->EndLevelLoad();
+	}
+	if ( bse != NULL ) {
+		bse->EndLevelLoad();
+	}
+	if ( uiManager != NULL ) {
+		uiManager->EndLevelLoad();
+	}
+
+	FS_ReleaseLevelLoadCache();
+	Sys_ReleaseFreeHeapMemory();
+
+	common->DPrintf( "idSessionLocal::ReleaseLevelResources: completed in %d msec\n", Sys_Milliseconds() - startMsec );
 }
 
 /*
 ===============
 idSessionLocal::StopInternal
 
-idAsyncServer::Kill re-enters Stop after marking the server inactive. Preserve
-the outer stop's wipe policy across that nested call.
+Preserve the outer stop's wipe policy across nested Stop calls, and reclaim
+level resources once the outermost teardown completes.
 ===============
 */
-void idSessionLocal::StopInternal( bool preserveWipe ) {
+void idSessionLocal::StopInternal( bool preserveWipe, bool forShutdown ) {
 	const bool outermostStop = stopDepth == 0;
 	if ( outermostStop ) {
 		preserveWipeDuringStop = preserveWipe;
@@ -4769,6 +4933,7 @@ void idSessionLocal::StopInternal( bool preserveWipe ) {
 
 		if ( sw ) {
 			sw->StopAllSounds();
+			sw->ClearAllSoundEmitters();
 		}
 		// A load that errored out never reached ExecuteMapChange's own stop.
 		if ( soundSystem != NULL ) {
@@ -4778,10 +4943,24 @@ void idSessionLocal::StopInternal( bool preserveWipe ) {
 		insideUpdateScreen = false;
 		openq4::NativeInputBeforeSessionChange();
 		insideExecuteMapChange = false;
+		retainedLoadingActive = false;
+		loadingAssetQueueActive = false;
+		loadingAssetQueueTotal = 0;
+		loadingAssetQueueLoaded = 0;
 		ClearRetainedLoadingHold();
 
 		// drop all guis
 		SetGUI( NULL, NULL );
+
+		if ( outermostStop ) {
+			ReleaseLevelResources( forShutdown );
+			if ( !forShutdown && !IsDedicatedServer() && soundSystem != NULL ) {
+				if ( menuSoundWorld != NULL ) {
+					SetPlayingSoundWorld( menuSoundWorld );
+				}
+				soundSystem->SetMute( false );
+			}
+		}
 	}
 	catch( ... ) {
 		// A recoverable drop during MapShutdown must not poison the policy for
@@ -4807,7 +4986,7 @@ void idSessionLocal::Shutdown() {
 	}
 	VideoCapture_Shutdown();
 
-	Stop();
+	StopInternal( false, true );
 	if ( IsRenderDemoRecording() ) {
 		StopRecordingRenderDemo();
 	}
@@ -5252,10 +5431,108 @@ idSessionLocal::ClearWipe
 */
 void idSessionLocal::ClearWipe( void ) {
 	wipeMaterial = NULL;
+	menuStartWipeHeld = false;
 	wipeToBlack = false;
 	wipeHold = false;
 	wipeStopTic = 0;
 	wipeStartTic = wipeStopTic + 1;
+}
+
+// The start-up view a game start presents (FadeToStartView). File scope: the
+// session clears its members across the game-module reload a start can make,
+// and the start runs on through it.
+static bool sessionStartView = false;
+// Draw's run of consecutive frames of the view outside a map change: a run
+// this long means nothing followed the start, and the menu comes back.
+static int sessionStartViewRunStart = 0, sessionStartViewLastDraw = 0;
+static const int SESSION_START_VIEW_IDLE_MSEC = 5000;
+
+/*
+================
+idSessionLocal::CanPresentStartView
+================
+*/
+bool idSessionLocal::CanPresentStartView() const {
+	return !IsDedicatedServer() && cvarSystem->GetCVarBool( "ui_retained" ) &&
+		renderSystem != NULL && renderSystem->IsOpenGLRunning();
+}
+
+/*
+================
+idSessionLocal::StartViewActive
+================
+*/
+bool idSessionLocal::StartViewActive() const {
+	return sessionStartView;
+}
+
+/*
+================
+idSessionLocal::FadeToStartView
+
+The live screen fades to black, as a level change's does, unless the start-up
+view already shows (no menu, no level: the fallback screen draws it).
+================
+*/
+bool idSessionLocal::FadeToStartView( bool reveal ) {
+	if ( !CanPresentStartView() ) {
+		return false;
+	}
+	if ( !sessionStartView && ( guiActive != NULL || mapSpawned ) ) {
+		StartWipe( "gfx/wipes/fade", true );
+		CompleteWipe();
+	}
+	BeginStartView( reveal );
+	return true;
+}
+
+/*
+================
+idSessionLocal::BeginStartView
+
+The black hands over to the start-up view, which opens on black and fades in
+by itself (its veil, 240 ms): its first frame presents now. With `reveal` the
+fade in plays out here, so the view, not black, stays on screen through a
+step that presents nothing.
+================
+*/
+void idSessionLocal::BeginStartView( bool reveal ) {
+	ClearWipe();
+	const bool fresh = !RetainedUI_HasInitializationView();
+	sessionStartView = true;
+	sessionStartViewRunStart = 0;
+	// Built now, it opens with its entrance. Afterwards it is already up: one
+	// built again across a module reload comes back as it is.
+	Session_BeginBlockingLoadPresentationFrame();
+	UpdateScreen( true );
+	RetainedUI_SetInitializationContinues( true );
+	if ( reveal && fresh && !cvarSystem->GetCVarBool( "ui_retainedReducedMotion" ) ) {
+		const int start = Sys_Milliseconds();
+		do {
+			Session_BeginBlockingLoadPresentationFrame();
+			UpdateScreen( true );
+			Sys_Sleep( 1 );
+		} while ( Sys_Milliseconds() - start < 260 );
+	}
+	if ( cvarSystem->GetCVarBool( "ui_retainedTrace" ) ) {
+		common->Printf( "START_VIEW begin fresh=%d reveal=%d\n", fresh ? 1 : 0, reveal ? 1 : 0 );
+	}
+	if ( cvarSystem->GetCVarBool( "ui_retainedCaptureLoadFade" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "screenshot \"screenshots/loading-start-view.tga\"" );
+	}
+}
+
+/*
+================
+idSessionLocal::EndStartView
+================
+*/
+void idSessionLocal::EndStartView() {
+	if ( sessionStartView && cvarSystem->GetCVarBool( "ui_retainedTrace" ) ) {
+		common->Printf( "START_VIEW end\n" );
+	}
+	sessionStartView = false;
+	RetainedUI_SetInitializationContinues( false );
 }
 
 /*
@@ -5530,7 +5807,7 @@ static void Session_RetainedGui_f( const idCmdArgs &args ) {
 		return;
 	}
 #endif
-	common->Printf( "openq4_retainedGui: requires a retained test/active GUI and report | inspect <id> | textfit <id> <text> | widget <id> | focus <id> | pointer <x> <y> | click | menu <action> <0|1> | stick <x> <y> <msec> | number <begin|replace|select|preedit|input|undo|redo|commit|keep|reload|cancel> <id> [text or offsets] | state <id> <value> | pending <key> <value> | lines <key> <line> [line ...] | presentation <alias> <value> <override:0|1> | event <name> | trigger | update | save | restore\n" );
+	common->Printf( "openq4_retainedGui: requires a retained test/active GUI and report | cursor | inspect <id> | textfit <id> <text> | widget <id> | focus <id> | pointer <x> <y> | click | menu <action> <0|1> | stick <x> <y> <msec> | number <begin|replace|select|preedit|input|undo|redo|commit|keep|reload|cancel> <id> [text or offsets] | state <id> <value> | pending <key> <value> | lines <key> <line> [line ...] | presentation <alias> <value> <override:0|1> | event <name> | trigger | update | save | restore\n" );
 }
 
 // The summary card's chat field without device input: "<text>" types it with
@@ -6223,6 +6500,7 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 		return;
 	}
 	activeRenderDemoName = demoName;
+	levelResourcesLoaded = true;
 	// A campaign demo's summary gives its duration and level starts up front.
 	ResetRenderDemoPlaybackSession();
 	if ( renderDemoPlayHeader.GetInt( "durationMS", "-1" ) >= 0 ) {
@@ -6565,6 +6843,9 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap, const char 
 
 	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
 	if ( !Session_ModuleSupportsSingleplayer( activeModule ) ) {
+		// The module reload comes first and presents nothing while it tears the
+		// interface down: the menu goes to the start-up view before it.
+		FadeToStartView( true );
 		cvarSystem->SetCVarString( "si_gameType", "singleplayer" );
 		cvarSystem->SetCVarString( "com_nextGameModule", "game" );
 		idCmdArgs reloadArgs;
@@ -7088,6 +7369,18 @@ void idSessionLocal::UnloadMap() {
 	UI_RetainedPrefetchClear();
 	CloseSystemSettings();
 	UI_SettingsLevelUnloaded();
+	EndRetainedSummaryChat( true );
+	RetireRetainedMultiplayer( false );
+	retainedPauseStrogg = -1;
+	guiRetainedReleasing = NULL;
+	retainedReleaseUntil = 0;
+	retainedMultiplayerTarget = NULL;
+	retainedMultiplayerUncovered = false;
+	retainedMultiplayerHandoff = -1;
+	retainedMultiplayerHandoffUntil = 0;
+	retainedMpPreferencesParent = NULL;
+	retainedMpPreferencesParentHandle = NULL;
+	ClearRetainedLoadingHold();
 	// A level-load generation owns worker-visible file handles and immutable
 	// staging buffers. Join it before any game, render-world, renderer-module,
 	// or filesystem state used by the outgoing map can be destroyed.
@@ -7144,6 +7437,23 @@ void idSessionLocal::UnloadMap() {
 	// frees them too, but only after the next map has already begun loading
 	if ( rw ) {
 		rw->FreeDefs();
+	}
+
+	// Clear remaining game-world sound emitters and reset transient audio
+	// modifiers (slowmo, underwater, envirosuit, class fades) now that every
+	// game entity and render def referencing them has been destroyed.
+	if ( sw ) {
+		sw->StopAllSounds();
+		sw->ClearAllSoundEmitters();
+		sw->SetSlowmoSpeed( 1.0f );
+		sw->SetEnviroSuit( false );
+		sw->SetUnderwater( false );
+		for ( int c = 0; c < SOUND_MAX_CLASSES; c++ ) {
+			sw->FadeSoundClasses( c, 0.0f, 0.0f );
+		}
+		if ( sw->IsPaused() ) {
+			sw->UnPause();
+		}
 	}
 
 	iamTheDukeActive = false;
@@ -8383,8 +8693,20 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		explicit startupHandoffScope_t( bool &flag ) : active( flag ) {}
 		~startupHandoffScope_t() { active = false; }
 	} startupHandoffScope( startupLoadingHandoff );
-	startupLoadingHandoff = !mapSpawned && guiActive == NULL && !IsDedicatedServer() && RetainedUI_HasInitializationView();
-	if ( !noFadeWipe && !startupLoadingHandoff ) {
+	// A game start that already shows that view (Create Server's, past its
+	// module reload) hands it over the same way.
+	startupLoadingHandoff = ( !mapSpawned && guiActive == NULL && !IsDedicatedServer() && RetainedUI_HasInitializationView() ) ||
+		StartViewActive();
+	// A start that already faded its menu to black and holds it (Create
+	// Server's, under ui_retained 0) must not fade again: the restarted fade
+	// would show whatever draws behind the menu that has gone.
+	const bool heldBlack = wipeToBlack && wipeHold && Sys_Milliseconds() - wipeFadeStarted >= wipeFadeDuration;
+	const bool fade = !noFadeWipe && !startupLoadingHandoff && !heldBlack;
+	// A game started from the menus (a new game, a loaded one, a server joined)
+	// fades the menu to black and goes to the start-up view at once, not to
+	// black held until the loading screen builds. A level change keeps its fade.
+	const bool startFromMenu = fade && ( guiActive != NULL || !mapSpawned ) && CanPresentStartView();
+	if ( fade ) {
 		// capture the current screen and start a wipe
 		StartWipe( "gfx/wipes/fade", true );
 
@@ -8395,6 +8717,10 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	if ( IsMultiplayer() ) {
 		// Retire the menu after its final black frame has been presented.
 		SetGUI( NULL, NULL );
+	}
+	if ( startFromMenu ) {
+		BeginStartView( false );
+		startupLoadingHandoff = true;
 	}
 
 	// extract the map name from serverinfo
@@ -8420,6 +8746,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		currentFilterString = filterString;
 		lastCheckPoint = -1;
 	}
+	levelResourcesLoaded = true;
 	fileSystem->SetAssetLogName( fullMapName.c_str() );
 	// Reset before BeginLevelLoadCache can publish work.  Preload workers add
 	// their reads to this counter, so resetting after the generation starts can
@@ -8471,10 +8798,25 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// cause prints to force screen updates as a pacifier,
 	// and draw the loading gui instead of game draws
+	struct mapChangeLoadScope_t {
+		idSessionLocal &sess;
+		bool presentationActive;
+		explicit mapChangeLoadScope_t( idSessionLocal &owner ) : sess( owner ), presentationActive( false ) {}
+		~mapChangeLoadScope_t() {
+			if ( presentationActive ) {
+				LoadingPresentation_End();
+			}
+			sess.insideExecuteMapChange = false;
+			sess.retainedLoadingActive = false;
+			sess.loadingAssetQueueActive = false;
+		}
+	} mapChangeLoadScope( *this );
 	openq4::NativeInputBeforeSessionChange();
 	insideExecuteMapChange = true;
 	startupLoadingHandoff = false;
+	EndStartView();
 	LoadingPresentation_Begin( "map" );
+	mapChangeLoadScope.presentationActive = true;
 
 	// if this works out we will probably want all the sizes in a def file although this solution will 
 	// work for new maps etc. after the first load. we can also drop the sizes into the default.cfg
@@ -8822,6 +9164,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 
 	LoadingPresentation_End();
+	mapChangeLoadScope.presentationActive = false;
 
 	// capture the current screen and start a wipe, unless a multiplayer join
 	// keeps the loading screen up for the Welcome card: its fade replaces it
@@ -10324,6 +10667,11 @@ bool idSessionLocal::IsGUIActive() const {
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
     if (!NativeInput_SessionCurrent()) return false;
 	if ( event->evType == SE_RETAINED_UI ) return RetainedUI_ProcessEvent( event );
+	// openQ4 (PAD-05): the on-screen keyboard over the console takes the
+	// controller, Menu included, and the pointer over its panel first
+	if ( oskConsole && console->Active() && OnScreenKeyboardEvent( event ) ) {
+		return true;
+	}
 	// hitting escape anywhere brings up the menu
 	// openQ4: except with the console down, where Escape first puts away the
 	// console (idConsoleLocal::KeyDownEvent); a second press brings up the menu
@@ -11023,7 +11371,9 @@ void idSessionLocal::ShowSaveGuiMessage( int messageType, int durationMsec, cons
 void idSessionLocal::Draw() {
 	// a recording tells consecutive gameplay frames from ones a menu or a load came between
 	renderDemoDrawSerial++;
-	if ( guiActive != NULL || mapSpawned ) RetainedUI_EndInitialization();
+	// A message box during a game start stopped it: the box shows.
+	if ( StartViewActive() && guiActive != NULL && guiActive == guiMsg ) EndStartView();
+	if ( ( guiActive != NULL || mapSpawned ) && !StartViewActive() ) RetainedUI_EndInitialization();
 	Session_RestoreLoadingBackground();
 	static const int fallbackMenuDelayMs = 3000;
 	const int presentationTime = common->GetPresentationTime();
@@ -11042,7 +11392,29 @@ void idSessionLocal::Draw() {
 		}
 		if ( guiActive == guiMsg ) {
 			guiMsg->Redraw( presentationTime );
-		} 
+		}
+	} else if ( StartViewActive() ) {
+		// A game start's start-up view, over the menu it started from or the
+		// level it leaves, until its loading screen. Outside the map change a
+		// long run of these frames means nothing followed: the menu returns.
+		if ( !startupLoadingHandoff ) {
+			const int now = Sys_Milliseconds();
+			if ( sessionStartViewRunStart == 0 || now - sessionStartViewLastDraw > 1000 ) {
+				sessionStartViewRunStart = now;
+			}
+			sessionStartViewLastDraw = now;
+			if ( now - sessionStartViewRunStart > SESSION_START_VIEW_IDLE_MSEC ) {
+				common->Warning( "idSession: no map change followed the game start; returning to the menu" );
+				EndStartView();
+				if ( guiActive == NULL && !mapSpawned ) {
+					StartMenu();
+				}
+			}
+		}
+		if ( !RetainedUI_DrawInitialization( common->GetLanguageDict()->GetString( "#str_04350" ) ) ) {
+			Session_DrawFallbackLoadingScreen();
+		}
+		fullConsole = true;
 	} else if ( guiTest ) {
 		// Transparent optical overlays can be checked over a real render target
 		// without synthesizing zoom or other host input. Black remains default.
@@ -11054,7 +11426,9 @@ void idSessionLocal::Draw() {
 		}
 		guiTest->Redraw( presentationTime );
 	} else if ( guiActive ) {
-		
+		// A screen that took input this frame presents at the pointer.
+		CarryMenuPointer();
+
 		// draw the frozen gui in the background
 		if ( guiActive == guiMsg && guiMsgRestore ) {
 			if ( guiMsgRestore == guiMainMenu && guiRetainedHome != NULL ) {
@@ -11248,7 +11622,7 @@ void idSessionLocal::Draw() {
 	fullConsole = false;
 #endif
 
-	if ( mapSpawned && !insideExecuteMapChange && !guiActive && !readDemo ) {
+	if ( mapSpawned && !insideExecuteMapChange && !guiActive && !readDemo && !StartViewActive() ) {
 		DrawIAmTheDukeOverlay();
 		Session_DrawLevelshotBounds();
 #ifdef __ANDROID__
@@ -11318,6 +11692,19 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	}
 
 	insideUpdateScreen = true;
+	struct updateScreenGuard_t {
+		bool &inside;
+		bool vrBegan;
+		bool active;
+		~updateScreenGuard_t( void ) {
+			if ( active ) {
+				if ( vrBegan && vrSystem != NULL ) {
+					vrSystem->EndFrame();
+				}
+				inside = false;
+			}
+		}
+	} updateGuard = { insideUpdateScreen, false, true };
 
 	// if this is a long-operation update and we are in windowed mode,
 	// release the mouse capture back to the desktop
@@ -11336,6 +11723,7 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	const double presentStart = LoadingPresentation_Now();
 	// a running VR session paces this update on the headset and hands the
 	// renderer this frame's swapchain images
+	updateGuard.vrBegan = true;
 	vrSystem->BeginFrame();
 	renderSystem->BeginFrame( renderSystem->GetScreenWidth(), renderSystem->GetScreenHeight() );
 
@@ -11355,6 +11743,7 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	vrSystem->EndFrame();
 
 	insideUpdateScreen = false;
+	updateGuard.active = false;
 
 	// the frames video capture asked for, once the GPU has read them back
 	if ( !outOfSequence ) {
@@ -11799,23 +12188,66 @@ void Session_DeclareMultiplayerMenuGameCVars( void ) {
 		{ "si_itemTimers",			"1",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_timeouts",			"0",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_spectatorLock",		"0",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_autoJoin",			"1",	CVAR_BOOL | CVAR_SERVERINFO },
+		{ "si_ownerAutoJoin",		"1",	CVAR_BOOL | CVAR_SERVERINFO },
 		{ "si_overtime",			"120",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_mercyLimit",			"0",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_roundLimit",			"8",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_maxBrightskin",		"1",	CVAR_FLOAT | CVAR_SERVERINFO },
 		{ "si_forcedModels",		"1",	CVAR_BOOL | CVAR_SERVERINFO },
 		{ "ui_weaponOrder",			"",		CVAR_USERINFO },
-		// MP-17: Player Setup's Player Identity, on unless the player turns it off
+		// MP-17: Player Identity, on unless the player turns it off
 		{ "ui_identity",			"1",	CVAR_BOOL | CVAR_USERINFO },
+		{ "ui_autoJoin",			"0",	CVAR_BOOL | CVAR_USERINFO },
+		{ "ui_autoAction",			"",		CVAR_NOCHEAT },
+		{ "ui_model_marine",		"",		CVAR_USERINFO },
+		{ "ui_model_strogg",		"",		CVAR_USERINFO },
 		{ "g_inactivity",			"0",	CVAR_INTEGER },
+		{ "g_deathCamera",			"0",	CVAR_BOOL | CVAR_NOCHEAT },
+		{ "g_chaseCameraRange",		"96",	CVAR_FLOAT | CVAR_NOCHEAT },
+		{ "g_chaseCameraHeight",	"12",	CVAR_FLOAT | CVAR_NOCHEAT },
+		{ "g_playerLean",			"1",	CVAR_FLOAT },
+		{ "net_clientPredictWeaponSwitch", "1", CVAR_BOOL },
+		{ "g_precachePlayerModels",	"1",	CVAR_BOOL },
+		{ "net_clientLagOMeter",	"0",	CVAR_BOOL | CVAR_NOCHEAT },
 		{ "hud_hitSound",			"1",	CVAR_INTEGER },
+		{ "hud_damageNumbers",		"1",	CVAR_INTEGER },
+		{ "hud_damageNumberStyle",	"1",	CVAR_INTEGER },
+		{ "hud_damageNumberScale",	"1",	CVAR_FLOAT },
+		{ "hud_scorePlums",			"1",	CVAR_BOOL },
+		{ "hud_objectiveMarkers",	"1",	CVAR_BOOL },
+		{ "hud_hordeRadar",			"1",	CVAR_INTEGER },
+		{ "hud_hordeRadarScale",	"1.0",	CVAR_FLOAT },
+		{ "hud_hordeRadarRange",	"1400",	CVAR_FLOAT },
 		{ "hud_crosshairAmmo",		"0",	CVAR_BOOL },
 		{ "hud_crosshairNames",		"1",	CVAR_INTEGER },
 		{ "hud_itemTimers",			"1",	CVAR_BOOL },
 		{ "hud_teamLocations",		"1",	CVAR_BOOL },
 		{ "hud_localClock",			"0",	CVAR_INTEGER },
+		{ "hud_showSpeed",			"0",	CVAR_BOOL },
+		{ "hud_showInput",			"0",	CVAR_BOOL },
 		{ "ui_spectatorSpeed",		"100",	CVAR_INTEGER | CVAR_USERINFO },
-		{ "g_spectatorFollowView",	"0",	CVAR_INTEGER }
+		{ "g_spectatorFollowView",	"0",	CVAR_INTEGER },
+		// the multiplayer announcer: 1 openQ4's, 0 Quake 4's
+		{ "g_announcer",			"1",	CVAR_INTEGER },
+		{ "g_forceModel",			"",		0 },
+		{ "g_forceMarineModel",		"",		0 },
+		{ "g_forceStroggModel",		"",		0 },
+		{ "g_simpleItems",			"0",	CVAR_INTEGER },
+		{ "g_mpFlatOpponentWeapons","0",	CVAR_BOOL },
+		{ "g_skipPlayerShadowsMP",	"0",	CVAR_BOOL },
+		{ "g_skipItemShadowsMP",	"0",	CVAR_BOOL },
+		{ "cl_player_outline_enemy",	"0",	CVAR_FLOAT },
+		{ "cl_player_outline_team",		"0",	CVAR_FLOAT },
+		{ "cl_player_outline_width",	"2.0",	CVAR_FLOAT },
+		{ "cl_player_rimlight_enemy",	"0",	CVAR_FLOAT },
+		{ "cl_player_rimlight_team",	"0",	CVAR_FLOAT },
+		{ "cl_player_visibility_enemy_color", "1 0.12 0.05", 0 },
+		{ "cl_player_visibility_team_color",  "0.1 0.85 0.25", 0 },
+		{ "cl_player_brightskin_enemy",	"0",	CVAR_FLOAT },
+		{ "cl_player_brightskin_team",	"0",	CVAR_FLOAT },
+		{ "cl_player_brightskin_enemy_color", "1 0.05 0.02", 0 },
+		{ "cl_player_brightskin_team_color",  "0.05 1 0.22", 0 }
 	};
 
 	for ( int i = 0; i < (int)( sizeof( menuGameCVars ) / sizeof( menuGameCVars[0] ) ); i++ ) {

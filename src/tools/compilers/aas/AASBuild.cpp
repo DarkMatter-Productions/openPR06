@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "AASBuild_local.h"
+#include <memory>
 
 #define BFL_PATCH		0x1000
 
@@ -52,6 +53,7 @@ idAASBuild::idAASBuild( void ) {
 	numMergedLeafNodes = 0;
 	numLedgeSubdivisions = 0;
 	ledgeMap = NULL;
+	includeStaticEntities = false;
 }
 
 /*
@@ -95,23 +97,76 @@ void idAASBuild::ParseProcNodes( Lexer *src ) {
 
 	src->ExpectTokenString( "{" );
 
-	idAASBuild::numProcNodes = src->ParseInt();
-	if ( idAASBuild::numProcNodes < 0 ) {
-		src->Error( "idAASBuild::ParseProcNodes: bad numProcNodes" );
+	const int parsedNumProcNodes = src->ParseInt();
+	if ( parsedNumProcNodes < 0 || static_cast<size_t>( parsedNumProcNodes ) > static_cast<size_t>( idMath::INT_MAX ) / sizeof( aasProcNode_t ) ) {
+		src->Error( "idAASBuild::ParseProcNodes: bad numProcNodes (%d)", parsedNumProcNodes );
 	}
-	idAASBuild::procNodes = (aasProcNode_t *)Mem_ClearedAlloc( idAASBuild::numProcNodes * sizeof( aasProcNode_t ) );
+	DeleteProcBSP();
+	idAASBuild::numProcNodes = parsedNumProcNodes;
+	if ( idAASBuild::numProcNodes > 0 ) {
+		idAASBuild::procNodes = (aasProcNode_t *)Mem_ClearedAlloc( static_cast<size_t>( idAASBuild::numProcNodes ) * sizeof( aasProcNode_t ) );
+	}
 
 	for ( i = 0; i < idAASBuild::numProcNodes; i++ ) {
 		aasProcNode_t *node;
 
 		node = &(idAASBuild::procNodes[i]);
 
-		src->Parse1DMatrix( 4, node->plane.ToFloatPtr() );
+		if ( !src->Parse1DMatrix( 4, node->plane.ToFloatPtr() ) ) {
+			DeleteProcBSP();
+			src->Error( "idAASBuild::ParseProcNodes: failed to parse plane for node %d", i );
+		}
 		node->children[0] = src->ParseInt();
 		node->children[1] = src->ParseInt();
+		if ( node->children[0] >= idAASBuild::numProcNodes || node->children[1] >= idAASBuild::numProcNodes ) {
+			const int c0 = node->children[0];
+			const int c1 = node->children[1];
+			const int count = idAASBuild::numProcNodes;
+			DeleteProcBSP();
+			src->Error( "idAASBuild::ParseProcNodes: node %d child out of range (%d, %d; numProcNodes=%d)", i, c0, c1, count );
+		}
 	}
 
 	src->ExpectTokenString( "}" );
+
+	// Validate acyclicity so ChoppedAwayByProcBSP cannot infinite-loop or overflow the stack on malformed .proc files.
+	if ( idAASBuild::numProcNodes > 0 ) {
+		idList<byte> state;
+		state.SetNum( idAASBuild::numProcNodes );
+		memset( state.Ptr(), 0, static_cast<size_t>( idAASBuild::numProcNodes ) );
+		struct procVisitFrame_t {
+			int node;
+			int childSlot;
+		};
+		idList<procVisitFrame_t> stack;
+		stack.SetGranularity( 256 );
+		for ( int root = 0; root < idAASBuild::numProcNodes; root++ ) {
+			if ( state[root] != 0 ) {
+				continue;
+			}
+			state[root] = 1;
+			stack.Append( procVisitFrame_t{ root, 0 } );
+			while ( stack.Num() > 0 ) {
+				procVisitFrame_t &top = stack[stack.Num() - 1];
+				if ( top.childSlot >= 2 ) {
+					state[top.node] = 2;
+					stack.SetNum( stack.Num() - 1, false );
+					continue;
+				}
+				const int child = idAASBuild::procNodes[top.node].children[top.childSlot++];
+				if ( child > 0 ) {
+					if ( state[child] == 1 ) {
+						DeleteProcBSP();
+						src->Error( "idAASBuild::ParseProcNodes: cycle detected at node %d -> %d", top.node, child );
+					}
+					if ( state[child] == 0 ) {
+						state[child] = 1;
+						stack.Append( procVisitFrame_t{ child, 0 } );
+					}
+				}
+			}
+		}
+	}
 }
 
 /*
@@ -122,27 +177,23 @@ idAASBuild::LoadProcBSP
 bool idAASBuild::LoadProcBSP( const char *name, unsigned int minFileTime ) {
 	idStr fileName;
 	idToken token;
-	Lexer *src;
 
 	// load it
 	fileName = name;
 	fileName.SetFileExtension( PROC_FILE_EXT );
-	src = LexerFactory::MakeLexer( fileName.c_str(), LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE, false );
-	if ( !src->IsLoaded() ) {
+	std::unique_ptr<Lexer> src( LexerFactory::MakeLexer( fileName.c_str(), LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE, false ) );
+	if ( !src || !src->IsLoaded() ) {
 		common->Warning("idAASBuild::LoadProcBSP: couldn't load %s", fileName.c_str() );
-		delete src;
 		return false;
 	}
 
 	// if the file is too old
 	if ( src->GetFileTime() < minFileTime ) {
-		delete src;
 		return false;
 	}
 
 	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
 		common->Warning( "idAASBuild::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), PROC_FILE_ID );
-		delete src;
 		return false;
 	}
 
@@ -150,13 +201,11 @@ bool idAASBuild::LoadProcBSP( const char *name, unsigned int minFileTime ) {
 	// between the file id and the first section; consume both before scanning
 	if ( !src->ReadToken( &token ) ) {
 		common->Warning( "idAASBuild::LoadProcBSP: %s is missing version", fileName.c_str() );
-		delete src;
 		return false;
 	}
 
 	if ( !src->ExpectTokenType( TT_NUMBER, TT_INTEGER, &token ) ) {
 		common->Warning( "idAASBuild::LoadProcBSP: %s has no map file CRC", fileName.c_str() );
-		delete src;
 		return false;
 	}
 
@@ -182,14 +231,12 @@ bool idAASBuild::LoadProcBSP( const char *name, unsigned int minFileTime ) {
 		}
 
 		if ( token == "nodes" ) {
-			idAASBuild::ParseProcNodes( src );
+			idAASBuild::ParseProcNodes( src.get() );
 			break;
 		}
 
 		src->Error( "idAASBuild::LoadProcBSP: bad token \"%s\"", token.c_str() );
 	}
-
-	delete src;
 
 	return true;
 }
@@ -569,6 +616,12 @@ idBrushList idAASBuild::AddBrushesForMapFile( const idMapFile * mapFile, idBrush
 
 		if ( idStr::Icmp( classname, "func_aas_obstacle" ) == 0 ) {
 			brushList = AddBrushesForMapEntity( mapFile->GetEntity( i ), i, brushList );
+		} else if ( includeStaticEntities && idStr::Icmp( classname, "func_static" ) == 0 ) {
+			// a func_static collides unless it is made non-solid or has no clip model
+			const idDict &epairs = mapFile->GetEntity( i )->epairs;
+			if ( epairs.GetBool( "solid", "1" ) && !epairs.GetBool( "noclipmodel", "0" ) ) {
+				brushList = AddBrushesForMapEntity( mapFile->GetEntity( i ), i, brushList );
+			}
 		}
 	}
 
@@ -851,6 +904,8 @@ bool idAASBuild::BuildReachability( const idStr &fileName, const idAASSettings *
 
 	startTime = Sys_Milliseconds();
 
+	Shutdown();
+
 	aasSettings = settings;
 
 	name = fileName;
@@ -870,6 +925,7 @@ bool idAASBuild::BuildReachability( const idStr &fileName, const idAASSettings *
 	name.SetFileExtension( aasSettings->fileExtension );
 	if ( !file->Load( name, 0 ) ) {
 		delete mapFile;
+		Shutdown();
 		common->Error( "Couldn't load AAS file: '%s'", name.c_str() );
 		return false;
 	}
@@ -887,6 +943,8 @@ bool idAASBuild::BuildReachability( const idStr &fileName, const idAASSettings *
 
 	// delete the map file
 	delete mapFile;
+
+	Shutdown();
 
 	common->Printf( "%6d seconds to calculate reachability\n", (Sys_Milliseconds() - startTime) / 1000 );
 
@@ -1113,6 +1171,121 @@ void RunAAS_f( const idCmdArgs &args ) {
 
 	common->SetRefreshOnPrint( false );
 	common->PrintWarnings();
+}
+
+/*
+============
+AASEnsure_f
+
+openQ4 MP-26: compiles the AAS hulls a map lacks, and only those, into the save
+path.  Quake 4 shipped no navigation for its multiplayer maps; a Horde server
+asks for the hulls its roster paths with while the map loads, before the game
+loads the map's collision, and every later load finds the cached files.
+
+Unlike runAAS it is not a tool command: a multiplayer server issues it during
+its own map load, where tool commands are refused without cheats.  It floods
+from the player spawns, as a map without monster placements needs.
+
+Campaign navigation leaves out curved patches and every brush entity, which
+campaign maps are built around; an arena's pillars, arches and trims are
+exactly those, and monsters routed through them ran into them. aasEnsure
+builds both in. Files it built are recorded beside them (.aasensure, with
+AASENSURE_VERSION) and rebuilt when that record is missing or older; a hull
+that ships with the map, or that is not in the save path, is left alone.
+============
+*/
+static const int AASENSURE_VERSION = 2;
+
+static bool AAS_FileInSavePath( const idStr &fileName ) {
+	const char *osPath = fileSystem->RelativePathToOSPath( fileName, "fs_savepath" );
+	idFile *f = osPath != NULL && osPath[ 0 ] ? fileSystem->OpenExplicitFileRead( osPath ) : NULL;
+	if ( f == NULL ) {
+		return false;
+	}
+	fileSystem->CloseFile( f );
+	return true;
+}
+
+static int AAS_EnsureRecordVersion( const idStr &recordName ) {
+	void *buffer = NULL;
+	if ( fileSystem->ReadFile( recordName, &buffer, NULL ) < 0 || buffer == NULL ) {
+		return 0;
+	}
+	const int version = atoi( static_cast< const char * >( buffer ) );
+	fileSystem->FreeFile( buffer );
+	return version;
+}
+
+void AASEnsure_f( const idCmdArgs &args ) {
+	if ( args.Argc() < 3 ) {
+		common->Printf( "aasEnsure <mapfile> <aas type> [aas type ...]\n"
+			"compiles the listed AAS types a map does not already have into the save path\n" );
+		return;
+	}
+
+	const idStr mapName = AAS_NormalizeMapName( args.Argv( 1 ) );
+	idStr recordName = mapName;
+	recordName.SetFileExtension( "aasensure" );
+	const bool recordCurrent = AAS_EnsureRecordVersion( recordName ) >= AASENSURE_VERSION;
+	idStrList missing;
+	int outdated = 0;
+	for ( int i = 2; i < args.Argc(); i++ ) {
+		const idStr typeName = args.Argv( i );
+		const idDict *settingsDict = AAS_GetSettingsDict( typeName );
+		if ( settingsDict == NULL ) {
+			common->Warning( "aasEnsure: unknown AAS type '%s'", typeName.c_str() );
+			continue;
+		}
+		idStr fileName = mapName;
+		fileName.SetFileExtension( settingsDict->GetString( "fileExtension", typeName.c_str() ) );
+		if ( fileSystem->ReadFile( fileName, NULL, NULL ) < 0 ) {
+			missing.AddUnique( typeName );
+		} else if ( !recordCurrent && AAS_FileInSavePath( fileName ) ) {
+			// one an earlier aasEnsure built under older rules
+			missing.AddUnique( typeName );
+			outdated++;
+		}
+	}
+	if ( missing.Num() == 0 ) {
+		return;
+	}
+
+	idStr mapFile = mapName;
+	mapFile.SetFileExtension( "map" );
+	if ( fileSystem->ReadFile( mapFile, NULL, NULL ) < 0 ) {
+		common->Warning( "aasEnsure: %s has no .map source; cannot compile its navigation", mapName.c_str() );
+		return;
+	}
+
+	common->Printf( "aasEnsure: compiling %d AAS type%s for %s (%d outdated)\n", missing.Num(), missing.Num() == 1 ? "" : "s",
+		mapName.c_str(), outdated );
+	const int startMsec = Sys_Milliseconds();
+	extern void Compiler_SetOutputOverride( const char *basePath );
+	Compiler_SetOutputOverride( "fs_savepath" );
+	bool allBuilt = true;
+	for ( int i = 0; i < missing.Num(); i++ ) {
+		const idDict *settingsDict = AAS_GetSettingsDict( missing[ i ] );
+		idAASBuild aas;
+		idAASSettings settings;
+		settings.FromDict( missing[ i ], settingsDict );
+		settings.playerFlood = true;
+		settings.usePatches = true;
+		aas.SetIncludeStaticEntities( true );
+		// tactical features need a collision world of their own, and building
+		// one disconnects the running game (AAS_GenerateTacticalFeatures); a
+		// server mid-load has to keep it
+		settings.generateTacticalFeatures = false;
+		if ( !aas.Build( mapName, &settings ) ) {
+			common->Warning( "aasEnsure: compiling %s for %s failed", missing[ i ].c_str(), mapName.c_str() );
+			allBuilt = false;
+		}
+	}
+	Compiler_SetOutputOverride( NULL );
+	if ( allBuilt ) {
+		const idStr record = va( "%d\n", AASENSURE_VERSION );
+		fileSystem->WriteFile( recordName, record.c_str(), record.Length(), "fs_savepath" );
+	}
+	common->Printf( "aasEnsure: %s done in %d ms\n", mapName.c_str(), Sys_Milliseconds() - startMsec );
 }
 
 /*

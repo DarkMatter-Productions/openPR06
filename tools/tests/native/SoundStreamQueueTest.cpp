@@ -61,6 +61,9 @@ void alSourcePlay(ALuint) { sourceState = AL_PLAYING; }
 void alSourceStop(ALuint) { if (sourceState != AL_INITIAL) sourceState = AL_STOPPED; }
 void alSourceRewind(ALuint) { sourceState = AL_INITIAL; }
 void alDeleteBuffers(ALsizei, const ALuint*) {}
+// openQ4 guards buffer and source deletes on a current context; this harness always has one.
+static int harnessContext = 1;
+void* alcGetCurrentContext() { return &harnessContext; }
 template<class T> using List = idList<T>;
 // The production idSoundOggStream (@STREAM@ below) reads fixture files through
 // these, with the deferring job system of SoundStreamJobStubs.h.
@@ -196,6 +199,8 @@ public:
 	bool Update();
 	// Output changes are qualified by SoundOutputRecoveryTest; here they only gate Update.
 	bool outputUnchanged = true, outputRecovery = false;
+	// an underrun Update() raises is a recovery like a lost endpoint (AL_SoundVoice.cpp)
+	bool streamUnderrun = false;
 	bool CheckOutput() { return outputUnchanged; }
 	// Reverb slots are qualified by SoundReverbCoreTest; waking them before play is a no-op here.
 	void NoteReverbSends() {}

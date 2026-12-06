@@ -68,6 +68,9 @@ int com_editors=0;
 bool Sys_IsWindowVisible(){return true;}
 void Sys_GrabMouseCursor(bool){}
 void RetainedUI_FrameSubmitted(){}
+// No video recording runs: VideoCapture.cpp's present hooks return at once while idle.
+void VideoCapture_BeforePresent(){}
+void VideoCapture_AfterPresent(){}
 struct UI_SettingsRenderFrame {void Submitting(){} void Presented(){}};
 struct {void BeginFrame(){} void DrawMenuPointer(){} void EndFrame(){}} vrSystemValue,*vrSystem=&vrSystemValue;
 struct {bool GetBool()const{return false;}} com_speeds;
@@ -75,13 +78,11 @@ struct {float GetFloat()const{return 1.0f;}} com_wipeSeconds;
 struct {void Close(){}} consoleValue,*console=&consoleValue;
 struct idMaterial {} fadeMaterial;
 struct {const idMaterial *FindMaterial(const char*,bool){return &fadeMaterial;}} declManagerValue,*declManager=&declManagerValue;
-// openPR06: Prey wipe-material remap, obscured-loading service and video capture hooks
+// openPR06: Prey wipe-material remap and obscured-loading service
 const idMaterial *Session_FindCompatibleWipeMaterial(const char *name){return declManager->FindMaterial(name,false);}
 double sessionObscuredLoadingRecheckMsec=0;
 bool sessionObscuredLoadingReported=false;
 void Session_ServiceLoadingSound(){}
-void VideoCapture_BeforePresent(){}
-void VideoCapture_AfterPresent(){}
 struct {int GetReadCount(){return 40;}} fileSystemValue,*fileSystem=&fileSystemValue;
 struct {
     int GetPresentationTime(){return clockMsec;}

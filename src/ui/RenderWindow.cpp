@@ -371,19 +371,25 @@ void idRenderWindow::BuildAnimation( int time ) {
 	for ( int i = 0; i < MAX_RENDERWINDOW_MODELS; ++i ) {
 		renderEntity_t &renderEntity = worldEntity[i];
 		renderEntity.suppressSurfaceMask = 0;
+		if ( renderEntity.joints ) {
+			Mem_Free16( renderEntity.joints );
+			renderEntity.joints = NULL;
+		}
+		renderEntity.numJoints = 0;
+		modelAnim[i] = NULL;
+		animLength[i] = 0;
+		animEndTime[i] = 0;
 
 		if ( !renderEntity.hModel || !animName[i].Length() || !animClass[i].Length() ) {
 			continue;
 		}
 
-		renderEntity.numJoints = renderEntity.hModel->NumJoints();
-		if ( renderEntity.numJoints <= 0 ) {
+		const int numJoints = renderEntity.hModel->NumJoints();
+		if ( numJoints <= 0 ) {
 			continue;
 		}
 
-		renderEntity.joints = static_cast<idJointMat *>( Mem_Alloc16( renderEntity.numJoints * sizeof( *renderEntity.joints ) ) );
-
-		const idDict *animDef = gameEdit->FindEntityDefDict( animClass[i].c_str(), false );
+		const idDict *animDef = gameEdit != NULL ? gameEdit->FindEntityDefDict( animClass[i].c_str(), false ) : NULL;
 		if ( animDef ) {
 			for ( const idKeyValue *kv = animDef->MatchPrefix( "hidesurface", NULL ); kv; kv = animDef->MatchPrefix( "hidesurface", kv ) ) {
 				if ( kv->GetValue().Length() ) {
@@ -392,10 +398,14 @@ void idRenderWindow::BuildAnimation( int time ) {
 			}
 		}
 
-		modelAnim[i] = gameEdit->ANIM_GetAnimFromEntityDef( animClass[i].c_str(), animName[i].c_str() );
-		if ( modelAnim[i] ) {
-			animLength[i] = gameEdit->ANIM_GetLength( modelAnim[i] );
-			animEndTime[i] = time + animLength[i];
+		if ( gameEdit != NULL ) {
+			modelAnim[i] = gameEdit->ANIM_GetAnimFromEntityDef( animClass[i].c_str(), animName[i].c_str() );
+			if ( modelAnim[i] ) {
+				renderEntity.numJoints = numJoints;
+				renderEntity.joints = static_cast<idJointMat *>( Mem_Alloc16( renderEntity.numJoints * sizeof( *renderEntity.joints ) ) );
+				animLength[i] = gameEdit->ANIM_GetLength( modelAnim[i] );
+				animEndTime[i] = time + animLength[i];
+			}
 		}
 	}
 
@@ -444,7 +454,7 @@ void idRenderWindow::UpdateRenderVars() {
 }
 
 void idRenderWindow::PreRender() {
-	if ( !needsRender ) {
+	if ( !needsRender || world == NULL || gameEdit == NULL ) {
 		return;
 	}
 
@@ -532,6 +542,10 @@ void idRenderWindow::PreRender() {
 }
 
 void idRenderWindow::Render( int time ) {
+	if ( world == NULL ) {
+		return;
+	}
+
 	for ( int i = 0; i < MAX_RENDERWINDOW_LIGHTS; ++i ) {
 		if ( !useLight[i] || lightDefs[i] == -1 ) {
 			continue;
@@ -552,7 +566,7 @@ void idRenderWindow::Render( int time ) {
 		BuildAnimation( time );
 	}
 
-	if ( modelAnim[0] && worldEntity[0].joints ) {
+	if ( gameEdit != NULL && modelAnim[0] && worldEntity[0].joints ) {
 		if ( time > animEndTime[0] ) {
 			animEndTime[0] = time + animLength[0];
 		}
@@ -578,7 +592,7 @@ void idRenderWindow::Render( int time ) {
 			continue;
 		}
 
-		if ( modelAnim[i] && worldEntity[i].joints ) {
+		if ( gameEdit != NULL && modelAnim[i] && worldEntity[i].joints ) {
 			if ( time > animEndTime[i] ) {
 				animEndTime[i] = time + animLength[i];
 			}
@@ -594,7 +608,7 @@ void idRenderWindow::Render( int time ) {
 
 		if ( worldEntity[0].joints && jointName[i].Length() ) {
 			const jointHandle_t joint = worldEntity[0].hModel->GetJointHandle( jointName[i].c_str() );
-			if ( joint != INVALID_JOINT ) {
+			if ( joint != INVALID_JOINT && joint >= 0 && joint < worldEntity[0].numJoints ) {
 				const idJointMat &jointTransform = worldEntity[0].joints[joint];
 				worldEntity[i].origin = worldEntity[0].origin + jointTransform.ToVec3() * worldEntity[0].axis;
 				worldEntity[i].axis = jointTransform.ToMat3();
@@ -714,6 +728,9 @@ void idRenderWindow::Draw( int time, float x, float y ) {
 			cvarSystem->GetCVarBool( "ui_retainedTrace" ) ) {
 		common->Printf( "MENU_SCENE t=%d e=%.3f cam=%.1f %.1f %.1f\n", time - orbitStart, OrbitProgress( time ),
 			refdef.vieworg.x, refdef.vieworg.y, refdef.vieworg.z );
+	}
+	if ( world == NULL ) {
+		return;
 	}
 	world->RenderScene( &refdef );
 }
@@ -885,6 +902,9 @@ bool idRenderWindow::PrepareModelScene( int time, std::string &error ) {
 }
 
 void idRenderWindow::DrawModelScene( int time, float fov, int width, int height ) {
+	if ( world == NULL || width <= 0 || height <= 0 || !std::isfinite( fov ) || fov <= 0.0f || fov >= 180.0f ) {
+		return;
+	}
 	Render(time);
 	memset(&refdef,0,sizeof(refdef));
 	refdef.vieworg = viewOffset.ToVec3(); refdef.viewaxis.Identity();

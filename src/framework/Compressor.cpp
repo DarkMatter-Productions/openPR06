@@ -446,10 +446,10 @@ int idCompressor_BitStream::ReadBits( int numBits ) {
 			get = (numBits - valueBits);
 		}
 		// openQ4: compressing, a read that ran past the input's last byte and was
-		// partly unread (UnreadBits) can resume inside the byte after it. That
-		// byte was never input: read it as zero rather than past the caller's
-		// buffer (ASan: a 1-byte input to RunLength_ZeroBased::Write).
-		if ( readData != buffer && readByte > readLength ) {
+		// partly unread (UnreadBits) can resume inside the byte after it; when
+		// decompressing from a dry file, readByte exceeds readLength (0). Treat
+		// bytes past available input as zero instead of reading stale/OOB bytes.
+		if ( readByte > readLength ) {
 			fraction = 0;
 		} else {
 			fraction = readData[readByte - 1];
@@ -619,8 +619,12 @@ int idCompressor_BitStream::Read( void *outData, int outLength ) {
 
 	InitDecompress( outData, outLength );
 
-	for ( i = 0; i < outLength && readLength >= 0; i++ ) {
-		WriteBits( ReadBits( 8 ), 8 );
+	for ( i = 0; i < outLength && readLength >= 0 && !readDry; i++ ) {
+		const int byteValue = ReadBits( 8 );
+		if ( readDry ) {
+			break;
+		}
+		WriteBits( byteValue, 8 );
 	}
 	return i;
 }
@@ -632,8 +636,14 @@ idCompressor_BitStream::GetCompressionRatio
 */
 float idCompressor_BitStream::GetCompressionRatio( void ) const {
 	if ( compress ) {
+		if ( readTotalBytes <= 0 ) {
+			return 0.0f;
+		}
 		return ( readTotalBytes - writeTotalBytes ) * 100.0f / readTotalBytes;
 	} else {
+		if ( writeTotalBytes <= 0 ) {
+			return 0.0f;
+		}
 		return ( writeTotalBytes - readTotalBytes ) * 100.0f / writeTotalBytes;
 	}
 }
@@ -868,6 +878,9 @@ public:
 
 	int				Write( const void *inData, int inLength );
 	int				Read( void *outData, int outLength );
+	bool			InputExhausted( void ) {
+		return ( bloc >> 3 ) >= blocMax && idCompressor_None::InputExhausted();
+	}
 
 private:
 	byte			seq[65536];
@@ -1011,8 +1024,20 @@ int idCompressor_Huffman::Get_bit() {
 	int wh = bloc >> 3;
 	int whb = wh>> 16;
 	if ( whb != blocIn ) {
-		blocMax += file->Read( seq, sizeof( seq ) );
+		const int readBytes = file->Read( seq, sizeof( seq ) );
+		if ( readBytes > 0 ) {
+			if ( readBytes < (int)sizeof( seq ) ) {
+				memset( seq + readBytes, 0, sizeof( seq ) - readBytes );
+			}
+			blocMax += readBytes;
+		} else {
+			memset( seq, 0, sizeof( seq ) );
+		}
 		blocIn++;
+	}
+	if ( wh >= blocMax ) {
+		bloc++;
+		return 0;
 	}
 	wh &= 0xffff;
 	t = ( seq[wh] >> ( bloc & 7 ) ) & 0x1;
@@ -1361,13 +1386,19 @@ int idCompressor_Huffman::Read( void *outData, int outLength ) {
 
 	if ( bloc == 0 ) {
 		blocMax = file->Read( seq, sizeof( seq ) );
+		if ( blocMax < 0 ) {
+			blocMax = 0;
+		}
+		if ( blocMax < (int)sizeof( seq ) ) {
+			memset( seq + blocMax, 0, sizeof( seq ) - blocMax );
+		}
 		blocIn = 0;
 	}
 
 	for ( i = 0; i < outLength; i++ ) {
 		ch = 0;
 		// don't overflow reading from the file
-		if ( ( bloc >> 3 ) > blocMax ) {
+		if ( ( bloc >> 3 ) >= blocMax ) {
 			break;
 		}
 		Receive( tree, &ch );				/* Get a character */
@@ -1393,6 +1424,9 @@ idCompressor_Huffman::GetCompressionRatio
 ================
 */
 float idCompressor_Huffman::GetCompressionRatio( void ) const {
+	if ( unCompressedSize <= 0 ) {
+		return 0.0f;
+	}
 	return ( unCompressedSize - compressedSize ) * 100.0f / unCompressedSize;
 }
 
@@ -1525,9 +1559,19 @@ idCompressor_Arithmetic::GetCurrentCount
 ================
 */
 int idCompressor_Arithmetic::GetCurrentCount( void ) {
-	const int64_t scaledCode = ( ( static_cast<int64_t>( code ) - low ) + 1 ) * scale - 1;
 	const int64_t range = ( static_cast<int64_t>( high ) - low ) + 1;
-	return static_cast<int>( scaledCode / range );
+	if ( range <= 0 || scale <= 0 ) {
+		return 0;
+	}
+	const int64_t scaledCode = ( ( static_cast<int64_t>( code ) - low ) + 1 ) * scale - 1;
+	if ( scaledCode <= 0 ) {
+		return 0;
+	}
+	const int64_t count = scaledCode / range;
+	if ( count >= scale ) {
+		return scale - 1;
+	}
+	return static_cast<int>( count );
 }
 
 /*
@@ -1558,7 +1602,8 @@ int idCompressor_Arithmetic::ProbabilityForCount( unsigned int count ) {
 			return offset+mid;
 		}
 	}
-	return offset+res;
+	const int result = offset + res;
+	return ( result < ( 1 << AC_WORD_LENGTH ) ) ? result : ( ( 1 << AC_WORD_LENGTH ) - 1 );
 
 #else
 
@@ -1794,7 +1839,7 @@ int idCompressor_Arithmetic::Read( void *outData, int outLength ) {
 
 	InitDecompress( outData, outLength );
 
-	for( i = 0; i < outLength && readLength >= 0; i++ ) {
+	for( i = 0; i < outLength && readLength >= 0 && !readDry; i++ ) {
 		if ( ( writeTotalBytes & ( ( 1 << 14 ) - 1 ) ) == 0 ) {
 			if ( writeTotalBytes ) {
 				while( readBit ) {
@@ -1941,10 +1986,18 @@ idCompressor_LZSS::GetWordFromBlock
 int idCompressor_LZSS::GetWordFromBlock( int wordOffset ) const {
 	int blockBit, blockByte, value, valueBits, get, fraction;
 
+	if ( wordOffset < 0 ) {
+		return 0;
+	}
+
 	blockBit = ( wordOffset * wordLength ) & 7;
 	blockByte = ( wordOffset * wordLength ) >> 3;
 	if ( blockBit != 0 ) {
 		blockByte++;
+	}
+
+	if ( blockByte < 0 || blockByte > LZSS_BLOCK_SIZE ) {
+		return 0;
 	}
 
 	value = 0;
@@ -1952,10 +2005,13 @@ int idCompressor_LZSS::GetWordFromBlock( int wordOffset ) const {
 
 	while ( valueBits < wordLength ) {
 		if ( blockBit == 0 ) {
-			if ( blockByte >= LZSS_BLOCK_SIZE ) {
+			if ( blockByte < 0 || blockByte >= LZSS_BLOCK_SIZE ) {
 				return value;
 			}
 			blockByte++;
+		}
+		if ( blockByte <= 0 || blockByte > LZSS_BLOCK_SIZE ) {
+			return value;
 		}
 		get = 8 - blockBit;
 		if ( get > (wordLength - valueBits) ) {
@@ -2020,16 +2076,27 @@ void idCompressor_LZSS::DecompressBlock( void ) {
 	InitDecompress( block, LZSS_BLOCK_SIZE );
 
 	startWord = 0;
-	while( writeByte < writeLength && readLength >= 0 ) {
-		if ( ReadBits( 1 ) ) {
+	while( writeByte < writeLength && readLength >= 0 && !readDry ) {
+		const int isMatch = ReadBits( 1 );
+		if ( readDry ) {
+			break;
+		}
+		if ( isMatch ) {
 			offset = startWord - ReadBits( offsetBits );
 			numWords = ReadBits( lengthBits ) + minMatchWords;
-			for ( i = 0; i < numWords; i++ ) {
+			if ( readDry ) {
+				break;
+			}
+			for ( i = 0; i < numWords && writeByte < writeLength; i++ ) {
 				WriteBits( GetWordFromBlock( offset + i ), wordLength );
 				startWord++;
 			}
 		} else {
-			WriteBits( ReadBits( wordLength ), wordLength );
+			const int literal = ReadBits( wordLength );
+			if ( readDry ) {
+				break;
+			}
+			WriteBits( literal, wordLength );
 			startWord++;
 		}
 	}
@@ -2199,17 +2266,27 @@ void idCompressor_LZSS_WordAligned::DecompressBlock( void ) {
 	InitDecompress( block, LZSS_BLOCK_SIZE );
 
 	startWord = 0;
-	while( writeByte < writeLength && readLength >= 0 ) {
+	while( writeByte < writeLength && readLength >= 0 && !readDry ) {
 		numWords = ReadBits( lengthBits );
+		if ( readDry ) {
+			break;
+		}
 		if ( numWords ) {
 			numWords += ( minMatchWords - 1 );
 			offset = startWord - ReadBits( offsetBits );
-			for ( i = 0; i < numWords; i++ ) {
+			if ( readDry ) {
+				break;
+			}
+			for ( i = 0; i < numWords && writeByte < writeLength; i++ ) {
 				WriteBits( GetWordFromBlock( offset + i ), wordLength );
 				startWord++;
 			}
 		} else {
-			WriteBits( ReadBits( wordLength ), wordLength );
+			const int literal = ReadBits( wordLength );
+			if ( readDry ) {
+				break;
+			}
+			WriteBits( literal, wordLength );
 			startWord++;
 		}
 	}
@@ -2443,7 +2520,12 @@ idCompressor_LZW::FinishCompress
 ================
 */
 void idCompressor_LZW::FinishCompress( void ) {
-	WriteBits( w, codeBits );
+	if ( !compress ) {
+		return;
+	}
+	if ( writeData != NULL ) {
+		WriteBits( w, codeBits );
+	}
 	idCompressor_BitStream::FinishCompress();
 }
 

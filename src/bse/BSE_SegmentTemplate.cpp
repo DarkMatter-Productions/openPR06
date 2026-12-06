@@ -15,6 +15,7 @@
 
 void rvSegmentTemplate::CreateParticleTemplate(rvDeclEffect* effect, idParser* src, int particleType)
 {
+	mParticleTemplate.Purge();
 	mParticleTemplate.Init();
 	mParticleTemplate.mType = particleType;
 	mParticleTemplate.SetParameterCounts();
@@ -30,14 +31,13 @@ bool rvSegmentTemplate::GetSoundLooping()
 }
 
 void rvSegmentTemplate::EvaluateTrailSegment(rvDeclEffect* et) {
-	if (mParticleTemplate.mTrailInfo->mTrailType && !mParticleTemplate.mTrailInfo->mTrailTypeName.IsEmpty())
+	if (et && mParticleTemplate.mTrailInfo && mParticleTemplate.mTrailInfo->mTrailType && !mParticleTemplate.mTrailInfo->mTrailTypeName.IsEmpty())
 	{
-		// jmarshall - WindowName isn't defined and doesn't make sense here
-				// if (idStr::Cmp(v3->mTrailTypeName.data, (const char*)&WindowName))
-		// jmarshall end
-		{
-			mTrailSegmentIndex = et->GetTrailSegmentIndex(mParticleTemplate.mTrailInfo->mTrailTypeName);
-		}
+		mTrailSegmentIndex = et->GetTrailSegmentIndex(mParticleTemplate.mTrailInfo->mTrailTypeName);
+	}
+	else
+	{
+		mTrailSegmentIndex = -1;
 	}
 }
 
@@ -136,7 +136,7 @@ float rvSegmentTemplate::EvaluateCost(int activeParticles) const
 	float v4; // [esp+8h] [ebp-4h]
 	float activeParticlesa; // [esp+10h] [ebp+4h]
 
-	if ((mFlags & 1) == 0)
+	if ((mFlags & 1) == 0 || mSegType < 0 || mSegType >= SEG_COUNT)
 		return 0.0;
 	v4 = rvSegmentTemplate::mSegmentBaseCosts[mSegType];
 	if (mParticleTemplate.mType)
@@ -223,7 +223,6 @@ void rvSegmentTemplate::Duplicate(const rvSegmentTemplate& copy)
 	mScale = copy.mScale;
 	mAttenuation = copy.mAttenuation;
 	mParticleCap = copy.mParticleCap;
-	mScale = copy.mScale;
 	mDetail = copy.mDetail;
 	mCount = copy.mCount;
 	mDensity = copy.mDensity;
@@ -292,6 +291,8 @@ bool rvSegmentTemplate::Finish(rvDeclEffect* effect)
 	float v8; // [esp+4h] [ebp-4h]
 	float v9; // [esp+4h] [ebp-4h]
 	float v10; // [esp+4h] [ebp-4h]
+
+	mFlags &= ~STFLAG_COMPLEX;
 
 	if (mLocalStartTime.y <= mLocalStartTime.x)
 	{
@@ -395,7 +396,6 @@ void rvSegmentTemplate::operator=(const rvSegmentTemplate& copy)
 	this->mScale = copy.mScale;
 	this->mAttenuation = copy.mAttenuation;
 	this->mParticleCap = copy.mParticleCap;
-	this->mScale = copy.mScale;
 	this->mDetail = copy.mDetail;
 	this->mCount = copy.mCount;
 	this->mDensity = copy.mDensity;
@@ -445,7 +445,7 @@ bool rvSegmentTemplate::Parse(rvDeclEffect* effect, int segmentType, idParser* l
 		mSegmentName = token;
 	}
 	else {
-		mSegmentName = va("unnamed%d", effect->GetNumSegmentTemplates());
+		mSegmentName = va("unnamed%d", effect ? effect->GetNumSegmentTemplates() : 0);
 		lexer->UnreadToken(&token);
 	}
 

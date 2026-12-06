@@ -44,6 +44,17 @@ static const char *Posix_RendererStartupPhaseName( void ) {
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <atomic>
+
+// glibc and Apple libSystem provide backtrace(); musl does not ship the header,
+// and Android leaves fatal signals to its own runtime (Posix_InitSigs), so
+// neither gets the stack dump.
+#if !defined( __ANDROID__ ) && defined( __has_include )
+#if __has_include( <execinfo.h> )
+#include <execinfo.h>
+#define OPENQ4_POSIX_SIGNAL_BACKTRACE 1
+#endif
+#endif
 
 struct posixSignalRoute_t {
 	int signum;
@@ -71,8 +82,12 @@ static const posixSignalRoute_t signalRoutes[] = {
 // Sized to match POSIX_CONSOLE_FATAL_SIZE (posix_syscon.cpp) so the fatal
 // message is not truncated on its way to the console fatal buffer.
 static char fatalError[ 4096 ];
-static volatile sig_atomic_t pendingQuitSignal = 0;
-static volatile sig_atomic_t activeFatalSignal = 0;
+static std::atomic<int> pendingQuitSignal( 0 );
+static std::atomic<int> activeFatalSignal( 0 );
+static_assert( std::atomic<int>::is_always_lock_free, "Signal handler flags must be lock-free" );
+#if !defined( __ANDROID__ )
+static unsigned char posix_altSignalStack[ 64 * 1024 ];
+#endif
 
 static const posixSignalRoute_t *Posix_FindSignalRoute( int signum ) {
 	for ( int i = 0; signalRoutes[ i ].signum != -1; ++i ) {
@@ -129,6 +144,16 @@ static void Posix_WriteSignalNumber( int value ) {
 	Posix_WriteSignalText( buffer + pos );
 }
 
+static void Posix_AppendBounded( char *dst, size_t dstSize, size_t &used, const char *src ) {
+	if ( dst == NULL || dstSize == 0 || src == NULL ) {
+		return;
+	}
+	while ( *src != '\0' && used + 1 < dstSize ) {
+		dst[ used++ ] = *src++;
+	}
+	dst[ used ] = '\0';
+}
+
 /*
 ================
 Posix_ClearSigs
@@ -138,6 +163,7 @@ void Posix_ClearSigs( ) {
 	struct sigaction action;
 	
 	/* Set up the structure */
+	memset( &action, 0, sizeof( action ) );
 	action.sa_handler = SIG_DFL;
 	sigemptyset( &action.sa_mask );
 	action.sa_flags = 0;
@@ -167,26 +193,27 @@ sig_handler
 static void sig_handler( int signum, siginfo_t *info, void *context ) {
 	(void)info;
 	(void)context;
+	const int savedErrno = errno;
 
 	const posixSignalRoute_t *route = Posix_FindSignalRoute( signum );
 	if ( route != NULL && route->graceful ) {
-		pendingQuitSignal = signum;
+		pendingQuitSignal.store( signum, std::memory_order_release );
 		Posix_WriteSignalText( "openPR06: received " );
 		Posix_WriteSignalText( route->name );
 		Posix_WriteSignalText( ", requesting shutdown\n" );
+		errno = savedErrno;
 		return;
 	}
 
-	if ( activeFatalSignal != 0 ) {
+	int expectedFatal = 0;
+	if ( !activeFatalSignal.compare_exchange_strong( expectedFatal, signum, std::memory_order_acq_rel ) ) {
 		Posix_WriteSignalText( "openPR06: double fault while handling " );
-		Posix_WriteSignalText( Posix_SignalName( static_cast<int>( activeFatalSignal ) ) );
+		Posix_WriteSignalText( Posix_SignalName( expectedFatal ) );
 		Posix_WriteSignalText( "; second signal " );
 		Posix_WriteSignalText( Posix_SignalName( signum ) );
 		Posix_WriteSignalText( ", bailing out\n" );
 		_exit( 128 + signum );
 	}
-
-	activeFatalSignal = signum;
 	Posix_WriteSignalText( "openPR06: fatal signal " );
 	Posix_WriteSignalText( Posix_SignalName( signum ) );
 	Posix_WriteSignalText( " (" );
@@ -216,12 +243,14 @@ static void sig_handler( int signum, siginfo_t *info, void *context ) {
 	// bundles capture signal deaths. Pure memory ops plus the raw
 	// open/write/close appender keep this async-signal-safe.
 	char breadcrumb[ 448 ];
-	strcpy( breadcrumb, "fatal signal " );
-	strcat( breadcrumb, Posix_SignalName( signum ) );
-	strcat( breadcrumb, "; last renderer startup phase: " );
-	strcat( breadcrumb, Posix_RendererStartupPhaseName() );
-	strcat( breadcrumb, "; last game module phase: " );
-	strcat( breadcrumb, Com_GameModuleLoadPhaseSignalName() );
+	size_t breadcrumbLen = 0;
+	breadcrumb[ 0 ] = '\0';
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, "fatal signal " );
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, Posix_SignalName( signum ) );
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, "; last renderer startup phase: " );
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, Posix_RendererStartupPhaseName() );
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, "; last game module phase: " );
+	Posix_AppendBounded( breadcrumb, sizeof( breadcrumb ), breadcrumbLen, Com_GameModuleLoadPhaseSignalName() );
 	Posix_AppendFatalBreadcrumbRaw( breadcrumb );
 
 	// Its own line so the fatal message keeps a bounded stack buffer of its own;
@@ -229,11 +258,26 @@ static void sig_handler( int signum, siginfo_t *info, void *context ) {
 	// untruncated text has already gone to stderr above.
 	if ( fatalError[0] != '\0' ) {
 		char fatalBreadcrumb[ 512 ];
-		strcpy( fatalBreadcrumb, "fatal error being reported: " );
-		strncat( fatalBreadcrumb, fatalError,
-			sizeof( fatalBreadcrumb ) - strlen( fatalBreadcrumb ) - 1 );
+		size_t fatalBreadcrumbLen = 0;
+		fatalBreadcrumb[ 0 ] = '\0';
+		Posix_AppendBounded( fatalBreadcrumb, sizeof( fatalBreadcrumb ), fatalBreadcrumbLen, "fatal error being reported: " );
+		Posix_AppendBounded( fatalBreadcrumb, sizeof( fatalBreadcrumb ), fatalBreadcrumbLen, fatalError );
 		Posix_AppendFatalBreadcrumbRaw( fatalBreadcrumb );
 	}
+
+#if defined( OPENQ4_POSIX_SIGNAL_BACKTRACE )
+	// The faulting stack, one frame per line (module + offset, and the symbol
+	// where the image keeps one). The handler _exit()s, so the OS writes no crash
+	// report of its own: without this a signal death left only its name.
+	// backtrace_symbols_fd writes straight to the descriptor without allocating;
+	// Posix_InitSigs primes backtrace() so its one-time loader work is done.
+	{
+		void *frames[ 64 ];
+		const int count = backtrace( frames, 64 );
+		Posix_WriteSignalText( "openQ4: fatal signal backtrace:\n" );
+		backtrace_symbols_fd( frames, count, STDERR_FILENO );
+	}
+#endif
 
 	_exit( 128 + signum );
 }
@@ -248,13 +292,36 @@ void Posix_InitSigs( ) {
 	struct sigaction ignoreAction;
 
 	fatalError[0] = '\0';
-	pendingQuitSignal = 0;
-	activeFatalSignal = 0;
+	pendingQuitSignal.store( 0, std::memory_order_relaxed );
+	activeFatalSignal.store( 0, std::memory_order_relaxed );
+
+#if !defined( __ANDROID__ )
+	// Give fatal signal handlers an alternate stack so stack-overflow SIGSEGV
+	// can still write stderr diagnostics, the fatal breadcrumb, and backtrace.
+	bool altStackReady = false;
+	stack_t altStack;
+	memset( &altStack, 0, sizeof( altStack ) );
+	altStack.ss_sp = posix_altSignalStack;
+	altStack.ss_size = sizeof( posix_altSignalStack );
+	altStack.ss_flags = 0;
+	if ( sigaltstack( &altStack, NULL ) == 0 ) {
+		altStackReady = true;
+	}
+#endif
+
+#if defined( OPENQ4_POSIX_SIGNAL_BACKTRACE )
+	// The first backtrace() call may load the unwinder and allocate, which a
+	// signal handler must not do; take that cost now.
+	{
+		void *primeFrames[ 1 ];
+		backtrace( primeFrames, 1 );
+	}
+#endif
 	
 	/* Set up the structure */
+	memset( &action, 0, sizeof( action ) );
 	action.sa_sigaction = sig_handler;
 	sigemptyset( &action.sa_mask );
-	action.sa_flags = SA_SIGINFO;
 
 	for ( int i = 0; signalRoutes[ i ].signum != -1; ++i ) {
 #if defined( __ANDROID__ )
@@ -263,6 +330,9 @@ void Posix_InitSigs( ) {
 		if ( !signalRoutes[ i ].graceful ) {
 			continue;
 		}
+		action.sa_flags = SA_SIGINFO;
+#else
+		action.sa_flags = SA_SIGINFO | ( ( !signalRoutes[ i ].graceful && altStackReady ) ? SA_ONSTACK : 0 );
 #endif
 		if ( sigaction( signalRoutes[ i ].signum, &action, NULL ) != 0 ) {
 			Sys_Printf( "Failed to set %s handler: %s\n", signalRoutes[ i ].name, strerror( errno ) );
@@ -288,11 +358,7 @@ Posix_ConsumeQuitSignal
 ========================
 */
 int Posix_ConsumeQuitSignal( ) {
-	const int signum = static_cast<int>( pendingQuitSignal );
-	if ( signum != 0 ) {
-		pendingQuitSignal = 0;
-	}
-	return signum;
+	return pendingQuitSignal.exchange( 0, std::memory_order_acq_rel );
 }
 
 /*

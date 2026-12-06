@@ -39,6 +39,8 @@
         "generate_dict_identity_test",
         "generate_file_memory_test",
         "png_codec",
+        "renderer_hdr_output",
+        "renderer_vulkan_ray_tracing",
         "ui_document_canvas",
         "ui_document_canvas_mutations",
         "ui_document_view_projection",
@@ -62,6 +64,7 @@
         "openxr_vr_prey_smoke",
         "presentation_reference_suite",
         "renderer_gameplay_benchmark",
+        "renderer_md5_refinement",
         "renderer_validation_matrix",
         "script_vm_conformance",
         "ui_focus_reveal"

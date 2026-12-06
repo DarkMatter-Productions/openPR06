@@ -30,6 +30,10 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "win_local.h"
+#include <atomic>
+#if !defined(_M_ARM64) && !defined(__aarch64__)
+#include <intrin.h>
+#endif
 
 
 /*
@@ -61,17 +65,19 @@ Sys_ClockTicksPerSecond
 ================
 */
 double Sys_ClockTicksPerSecond(void) {
-	static double ticks = 0.0;
+	static std::atomic<double> ticks( 0.0 );
+	double cached = ticks.load( std::memory_order_acquire );
 
-	if ( ticks <= 0.0 ) {
+	if ( cached <= 0.0 ) {
 		LARGE_INTEGER li;
 
-		if ( QueryPerformanceFrequency( &li ) ) {
-			ticks = static_cast<double>( li.QuadPart );
+		if ( QueryPerformanceFrequency( &li ) && li.QuadPart > 0 ) {
+			cached = static_cast<double>( li.QuadPart );
+			ticks.store( cached, std::memory_order_release );
 		}
 	}
 
-	return ticks;
+	return cached;
 }
 
 
@@ -247,7 +253,59 @@ cpuid_t Sys_GetCPUId(void) {
 	// returns on aarch64.
 	return CPUID_GENERIC;
 #else
-	return CPUID_INTEL;
+	int flags = CPUID_NONE;
+	int regs[4] = { 0, 0, 0, 0 };
+	__cpuid(regs, 0);
+	const int maxLeaf = regs[0];
+	char vendor[13];
+	memcpy(vendor + 0, &regs[1], 4);
+	memcpy(vendor + 4, &regs[3], 4);
+	memcpy(vendor + 8, &regs[2], 4);
+	vendor[12] = '\0';
+
+	if (strcmp(vendor, "GenuineIntel") == 0) {
+		flags |= CPUID_INTEL;
+	} else if (strcmp(vendor, "AuthenticAMD") == 0) {
+		flags |= CPUID_AMD;
+	} else {
+		flags |= CPUID_GENERIC;
+	}
+
+	if (maxLeaf >= 1) {
+		__cpuid(regs, 1);
+		const unsigned int ecx = static_cast<unsigned int>(regs[2]);
+		const unsigned int edx = static_cast<unsigned int>(regs[3]);
+		if (edx & (1u << 15)) {
+			flags |= CPUID_CMOV;
+		}
+		if (edx & (1u << 23)) {
+			flags |= CPUID_MMX;
+		}
+		if (edx & (1u << 25)) {
+			flags |= CPUID_SSE | CPUID_FTZ;
+		}
+		if (edx & (1u << 26)) {
+			flags |= CPUID_SSE2;
+		}
+		if (ecx & (1u << 0)) {
+			flags |= CPUID_SSE3;
+		}
+		if (edx & (1u << 28)) {
+			flags |= CPUID_HTT;
+		}
+		if ((edx & (1u << 24)) && (edx & (1u << 25))) {
+			// FXSR + SSE: check MXCSR_MASK bit 6 (DAZ) via fxsave.
+			alignas(16) unsigned char fxBuf[512] = {};
+			_fxsave(fxBuf);
+			unsigned int mxcsrMask = 0;
+			memcpy(&mxcsrMask, fxBuf + 28, sizeof(mxcsrMask));
+			if (mxcsrMask & (1u << 6)) {
+				flags |= CPUID_DAZ;
+			}
+		}
+	}
+
+	return static_cast<cpuid_t>(flags);
 #endif
 }
 
@@ -439,6 +497,7 @@ DWORD CountSetBits(ULONG_PTR bitMask) {
 }
 
 typedef BOOL(WINAPI* LPFN_GLPI)(PSYSTEM_LOGICAL_PROCESSOR_INFORMATION, PDWORD);
+typedef BOOL(WINAPI* LPFN_GLPIEX)(LOGICAL_PROCESSOR_RELATIONSHIP, PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, PDWORD);
 
 enum LOGICAL_PROCESSOR_RELATIONSHIP_LOCAL {
 	localRelationProcessorCore,
@@ -466,6 +525,73 @@ GetCPUInfo
 ========================
 */
 bool GetCPUInfo(cpuInfo_t& cpuInfo) {
+	memset(&cpuInfo, 0, sizeof(cpuInfo));
+
+	HMODULE kernel32 = GetModuleHandle(TEXT("kernel32"));
+	if (kernel32 == NULL) {
+		return false;
+	}
+
+	// Prefer GetLogicalProcessorInformationEx so systems with >64 logical
+	// processors across multiple processor groups report accurate counts.
+	LPFN_GLPIEX glpiEx = (LPFN_GLPIEX)GetProcAddress(kernel32, "GetLogicalProcessorInformationEx");
+	if (glpiEx != NULL) {
+		DWORD returnLength = 0;
+		glpiEx(RelationAll, NULL, &returnLength);
+		if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && returnLength > 0) {
+			unsigned char* raw = (unsigned char*)malloc(returnLength);
+			if (raw != NULL) {
+				if (glpiEx(RelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(raw), &returnLength)) {
+					DWORD offset = 0;
+					while (offset + sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX) <= returnLength) {
+						const PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX info =
+							reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(raw + offset);
+						if (info->Size == 0 || offset + info->Size > returnLength) {
+							break;
+						}
+						switch (info->Relationship) {
+						case RelationProcessorCore:
+							cpuInfo.processorCoreCount++;
+							for (WORD g = 0; g < info->Processor.GroupCount; ++g) {
+								cpuInfo.logicalProcessorCount += static_cast<int>(CountSetBits(info->Processor.GroupMask[g].Mask));
+							}
+							break;
+						case RelationNumaNode:
+							cpuInfo.numaNodeCount++;
+							break;
+						case RelationCache:
+							if (info->Cache.Level >= 1 && info->Cache.Level <= 3) {
+								const int level = info->Cache.Level - 1;
+								if (cpuInfo.cacheLevel[level].count > 0) {
+									cpuInfo.cacheLevel[level].count++;
+								} else {
+									cpuInfo.cacheLevel[level].count = 1;
+									cpuInfo.cacheLevel[level].associativity = info->Cache.Associativity;
+									cpuInfo.cacheLevel[level].lineSize = info->Cache.LineSize;
+									cpuInfo.cacheLevel[level].size = static_cast<int>(info->Cache.CacheSize);
+								}
+							}
+							break;
+						case RelationProcessorPackage:
+							cpuInfo.processorPackageCount++;
+							break;
+						default:
+							break;
+						}
+						offset += info->Size;
+					}
+					free(raw);
+					if (cpuInfo.logicalProcessorCount > 0) {
+						return true;
+					}
+					memset(&cpuInfo, 0, sizeof(cpuInfo));
+				} else {
+					free(raw);
+				}
+			}
+		}
+	}
+
 	PSYSTEM_LOGICAL_PROCESSOR_INFORMATION buffer = NULL;
 	PSYSTEM_LOGICAL_PROCESSOR_INFORMATION ptr = NULL;
 	PCACHE_DESCRIPTOR Cache;
@@ -474,9 +600,7 @@ bool GetCPUInfo(cpuInfo_t& cpuInfo) {
 	DWORD		returnLength = 0;
 	DWORD		byteOffset = 0;
 
-	memset(&cpuInfo, 0, sizeof(cpuInfo));
-
-	glpi = (LPFN_GLPI)GetProcAddress(GetModuleHandle(TEXT("kernel32")), "GetLogicalProcessorInformation");
+	glpi = (LPFN_GLPI)GetProcAddress(kernel32, "GetLogicalProcessorInformation");
 	if (NULL == glpi) {
 		common->Printf("\nGetLogicalProcessorInformation is not supported.\n");
 		return 0;
@@ -492,8 +616,15 @@ bool GetCPUInfo(cpuInfo_t& cpuInfo) {
 				}
 
 				buffer = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION)malloc(returnLength);
+				if (buffer == NULL) {
+					common->Printf("Sys_CPUCount error: allocation failure\n");
+					return false;
+				}
 			}
 			else {
+				if (buffer) {
+					free(buffer);
+				}
 				common->Printf("Sys_CPUCount error: %d\n", GetLastError());
 				return false;
 			}
@@ -528,6 +659,7 @@ bool GetCPUInfo(cpuInfo_t& cpuInfo) {
 					cpuInfo.cacheLevel[level].count++;
 				}
 				else {
+					cpuInfo.cacheLevel[level].count = 1;
 					cpuInfo.cacheLevel[level].associativity = Cache->Associativity;
 					cpuInfo.cacheLevel[level].lineSize = Cache->LineSize;
 					cpuInfo.cacheLevel[level].size = Cache->Size;
@@ -559,10 +691,19 @@ Sys_GetCPUCacheSize
 ========================
 */
 void Sys_GetCPUCacheSize(int level, int& count, int& size, int& lineSize) {
-	assert(level >= 1 && level <= 3);
+	if (level < 1 || level > 3) {
+		count = 0;
+		size = 0;
+		lineSize = 0;
+		return;
+	}
 	cpuInfo_t cpuInfo;
-
-	GetCPUInfo(cpuInfo);
+	if (!GetCPUInfo(cpuInfo)) {
+		count = 0;
+		size = 0;
+		lineSize = 0;
+		return;
+	}
 
 	count = cpuInfo.cacheLevel[level - 1].count;
 	size = cpuInfo.cacheLevel[level - 1].size;

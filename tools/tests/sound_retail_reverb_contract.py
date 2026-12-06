@@ -166,7 +166,11 @@ def main() -> int:
     require('!token.Icmp( "noPortalFlow" )' in shader and "SSF_NO_PORTAL_FLOW" in shader,
             "noportalflow is its own flag", failures)
     area = body(reverb, "int idSoundReverb::EffectForArea(")
-    require(area.index('va( "%d", area )') < area.index("AreaLocation( area )") < area.index('FindEffect( "default" )'),
+    # openQ4 resolves "default" once per load into defaultEffectIndex
+    prey_rule = area[area.index('va( "%d", area )'):]
+    require("AreaLocation( area )" in prey_rule
+            and prey_rule.index("AreaLocation( area )") < prey_rule.index("reverb->defaultEffectIndex")
+            and 'defaultEffectIndex = FindEffect( "default" );' in reverb,
             "Prey's area effect: area number, then location, then default", failures)
     require("!idStr::Icmp( effects[i].name, name )" in body(reverb, "int idSoundReverb::FindEffect("),
             "PREY.exe finds effects ignoring case", failures)

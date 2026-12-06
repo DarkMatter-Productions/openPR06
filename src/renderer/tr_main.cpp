@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "tr_local.h"
+#include "RayTracingScene.h"
 #include "LevelShotDepth.h"
 #include "RendererMetrics.h"
 #include "ScenePackets.h"
@@ -479,7 +480,15 @@ static void R_GeoFreeTriSurfVertCache( vertCache_t *&cache ) {
 static void R_GeoFreeVertexCaches( srfTriangles_t *tri ) {
 	if ( tri->ambientSurface == NULL ) {
 		// this is a real model surface
-		R_GeoFreeTriSurfVertCache( tri->ambientCache );
+		if ( tri->tempAmbientCache ) {
+			// frame-temp allocations (including overflow fallback blocks already
+			// queued on deferredFreeList by AllocFrameTemp) retire automatically
+			tri->ambientCache = NULL;
+			tri->tempAmbientCache = false;
+			tri->tempAmbientCacheFrame = 0;
+		} else {
+			R_GeoFreeTriSurfVertCache( tri->ambientCache );
+		}
 	} else {
 		// this is a light interaction surface that references
 		// a different ambient model surface
@@ -798,10 +807,42 @@ Returns true if the box is outside the given global frustum, (positive sides are
 =================
 */
 bool R_CullLocalBox( const idBounds &bounds, const float modelMatrix[16], int numPlanes, const idPlane *planes ) {
-	if ( R_RadiusCullLocalBox( bounds, modelMatrix, numPlanes, planes ) ) {
-		return true;
+	const int cullMode = r_useCulling.GetInteger();
+	if ( cullMode == 0 ) {
+		return false;
 	}
-	return R_CornerCullLocalBox( bounds, modelMatrix, numPlanes, planes );
+	if ( cullMode < 2 ) {
+		return R_RadiusCullLocalBox( bounds, modelMatrix, numPlanes, planes );
+	}
+
+	const idVec3 localCenter = ( bounds[0] + bounds[1] ) * 0.5f;
+	const idVec3 halfExtents(
+		idMath::Fabs( bounds[1][0] - localCenter[0] ),
+		idMath::Fabs( bounds[1][1] - localCenter[1] ),
+		idMath::Fabs( bounds[1][2] - localCenter[2] ) );
+
+	idVec3 worldCenter;
+	R_LocalPointToGlobal( modelMatrix, localCenter, worldCenter );
+
+	const idVec3 axisX( modelMatrix[0] * halfExtents.x, modelMatrix[1] * halfExtents.x, modelMatrix[2] * halfExtents.x );
+	const idVec3 axisY( modelMatrix[4] * halfExtents.y, modelMatrix[5] * halfExtents.y, modelMatrix[6] * halfExtents.y );
+	const idVec3 axisZ( modelMatrix[8] * halfExtents.z, modelMatrix[9] * halfExtents.z, modelMatrix[10] * halfExtents.z );
+
+	for ( int i = 0; i < numPlanes; i++ ) {
+		const idPlane &frust = planes[i];
+		const idVec3 &normal = frust.Normal();
+		const float projectedRadius =
+			idMath::Fabs( normal * axisX ) +
+			idMath::Fabs( normal * axisY ) +
+			idMath::Fabs( normal * axisZ );
+		if ( frust.Distance( worldCenter ) > projectedRadius ) {
+			tr.pc.c_box_cull_out++;
+			return true;
+		}
+	}
+
+	tr.pc.c_box_cull_in++;
+	return false;
 }
 
 /*
@@ -842,45 +883,32 @@ void R_GlobalToNormalizedDeviceCoordinates( const idVec3 &global, idVec3 &ndc ) 
 	idPlane	clip;
 
 	// _D3XP added work on primaryView when no viewDef
-	if ( !tr.viewDef ) {
-
-		for ( i = 0 ; i < 4 ; i ++ ) {
-			view[i] = 
-				global[0] * tr.primaryView->worldSpace.modelViewMatrix[ i + 0 * 4 ] +
-				global[1] * tr.primaryView->worldSpace.modelViewMatrix[ i + 1 * 4 ] +
-				global[2] * tr.primaryView->worldSpace.modelViewMatrix[ i + 2 * 4 ] +
-					tr.primaryView->worldSpace.modelViewMatrix[ i + 3 * 4 ];
-		}
-
-		for ( i = 0 ; i < 4 ; i ++ ) {
-			clip[i] = 
-				view[0] * tr.primaryView->projectionMatrix[ i + 0 * 4 ] +
-				view[1] * tr.primaryView->projectionMatrix[ i + 1 * 4 ] +
-				view[2] * tr.primaryView->projectionMatrix[ i + 2 * 4 ] +
-				view[3] * tr.primaryView->projectionMatrix[ i + 3 * 4 ];
-		}
-
-	} else {
-
-		for ( i = 0 ; i < 4 ; i ++ ) {
-			view[i] = 
-				global[0] * tr.viewDef->worldSpace.modelViewMatrix[ i + 0 * 4 ] +
-				global[1] * tr.viewDef->worldSpace.modelViewMatrix[ i + 1 * 4 ] +
-				global[2] * tr.viewDef->worldSpace.modelViewMatrix[ i + 2 * 4 ] +
-				tr.viewDef->worldSpace.modelViewMatrix[ i + 3 * 4 ];
-		}
-
-
-		for ( i = 0 ; i < 4 ; i ++ ) {
-			clip[i] = 
-				view[0] * tr.viewDef->projectionMatrix[ i + 0 * 4 ] +
-				view[1] * tr.viewDef->projectionMatrix[ i + 1 * 4 ] +
-				view[2] * tr.viewDef->projectionMatrix[ i + 2 * 4 ] +
-				view[3] * tr.viewDef->projectionMatrix[ i + 3 * 4 ];
-		}
-
+	const viewDef_t *activeView = tr.viewDef ? tr.viewDef : tr.primaryView;
+	if ( !activeView ) {
+		ndc.Zero();
+		return;
 	}
 
+	for ( i = 0 ; i < 4 ; i ++ ) {
+		view[i] = 
+			global[0] * activeView->worldSpace.modelViewMatrix[ i + 0 * 4 ] +
+			global[1] * activeView->worldSpace.modelViewMatrix[ i + 1 * 4 ] +
+			global[2] * activeView->worldSpace.modelViewMatrix[ i + 2 * 4 ] +
+				activeView->worldSpace.modelViewMatrix[ i + 3 * 4 ];
+	}
+
+	for ( i = 0 ; i < 4 ; i ++ ) {
+		clip[i] = 
+			view[0] * activeView->projectionMatrix[ i + 0 * 4 ] +
+			view[1] * activeView->projectionMatrix[ i + 1 * 4 ] +
+			view[2] * activeView->projectionMatrix[ i + 2 * 4 ] +
+			view[3] * activeView->projectionMatrix[ i + 3 * 4 ];
+	}
+
+	if ( idMath::Fabs( clip[3] ) < 1e-6f ) {
+		ndc.Zero();
+		return;
+	}
 	ndc[0] = clip[0] / clip[3];
 	ndc[1] = clip[1] / clip[3];
 	ndc[2] = ( clip[2] + clip[3] ) / ( 2 * clip[3] );
@@ -894,6 +922,10 @@ Clip to normalized device coordinates
 ==========================
 */
 void R_TransformClipToDevice( const idPlane &clip, const viewDef_t *view, idVec3 &normalized ) {
+	if ( idMath::Fabs( clip[3] ) < 1e-6f ) {
+		normalized.Zero();
+		return;
+	}
 	normalized[0] = clip[0] / clip[3];
 	normalized[1] = clip[1] / clip[3];
 	normalized[2] = clip[2] / clip[3];
@@ -1342,7 +1374,14 @@ static void R_ConstrainViewFrustum( void ) {
 		bounds.AddBounds( vLight->lightDef->frustumTris->bounds );
 	}
 	for ( viewEntity_t *vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
-		bounds.AddBounds( vEntity->entityDef->referenceBounds );
+		if ( !vEntity->entityDef->referenceBounds.IsCleared() ) {
+			idBounds worldBounds;
+			worldBounds.FromTransformedBounds(
+				vEntity->entityDef->referenceBounds,
+				vEntity->entityDef->parms.origin,
+				vEntity->entityDef->parms.axis );
+			bounds.AddBounds( worldBounds );
+		}
 	}
 	tr.viewDef->viewFrustum.ConstrainToBounds( bounds );
 
@@ -1661,6 +1700,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// that view. Keep the command adjacent so both renderer backends consume
 	// the same viewDef lifetime and ordering contract.
 	R_AddSpecialEffects( parms );
+	R_RayTracing_BuildSceneSet( parms );
 	R_AddDrawViewCmd( parms );
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();

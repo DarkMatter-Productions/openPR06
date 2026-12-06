@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Unzip.h"
 #include "GameDirPolicy.h"
 #include "LevelLoadCacheManager.h"
+#include "OSListingCache.h"
 #include "openq4_paks_generated.h"
 #include "../sys/URLPolicy.h"
 
@@ -60,7 +61,8 @@ extern void unzReleaseIdleHandles( const char *path );
 
 #ifdef WIN32
 	#include <windows.h>
-	#include <io.h>	// for _read
+	#include <fcntl.h>
+	#include <io.h>	// for _read, _open_osfhandle
 	#include <direct.h> // for _getcwd
 #else
 	#if !defined( __MACH__ ) && defined( __MWERKS__ )
@@ -1888,6 +1890,7 @@ public:
 	virtual int				ValidateDownloadPakForChecksum( int checksum, char path[ MAX_STRING_CHARS ], bool isBinary );
 	virtual idFile *		MakeTemporaryFile( void );
 	virtual int				AddZipFile( const char *path );
+	int						AddZipFileVerified( const char *path, int expectedChecksum );
 	virtual findFile_t		FindFile( const char *path, bool scheduleAddons );
 	virtual int				GetNumMaps();
 	virtual const idDict *	GetMapDecl( int i );
@@ -1937,6 +1940,7 @@ private:
 	static idCVar			fs_validateOfficialPaks;
 	static idCVar			fs_cacheVerifiedPaks;
 	static idCVar			fs_cacheLooseDirectories;
+	static idCVar			fs_cacheDirectoryListings;
 
 	backgroundDownload_t *	backgroundDownloads;
 	backgroundDownload_t	defaultBackgroundDownload;
@@ -1977,12 +1981,18 @@ private:
 private:
 	void					ReplaceSeparators( idStr &path, char sep = PATHSEPERATOR_CHAR );
 	bool					FindCaseInsensitiveOSPathEntry( const char *directory, const char *segment, bool directoryOnly, idStr &resolvedSegment );
-	bool					ResolveCaseInsensitiveOSPath( const char *path, idStr &resolvedPath, bool finalSegmentIsFile );
+	// Case-recovery listings (OSListingCache.h), kept for directories outside
+	// the writable roots; the existing dir_cache below serves ListOSFiles.
+	openq4::OSListingCache	osListingCache;
+	bool					OSListingCacheable( const char *directory ) const;
+	// a file at osPath was written, created or removed: drop its directory's
+	// listing, when that directory is one the cache keeps
+	void					ForgetOSListingFor( const char *osPath );
+	bool					ResolveCaseInsensitiveOSPath( const char *path, idStr &resolvedPath, bool finalSegmentIsFile, bool *outExists = NULL );
 	int						HashFileName( const char *fname ) const;
 	int						ListOSFiles( const char *directory, const char *extension, idStrList &list );
 	FILE *					OpenOSFile( const char *name, const char *mode, idStr *caseSensitiveName = NULL );
 	FILE *					OpenOSFileForWrite( const char *OSPath, const char *mode );
-	void					ForgetCreatedOSPaths( void );
 	FILE *					OpenOSFileCorrectName( idStr &path, const char *mode );
 	int						DirectFileLength( FILE *o );
 	void					CopyFile( idFile *src, const char *toOSPath );
@@ -1998,6 +2008,7 @@ private:
 	int						AddUnique( const char *name, idStrList &list, idHashIndex &hashIndex ) const;
 	void					GetExtensionList( const char *extension, idStrList &extensionList ) const;
 	int						GetFileList( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, bool fullRelativePath, const char* gamedir = NULL );
+	void					GetFileListLooseTree( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, const char* gamedir );
 
 	int						GetFileListTree( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, const char* gamedir = NULL );
 	pack_t *				LoadZipFile( const char *zipfile );
@@ -2073,6 +2084,7 @@ idCVar	idFileSystemLocal::fs_caseSensitiveOS( "fs_caseSensitiveOS", "1", CVAR_SY
 idCVar	idFileSystemLocal::fs_searchAddons( "fs_searchAddons", "0", CVAR_SYSTEM | CVAR_BOOL, "search all addon pk4s ( disables addon functionality )" );
 idCVar	idFileSystemLocal::fs_validateOfficialPaks( "fs_validateOfficialPaks", "1", CVAR_SYSTEM | CVAR_INIT | CVAR_BOOL, "verify required official Prey media pk4 files on startup" );
 idCVar	idFileSystemLocal::fs_cacheVerifiedPaks( "fs_cacheVerifiedPaks", "1", CVAR_SYSTEM | CVAR_INIT | CVAR_BOOL, "skip re-hashing an openPR06 runtime pack whose size, times, file id and zip directory are unchanged since it passed its checksum check; 0 hashes every pack at every startup" );
+idCVar	idFileSystemLocal::fs_cacheDirectoryListings( "fs_cacheDirectoryListings", "1", CVAR_SYSTEM | CVAR_BOOL, "on a case-sensitive filesystem, list each install or retail directory once for letter-case recovery instead of at every missed open (save, cache and dev paths are always listed afresh)" );
 static idCVar fs_reusePackHandles( "fs_reusePackHandles", "1", CVAR_SYSTEM | CVAR_BOOL, "reuse idle read handles of a pk4 instead of opening the pack file again for every member read" );
 idCVar	idFileSystemLocal::fs_cacheLooseDirectories( "fs_cacheLooseDirectories", "1", CVAR_SYSTEM | CVAR_BOOL, "during a level load, remember which loose search-path directories do not exist, so a lookup skips them instead of failing an open in each" );
 
@@ -2183,6 +2195,7 @@ idFile *idFileSystemLocal::UsePreloadedLevelLoadSource( const char *relativePath
 void idFileSystemLocal::BeginLevelLoadCache( const char *mapKey, const char *gameMode,
 		const char *entityFilter, const char *settingsKey ) {
 	SetLooseDirectoryCacheActive( true );
+	osListingCache.ResetCounts();
 	if ( levelLoadCache == NULL ) {
 		return;
 	}
@@ -2204,6 +2217,10 @@ void idFileSystemLocal::ReleaseLevelLoadCache( void ) {
 	if ( looseDirectoryCacheActive && cvarSystem->GetCVarBool( "com_showLevelLoadTimes" ) ) {
 		common->Printf( "Loose search directories: %d opens skipped, %d directory checks\n",
 			looseDirectorySkips, looseDirectoryChecks );
+	}
+	if ( fs_caseSensitiveOS.GetBool() && cvarSystem->GetCVarBool( "com_showLevelLoadTimes" ) ) {
+		common->Printf( "Case-recovery directory listings: %d made, %d reused\n",
+			osListingCache.ListingsMade(), osListingCache.Hits() );
 	}
 	SetLooseDirectoryCacheActive( false );
 }
@@ -2299,16 +2316,20 @@ bool idFileSystemLocal::LooseDirectoryMissing( const directory_t *dir, const cha
 		return false;
 	}
 	// the search root, then each directory segment of the relative path
-	std::string osPath( dir->path.c_str() );
+	thread_local std::string osPath;
+	thread_local std::string key;
+	osPath.assign( dir->path.c_str(), static_cast<size_t>( dir->path.Length() ) );
 	while ( !osPath.empty() && ( osPath.back() == '/' || osPath.back() == '\\' ) ) {
 		osPath.pop_back();
 	}
 	if ( dir->gamedir.Length() > 0 ) {
 		osPath += PATHSEPERATOR_CHAR;
-		osPath += dir->gamedir.c_str();
+		osPath.append( dir->gamedir.c_str(), static_cast<size_t>( dir->gamedir.Length() ) );
 	}
-	std::string key;
-	key.reserve( osPath.size() + 64 );
+	key.clear();
+	if ( key.capacity() < osPath.size() + 64 ) {
+		key.reserve( osPath.size() + 64 );
+	}
 	FS_AppendLooseDirectoryKey( key, osPath.c_str(), osPath.size() );
 
 	std::lock_guard<std::mutex> lock( looseDirectoryLock );
@@ -2547,10 +2568,13 @@ optional caseSensitiveName is set to case sensitive file name as found on disc (
 ================
 */
 FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idStr *caseSensitiveName ) {
-	int i;
 	FILE *fp;
 	idStr fpath, entry;
-	idStrList list;
+
+	// any mode but read can create a file: the directory's listing is stale
+	if ( mode != NULL && strchr( mode, 'r' ) == NULL ) {
+		ForgetOSListingFor( fileName );
+	}
 
 #ifndef __MWERKS__
 #ifndef WIN32 
@@ -2564,7 +2588,8 @@ FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idS
 	fp = fopen( fileName, mode );
 	if ( !fp && fs_caseSensitiveOS.GetBool() ) {
 		idStr resolvedFileName;
-		if ( ResolveCaseInsensitiveOSPath( fileName, resolvedFileName, true ) ) {
+		bool resolvedExists = false;
+		if ( ResolveCaseInsensitiveOSPath( fileName, resolvedFileName, true, &resolvedExists ) ) {
 			fp = fopen( resolvedFileName, mode );
 			if ( fp ) {
 				if ( caseSensitiveName ) {
@@ -2579,6 +2604,9 @@ FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idS
 				common->Warning( "idFileSystemLocal::OpenFileRead: fs_caseSensitiveOS 1 resolved %s to %s but could not open it", fileName, resolvedFileName.c_str() );
 			}
 		}
+		if ( !resolvedExists ) {
+			return NULL;
+		}
 
 		fpath = fileName;
 		fpath.StripFilename();
@@ -2587,27 +2615,25 @@ FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idS
 		if ( ResolveCaseInsensitiveOSPath( fpath.c_str(), resolvedPath, false ) ) {
 			fpath = resolvedPath;
 		}
-		if ( ListOSFiles( fpath, NULL, list ) == -1 ) {
-			return NULL;
-		}
-		
-		for ( i = 0; i < list.Num(); i++ ) {
-			entry = fpath + PATHSEPERATOR_CHAR + list[i];
-			if ( !entry.Icmp( fileName ) ) {
-				fp = fopen( entry, mode );
-				if ( fp ) {
-					if ( caseSensitiveName ) {
-						*caseSensitiveName = entry;
-						caseSensitiveName->StripPath();
-					}
-					if ( fs_debug.GetInteger() ) {
-						common->Printf( "idFileSystemLocal::OpenFileRead: changed %s to %s\n", fileName, entry.c_str() );
-					}
-					break;
-				} else {
-					// not supposed to happen if ListOSFiles is doing it's job correctly
-					common->Warning( "idFileSystemLocal::OpenFileRead: fs_caseSensitiveOS 1 could not open %s", entry.c_str() );
+		// The file in any letter case in its resolved directory, from the same
+		// listings the resolver uses. This used ListOSFiles, whose small cache
+		// is not guarded against the loading threads that reach this.
+		idStr wantedName = fileName;
+		wantedName.StripPath();
+		idStr resolvedEntry;
+		if ( FindCaseInsensitiveOSPathEntry( fpath.c_str(), wantedName.c_str(), false, resolvedEntry ) ) {
+			entry = fpath + PATHSEPERATOR_CHAR + resolvedEntry;
+			fp = fopen( entry, mode );
+			if ( fp ) {
+				if ( caseSensitiveName ) {
+					*caseSensitiveName = entry;
+					caseSensitiveName->StripPath();
 				}
+				if ( fs_debug.GetInteger() ) {
+					common->Printf( "idFileSystemLocal::OpenFileRead: changed %s to %s\n", fileName, entry.c_str() );
+				}
+			} else {
+				common->Warning( "idFileSystemLocal::OpenFileRead: fs_caseSensitiveOS 1 could not open %s", entry.c_str() );
 			}
 		}
 	} else if ( caseSensitiveName ) {
@@ -2649,35 +2675,18 @@ int idFileSystemLocal::DirectFileLength( FILE *o ) {
 	return end;
 }
 
-static std::mutex createdOSPathLock;
-static std::unordered_set<std::string> createdOSPaths;
-
-/*
-============
-idFileSystemLocal::ForgetCreatedOSPaths
-
-A remembered directory may have been removed outside the engine; the next
-write recreates the whole path.
-============
-*/
-void idFileSystemLocal::ForgetCreatedOSPaths( void ) {
-	std::lock_guard<std::mutex> lock( createdOSPathLock );
-	createdOSPaths.clear();
-}
-
 /*
 ============
 idFileSystemLocal::OpenOSFileForWrite
 
-Creates the directories for OSPath and opens it, retrying once with the
-directory memory cleared when the open fails.
+Creates the directories for OSPath and opens it, retrying once when the open
+fails (the directory may have been removed in between).
 ============
 */
 FILE *idFileSystemLocal::OpenOSFileForWrite( const char *OSPath, const char *mode ) {
 	CreateOSPath( OSPath );
 	FILE *fp = OpenOSFile( OSPath, mode );
 	if ( fp == NULL ) {
-		ForgetCreatedOSPaths();
 		CreateOSPath( OSPath );
 		fp = OpenOSFile( OSPath, mode );
 	}
@@ -2704,21 +2713,37 @@ void idFileSystemLocal::CreateOSPath( const char *OSPath ) {
 
 	idStr path( OSPath );
 
+	// Usually the file's directory already exists. One stat of it then answers
+	// for every component, instead of a mkdir per component for every file
+	// written (a dozen for a generated cache). The check is made each time, so
+	// a directory removed while the engine runs is still recreated.
+	char *lastSeparator = NULL;
 	for( ofs = &path[ 1 ]; *ofs ; ofs++ ) {
-		if ( *ofs == PATHSEPERATOR_CHAR ) {	
-			// create the directory, once per process: writing a generated cache
-			// otherwise asks the OS to create every component of the path again
-			// for every file (a dozen mkdir calls each)
-			*ofs = 0;
-			bool create;
-			{
-				std::lock_guard<std::mutex> lock( createdOSPathLock );
-				create = createdOSPaths.insert( path.c_str() ).second;
-			}
-			if ( create ) {
+		if ( *ofs == PATHSEPERATOR_CHAR ) {
+			lastSeparator = ofs;
+		}
+	}
+	bool directoryExists = true;
+	if ( lastSeparator != NULL ) {
+		*lastSeparator = 0;
+		directoryExists = FS_IsOSDirectory( path );
+		*lastSeparator = PATHSEPERATOR_CHAR;
+	}
+
+	if ( !directoryExists ) {
+		for( ofs = &path[ 1 ]; *ofs ; ofs++ ) {
+			if ( *ofs == PATHSEPERATOR_CHAR ) {
+				// create the directory
+				*ofs = 0;
 				Sys_Mkdir( path );
+				*ofs = PATHSEPERATOR_CHAR;
 			}
-			*ofs = PATHSEPERATOR_CHAR;
+		}
+		// listings remembered as lacking them are stale now. Directories
+		// made under the writable roots (generated caches, saves) were never
+		// kept, so making them leaves the kept listings alone.
+		if ( OSListingCacheable( path.c_str() ) ) {
+			osListingCache.Clear();
 		}
 	}
 
@@ -2829,10 +2854,54 @@ void idFileSystemLocal::ReplaceSeparators( idStr &path, char sep ) {
 idFileSystemLocal::FindCaseInsensitiveOSPathEntry
 ===================
 */
-bool idFileSystemLocal::FindCaseInsensitiveOSPathEntry( const char *directory, const char *segment, bool directoryOnly, idStr &resolvedSegment ) {
+static bool FS_ListOSDirectory( const char *directory, bool directoriesOnly, std::vector<std::string> &names, void * ) {
 	idStrList entries;
+	if ( Sys_ListFiles( directory, directoriesOnly ? "/" : "", entries ) == -1 ) {
+		return false;
+	}
+	names.reserve( entries.Num() );
+	for ( int i = 0; i < entries.Num(); i++ ) {
+		names.emplace_back( entries[i].c_str() );
+	}
+	return true;
+}
+
+/*
+===================
+idFileSystemLocal::OSListingCacheable
+
+The writable roots change during a session; everything else is install or
+retail data, which does not (a mod copied in while the game runs is seen after
+a filesystem restart).
+===================
+*/
+bool idFileSystemLocal::OSListingCacheable( const char *directory ) const {
+	if ( !fs_cacheDirectoryListings.GetBool() ) {
+		return false;
+	}
+	const char *writableRoots[] = { fs_savepath.GetString(), fs_cachepath.GetString(), fs_homepath.GetString(),
+		cvarSystem->GetCVarString( "fs_devpath" ) };
+	for ( const char *root : writableRoots ) {
+		if ( root != NULL && root[0] != '\0' && openq4::OSListingCache::IsUnder( directory, root ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void idFileSystemLocal::ForgetOSListingFor( const char *osPath ) {
+	if ( osPath == NULL || osPath[0] == '\0' ) {
+		return;
+	}
+	idStr directory = osPath;
+	directory.StripFilename();
+	if ( OSListingCacheable( directory.c_str() ) ) {
+		osListingCache.Forget( directory.c_str() );
+	}
+}
+
+bool idFileSystemLocal::FindCaseInsensitiveOSPathEntry( const char *directory, const char *segment, bool directoryOnly, idStr &resolvedSegment ) {
 	const char *listDirectory = directory;
-	const char *extension = directoryOnly ? "/" : "";
 
 	if ( !listDirectory || !listDirectory[0] ) {
 		listDirectory = ".";
@@ -2842,25 +2911,13 @@ bool idFileSystemLocal::FindCaseInsensitiveOSPathEntry( const char *directory, c
 		return false;
 	}
 
-	if ( Sys_ListFiles( listDirectory, extension, entries ) == -1 ) {
+	std::string resolved;
+	if ( !osListingCache.Find( listDirectory, segment, directoryOnly, OSListingCacheable( listDirectory ),
+			FS_ListOSDirectory, NULL, resolved ) ) {
 		return false;
 	}
-
-	for ( int i = 0; i < entries.Num(); i++ ) {
-		if ( entries[i].Cmp( segment ) == 0 ) {
-			resolvedSegment = entries[i];
-			return true;
-		}
-	}
-
-	for ( int i = 0; i < entries.Num(); i++ ) {
-		if ( entries[i].Icmp( segment ) == 0 ) {
-			resolvedSegment = entries[i];
-			return true;
-		}
-	}
-
-	return false;
+	resolvedSegment = resolved.c_str();
+	return true;
 }
 
 /*
@@ -2868,7 +2925,10 @@ bool idFileSystemLocal::FindCaseInsensitiveOSPathEntry( const char *directory, c
 idFileSystemLocal::ResolveCaseInsensitiveOSPath
 ===================
 */
-bool idFileSystemLocal::ResolveCaseInsensitiveOSPath( const char *path, idStr &resolvedPath, bool finalSegmentIsFile ) {
+bool idFileSystemLocal::ResolveCaseInsensitiveOSPath( const char *path, idStr &resolvedPath, bool finalSegmentIsFile, bool *outExists ) {
+	if ( outExists != NULL ) {
+		*outExists = false;
+	}
 	if ( !path ) {
 		resolvedPath.Clear();
 		return false;
@@ -2949,6 +3009,9 @@ bool idFileSystemLocal::ResolveCaseInsensitiveOSPath( const char *path, idStr &r
 	}
 
 	ReplaceSeparators( resolvedPath );
+	if ( outExists != NULL ) {
+		*outExists = true;
+	}
 	return changed;
 }
 
@@ -2958,7 +3021,7 @@ idFileSystemLocal::BuildOSPath
 ===================
 */
 const char *idFileSystemLocal::BuildOSPath( const char *base, const char *game, const char *relativePath ) {
-	static char OSPath[MAX_STRING_CHARS];
+	thread_local char OSPath[MAX_STRING_CHARS];
 	idStr newPath;
 	bool hasUpperDirectory = false;
 	idStr strBase = base;
@@ -3243,6 +3306,7 @@ idFileSystemLocal::RemoveExplicitFile
 */
 int idFileSystemLocal::RemoveExplicitFile( const char *OSPath ) {
 	const int result = remove( OSPath );
+	ForgetOSListingFor( OSPath );
 	ClearDirCache();
 	return result;
 }
@@ -3443,13 +3507,14 @@ int idFileSystemLocal::ReadFileStamped( const char *relativePath, void **buffer,
 	loadCount++;
 	loadStack++;
 
-	buf = (byte *)Mem_ClearedAlloc(len+1);
+	buf = (byte *)Mem_Alloc( len + 1 );
 	*buffer = buf;
 
-	f->Read( buf, len );
+	const int readLen = f->Read( buf, len );
+	const int zeroStart = ( readLen > 0 && readLen <= len ) ? readLen : 0;
 
-	// guarantee that it will have a trailing 0 for string operations
-	buf[len] = 0;
+	// guarantee zero-fill on short reads and trailing 0 for string operations
+	memset( buf + zeroStart, 0, static_cast<size_t>( len - zeroStart + 1 ) );
 	CloseFile( f );
 
 	// if we are journalling and it is a config file, write it to the journal file
@@ -3884,6 +3949,11 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 			zipIndexValid = false;
 			break;
 		}
+		if ( file_info.size_filename >= sizeof( filename_inzip ) ) {
+			common->Warning( "File %d in pk4 '%s' has an overlong filename (%lu bytes)", i, zipfile, file_info.size_filename );
+			zipIndexValid = false;
+			break;
+		}
 		if ( file_info.uncompressed_size > static_cast<unsigned long>( idMath::INT_MAX ) ) {
 			common->Warning( "File %d in pk4 '%s' is too large for the legacy file interface", i, zipfile );
 			zipIndexValid = false;
@@ -3938,9 +4008,15 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 			if ( file && file->Length() ) {
 				char *buf;
 				buf = new char[ file->Length() + 1 ];
-				file->Read( (void *)buf, file->Length() );
-				buf[ file->Length() ] = '\0';
-				pack->addon_info = ParseAddonDef( buf, file->Length() );
+				// openQ4: a damaged entry reads short; parse only a whole read,
+				// never the uninitialised rest of the buffer
+				const int read = file->Read( (void *)buf, file->Length() );
+				if ( read == file->Length() ) {
+					buf[ file->Length() ] = '\0';
+					pack->addon_info = ParseAddonDef( buf, file->Length() );
+				} else {
+					common->Warning( "%s: could not read %s; its map definitions are ignored", pack->pakFilename.c_str(), ADDON_CONFIG );
+				}
 				delete[] buf;
 			}
 			if ( file ) {
@@ -3966,6 +4042,10 @@ the isNew flag is set to true, indicating that we cannot add this pak to the sea
 ===============
 */
 int idFileSystemLocal::AddZipFile( const char *path ) {
+	return AddZipFileVerified( path, 0 );
+}
+
+int idFileSystemLocal::AddZipFileVerified( const char *path, int expectedChecksum ) {
 	idStr			fullpath = fs_savepath.GetString();
 	pack_t			*pak;
 	searchpath_t	*search, *last;
@@ -3976,19 +4056,32 @@ int idFileSystemLocal::AddZipFile( const char *path ) {
 		common->Warning( "AddZipFile %s failed\n", path );
 		return 0;
 	}
+	const int checksum = pak->checksum;
+	if ( expectedChecksum != 0 && ( !checksum || checksum != expectedChecksum ) ) {
+		FreePack( pak );
+		return checksum;
+	}
 	// insert the pak at the end of the search list - temporary until we restart
 	pak->isNew = true;
 	search = new searchpath_t;
 	search->dir = NULL;
 	search->pack = pak;
 	search->next = NULL;
-	last = searchPaths;
-	while ( last->next ) {
-		last = last->next;
+	if ( searchPaths == NULL ) {
+		searchPaths = search;
+	} else {
+		last = searchPaths;
+		while ( last->next ) {
+			last = last->next;
+		}
+		last->next = search;
 	}
-	last->next = search;
 	common->Printf( "Appended pk4 %s with checksum 0x%x\n", pak->pakFilename.c_str(), pak->checksum );
-	return pak->checksum;
+	return checksum;
+}
+
+int FS_AddVerifiedZipFile( const char *path, int expectedChecksum ) {
+	return fileSystemLocal.AddZipFileVerified( path, expectedChecksum );
 }
 
 /*
@@ -4105,6 +4198,9 @@ int idFileSystemLocal::GetFileList( const char *relativePath, const idStrList &e
 			}
 		} else if ( search->pack ) {
 			// look through all the pak file elements
+			if ( gamedir && gamedir[0] && !IsGameDirPack( search->pack, gamedir ) ) {
+				continue;
+			}
 
 			// exclude any extra packs if we have server paks to search
 			if ( serverPaks.Num() ) {
@@ -4205,29 +4301,161 @@ idFileList *idFileSystemLocal::ListFiles( const char *relativePath, const char *
 
 /*
 ===============
+idFileSystemLocal::GetFileListLooseTree
+===============
+*/
+void idFileSystemLocal::GetFileListLooseTree( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, const char* gamedir ) {
+	idStrList folders( 32 );
+	idHashIndex folderHashIndex( 256, 32 );
+	idStr work;
+
+	for ( searchpath_t *search = searchPaths; search != NULL; search = search->next ) {
+		if ( !search->dir ) {
+			continue;
+		}
+		if ( gamedir && gamedir[0] && search->dir->gamedir != gamedir ) {
+			continue;
+		}
+		idStrList sysFiles;
+		const idStr netpath = BuildOSPath( search->dir->path, search->dir->gamedir, relativePath );
+		ListOSFiles( netpath, "/", sysFiles );
+		sysFiles.Remove( "." );
+		sysFiles.Remove( ".." );
+		for ( int j = 0; j < sysFiles.Num(); j++ ) {
+			work = relativePath;
+			work += "/";
+			work += sysFiles[j];
+			AddUnique( work, folders, folderHashIndex );
+		}
+	}
+
+	for ( int i = 0; i < folders.Num(); i++ ) {
+		if ( folders[i][0] == '.' || folders[i].Icmp( relativePath ) == 0 ) {
+			continue;
+		}
+		GetFileListLooseTree( folders[i], extensions, list, hashIndex, gamedir );
+	}
+
+	for ( searchpath_t *search = searchPaths; search != NULL; search = search->next ) {
+		if ( !search->dir ) {
+			continue;
+		}
+		if ( gamedir && gamedir[0] && search->dir->gamedir != gamedir ) {
+			continue;
+		}
+		idStrList sysFiles;
+		const idStr netpath = BuildOSPath( search->dir->path, search->dir->gamedir, relativePath );
+		for ( int i = 0; i < extensions.Num(); i++ ) {
+			ListOSFiles( netpath, extensions[i], sysFiles );
+			for ( int j = 0; j < sysFiles.Num(); j++ ) {
+				work = relativePath;
+				work += "/";
+				work += sysFiles[j];
+				AddUnique( work, list, hashIndex );
+			}
+		}
+	}
+}
+
+/*
+===============
 idFileSystemLocal::GetFileListTree
 ===============
 */
 int idFileSystemLocal::GetFileListTree( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, const char* gamedir ) {
-	int i;
-	idStrList slash, folders( 128 );
-	idHashIndex folderHashIndex( 1024, 128 );
-
-	// recurse through the subdirectories
-	slash.Append( "/" );
-	GetFileList( relativePath, slash, folders, folderHashIndex, true, gamedir );
-	for ( i = 0; i < folders.Num(); i++ ) {
-		if ( folders[i][0] == '.' ) {
-			continue;
-		}
-		if ( folders[i].Icmp( relativePath ) == 0 ){
-			continue;
-		}
-		GetFileListTree( folders[i], extensions, list, hashIndex, gamedir );
+	if ( !searchPaths ) {
+		common->FatalError( "Filesystem call made without initialization\n" );
+	}
+	if ( !extensions.Num() || !relativePath ) {
+		return 0;
 	}
 
-	// list files in the current directory
-	GetFileList( relativePath, extensions, list, hashIndex, true, gamedir );
+	bool listingDirs = false;
+	for ( int i = 0; i < extensions.Num(); i++ ) {
+		if ( extensions[i][0] == '/' && extensions[i][1] == '\0' ) {
+			listingDirs = true;
+			break;
+		}
+	}
+	if ( listingDirs ) {
+		int i;
+		idStrList slash, folders( 128 );
+		idHashIndex folderHashIndex( 1024, 128 );
+
+		// recurse through the subdirectories
+		slash.Append( "/" );
+		GetFileList( relativePath, slash, folders, folderHashIndex, true, gamedir );
+		for ( i = 0; i < folders.Num(); i++ ) {
+			if ( folders[i][0] == '.' ) {
+				continue;
+			}
+			if ( folders[i].Icmp( relativePath ) == 0 ) {
+				continue;
+			}
+			GetFileListTree( folders[i], extensions, list, hashIndex, gamedir );
+		}
+
+		// list files in the current directory
+		GetFileList( relativePath, extensions, list, hashIndex, true, gamedir );
+		return list.Num();
+	}
+
+	// Walk loose directories recursively without rescanning PK4 archives per subfolder.
+	GetFileListLooseTree( relativePath, extensions, list, hashIndex, gamedir );
+
+	// Scan each mounted PK4 pack once for all files under relativePath matching extensions.
+	const size_t relativePathLength = strlen( relativePath );
+	const int pathLength = relativePathLength == 0 ? 0 :
+		idLib::SizeToInt( relativePathLength + 1, "idFileSystemLocal::GetFileListTree" );
+	idStr work;
+	for ( searchpath_t *search = searchPaths; search != NULL; search = search->next ) {
+		if ( !search->pack ) {
+			continue;
+		}
+		if ( gamedir && gamedir[0] && !IsGameDirPack( search->pack, gamedir ) ) {
+			continue;
+		}
+		if ( serverPaks.Num() ) {
+			GetPackStatus( search->pack );
+			if ( search->pack->pureStatus != PURE_NEVER && !serverPaks.Find( search->pack ) ) {
+				continue;
+			}
+		}
+
+		pack_t *pak = search->pack;
+		fileInPack_t *buildBuffer = pak->buildBuffer;
+		for ( int i = 0; i < pak->numfiles; i++ ) {
+			const int length = buildBuffer[i].name.Length();
+			if ( length <= pathLength ) {
+				continue;
+			}
+			const char *name = buildBuffer[i].name.c_str();
+			if ( name[length - 1] == '/' ) {
+				continue;
+			}
+			if ( pathLength ) {
+				if ( idStr::Icmpn( name, relativePath, pathLength - 1 ) != 0 ||
+					name[pathLength - 1] != '/' || name[pathLength] == '\0' ) {
+					continue;
+				}
+			}
+
+			int j;
+			for ( j = 0; j < extensions.Num(); j++ ) {
+				if ( length >= extensions[j].Length() && extensions[j].Icmp( name + length - extensions[j].Length() ) == 0 ) {
+					break;
+				}
+			}
+			if ( j >= extensions.Num() ) {
+				continue;
+			}
+
+			work = relativePath;
+			work += "/";
+			work += name + pathLength;
+			AddUnique( work, list, hashIndex );
+		}
+	}
 
 	return list.Num();
 }
@@ -7039,6 +7267,7 @@ void idFileSystemLocal::Startup( void ) {
 	int				addon_index;
 
 	common->Printf( "------ Initializing File System ------\n" );
+	osListingCache.Clear();
 
 	if ( restartChecksums.Num() ) {
 		common->Printf( "restarting in pure mode with %d pak files\n", restartChecksums.Num() );
@@ -7050,11 +7279,13 @@ void idFileSystemLocal::Startup( void ) {
 	// The Awakening is a single-player campaign. It mounts as the game itself
 	// (fs_game q4xbase) or as the base beneath a mod (fs_game <mod>,
 	// fs_game_base q4xbase), never for multiplayer or a dedicated server.
+	// openQ4 MP-26: the one multiplayer exception is Horde over The Awakening,
+	// on the server hosting it and on a client following that server
 #ifdef ID_DEDICATED
-    const bool awakeningAllowed = false;
+    const bool awakeningAllowed = FS_MultiplayerAwakeningAllowed();
 #else
-    const bool awakeningAllowed = !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) &&
-        idStr::Icmp( cvarSystem->GetCVarString( "com_nextGameModule" ), "game_mp" );
+    const bool awakeningAllowed = ( !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) &&
+        idStr::Icmp( cvarSystem->GetCVarString( "com_nextGameModule" ), "game_mp" ) ) || FS_MultiplayerAwakeningAllowed();
 #endif
     if ( !awakeningAllowed ) {
         if ( !idStr::Icmp( fs_game_base.GetString(), "q4xbase" ) ) fs_game_base.SetString( "" );
@@ -8069,6 +8300,7 @@ void idFileSystemLocal::Shutdown( bool reloading ) {
 	gameModuleOrigin = GAME_MODULE_ORIGIN_NONE;
 	memset( gamePakForOS, 0, sizeof( gamePakForOS ) );
 
+	osListingCache.Clear();
 	ClearDirCache();
 
 	// free everything - loop through searchPaths and addonPaks
@@ -8341,7 +8573,6 @@ idFileSystemLocal::ReadFileFromZip
 */
 idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath ) {
 	unz_s *			zfi;
-	FILE *			fp;
 	idFile_InZip *file = new idFile_InZip();
 
 	// open a new file on the pakfile (or take an idle handle of the same pack)
@@ -8353,18 +8584,12 @@ idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pa
 	file->name = relativePath;
 	file->fullPath = pak->pakFilename + "/" + relativePath;
 	zfi = (unz_s *)file->z;
-	// in case the file was new
-	fp = zfi->file;
-	// set the file position in the zip file (also sets the current file info)
-	if ( unzSetCurrentFileInfoPosition( pak->handle, static_cast<unsigned long>( pakFile->pos ) ) != UNZ_OK ) {
+	// Seek directly on the per-reader handle so concurrent readers never mutate pak->handle.
+	if ( unzSetCurrentFileInfoPosition( file->z, static_cast<unsigned long>( pakFile->pos ) ) != UNZ_OK ) {
 		common->Warning( "Could not seek to '%s' in pk4 '%s'", relativePath, pak->pakFilename.c_str() );
 		delete file;
 		return NULL;
 	}
-	// copy the file info into the unzip structure
-	memcpy( zfi, pak->handle, sizeof(unz_s) );
-	// we copy this back into the structure
-	zfi->file = fp;
 	// open the file in the zip
 	if ( unzOpenCurrentFile( file->z ) != UNZ_OK ) {
 		common->Warning( "Could not open '%s' in pk4 '%s'", relativePath, pak->pakFilename.c_str() );
@@ -9159,7 +9384,11 @@ dword BackgroundDownloadThread( void *parms ) {
 
 		if ( bgl->opcode == DLTYPE_FILE ) {
 			// use the low level read function, because fread may allocate memory
-			fread(bgl->file.buffer, bgl->file.length, 1, static_cast<idFile_Permanent*>(bgl->f)->GetFilePtr());
+			FILE *fp = static_cast<idFile_Permanent*>(bgl->f)->GetFilePtr();
+			if ( fp != NULL ) {
+				fseek( fp, bgl->file.position, SEEK_SET );
+				fread( bgl->file.buffer, bgl->file.length, 1, fp );
+			}
 			bgl->completed = true;
 		} else if ( bgl->opcode == DLTYPE_URL ) {
 #if ID_ENABLE_CURL
@@ -9393,7 +9622,7 @@ void idFileSystemLocal::BackgroundDownload( backgroundDownload_t *bgl ) {
 		return;
 	}
 	if ( bgl->opcode == DLTYPE_FILE ) {
-		if ( dynamic_cast<idFile_Permanent *>(bgl->f) ) {
+		if ( backgroundThread.threadHandle && dynamic_cast<idFile_Permanent *>(bgl->f) ) {
 			// add the bgl to the background download list
 			Sys_EnterCriticalSection();
 			bgl->next = backgroundDownloads;
@@ -9401,12 +9630,19 @@ void idFileSystemLocal::BackgroundDownload( backgroundDownload_t *bgl ) {
 			Sys_TriggerEvent();
 			Sys_LeaveCriticalSection();
 		} else {
-			// read zipped file directly
+			// read zipped file or fallback synchronously when background thread is unavailable
 			bgl->f->Seek( bgl->file.position, FS_SEEK_SET );
 			bgl->f->Read( bgl->file.buffer, bgl->file.length );
 			bgl->completed = true;
 		}
 	} else {
+		if ( !backgroundThread.threadHandle ) {
+			bgl->url.status = DL_FAILED;
+			bgl->url.dlstatus = -1;
+			idStr::Copynz( bgl->url.dlerror, "background download thread is not running", sizeof( bgl->url.dlerror ) );
+			bgl->completed = true;
+			return;
+		}
 		Sys_EnterCriticalSection();
 		bgl->next = backgroundDownloads;
 		backgroundDownloads = bgl;
@@ -9785,7 +10021,40 @@ idFileSystemLocal::MakeTemporaryFile
 ===============
 */
 idFile * idFileSystemLocal::MakeTemporaryFile( void ) {
-	FILE *f = tmpfile();
+	FILE *f = NULL;
+#ifdef WIN32
+	// UCRT tmpfile() attempts to create files in the root of the current drive (e.g. C:\),
+	// which fails with EACCES for standard non-elevated Windows users. Create an auto-deleting
+	// temporary file inside the user's temp directory instead.
+	wchar_t tempDir[MAX_PATH] = {};
+	wchar_t tempFile[MAX_PATH] = {};
+	const DWORD dirLen = GetTempPathW( MAX_PATH, tempDir );
+	if ( dirLen > 0 && dirLen < MAX_PATH && GetTempFileNameW( tempDir, L"oq4", 0, tempFile ) != 0 ) {
+		HANDLE hFile = CreateFileW(
+			tempFile,
+			GENERIC_READ | GENERIC_WRITE,
+			0,
+			NULL,
+			CREATE_ALWAYS,
+			FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
+			NULL );
+		if ( hFile != INVALID_HANDLE_VALUE ) {
+			const int fd = _open_osfhandle( reinterpret_cast<intptr_t>( hFile ), _O_RDWR | _O_BINARY );
+			if ( fd != -1 ) {
+				f = _fdopen( fd, "w+b" );
+				if ( f == NULL ) {
+					_close( fd );
+				}
+			} else {
+				CloseHandle( hFile );
+			}
+		} else {
+			DeleteFileW( tempFile );
+		}
+	}
+#else
+	f = tmpfile();
+#endif
 	if ( !f ) {
 		common->Warning( "idFileSystem::MakeTemporaryFile failed: %s", strerror( errno ) );
 		return NULL;

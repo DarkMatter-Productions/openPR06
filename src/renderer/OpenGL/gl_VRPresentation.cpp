@@ -13,8 +13,10 @@
 #include "../tr_local.h"
 #include "../TemporalPresentation.h"
 #include "../SavePreviewCapture.h"
-#if defined( OPENQ4_RENDERER_GLES_MODULE ) && defined( __ANDROID__ )
+#if defined( OPENQ4_RENDERER_GL_MODULE ) || ( defined( OPENQ4_RENDERER_GLES_MODULE ) && defined( __ANDROID__ ) )
 #include "../GLStateCache.h"
+#endif
+#if defined( OPENQ4_RENDERER_GLES_MODULE ) && defined( __ANDROID__ )
 #include "../GLES_D3/gles_program.h"
 #endif
 
@@ -63,6 +65,48 @@ static int		rb_vrFrameCount = -1;		// renderer frame the backend VR state belong
 static bool		rb_vrCleared[3];			// target index cleared this frame
 static GLuint	rb_vrBlitFramebuffer = 0;
 static int		rb_vrBlitFramebufferGeneration = -1;
+
+// Cache swapchain image handles already verified as complete color attachments
+// in the current GL context generation so steady-state VR frames skip 3x/frame
+// glCheckFramebufferStatus pipeline flushes while still validating any new or
+// invalid image handle immediately.
+static const int RB_VR_COMPLETE_IMAGE_CACHE_SIZE = 16;
+static GLuint	rb_vrCompleteImages[RB_VR_COMPLETE_IMAGE_CACHE_SIZE];
+static int		rb_vrCompleteImageCount = 0;
+static int		rb_vrCompleteImageGeneration = -1;
+
+static bool RB_VR_IsImageVerifiedComplete( GLuint image ) {
+	if ( rb_vrCompleteImageGeneration != tr.glContextGeneration ) {
+		rb_vrCompleteImageGeneration = tr.glContextGeneration;
+		rb_vrCompleteImageCount = 0;
+		return false;
+	}
+	for ( int i = 0; i < rb_vrCompleteImageCount; ++i ) {
+		if ( rb_vrCompleteImages[i] == image ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void RB_VR_RecordImageVerifiedComplete( GLuint image ) {
+	if ( rb_vrCompleteImageGeneration != tr.glContextGeneration ) {
+		rb_vrCompleteImageGeneration = tr.glContextGeneration;
+		rb_vrCompleteImageCount = 0;
+	}
+	for ( int i = 0; i < rb_vrCompleteImageCount; ++i ) {
+		if ( rb_vrCompleteImages[i] == image ) {
+			return;
+		}
+	}
+	if ( rb_vrCompleteImageCount < RB_VR_COMPLETE_IMAGE_CACHE_SIZE ) {
+		rb_vrCompleteImages[rb_vrCompleteImageCount++] = image;
+	} else {
+		memmove( rb_vrCompleteImages, rb_vrCompleteImages + 1,
+			( RB_VR_COMPLETE_IMAGE_CACHE_SIZE - 1 ) * sizeof( rb_vrCompleteImages[0] ) );
+		rb_vrCompleteImages[RB_VR_COMPLETE_IMAGE_CACHE_SIZE - 1] = image;
+	}
+}
 
 /*
 ====================
@@ -120,11 +164,14 @@ static void *R_VR_GLXSymbol( const char *name ) {
 // EGL as well, which SDL loads for native Wayland, possibly as a local library
 // (Android's is libEGL.so, which the GLES module links).
 static void *R_VR_EGLSymbol( const char *name ) {
+	static void *library = NULL;
+	if ( library == NULL ) {
 #if defined( __ANDROID__ )
-	static void *library = dlopen( "libEGL.so", RTLD_NOW | RTLD_NOLOAD );
+		library = dlopen( "libEGL.so", RTLD_NOW | RTLD_NOLOAD );
 #else
-	static void *library = dlopen( "libEGL.so.1", RTLD_NOW | RTLD_NOLOAD );
+		library = dlopen( "libEGL.so.1", RTLD_NOW | RTLD_NOLOAD );
 #endif
+	}
 	void *symbol = dlsym( RTLD_DEFAULT, name );
 	if ( symbol == NULL && library != NULL ) {
 		symbol = dlsym( library, name );
@@ -287,6 +334,7 @@ static GLint RB_VR_StencilClearValue( void ) {
 }
 
 static void RB_VR_ClearBound( float alpha ) {
+	GL_State( GLS_DEFAULT );
 	const GLboolean scissorWasEnabled = glIsEnabled( GL_SCISSOR_TEST );
 	if ( scissorWasEnabled ) {
 		glDisable( GL_SCISSOR_TEST );
@@ -301,6 +349,7 @@ static void RB_VR_ClearBound( float alpha ) {
 	if ( scissorWasEnabled ) {
 		glEnable( GL_SCISSOR_TEST );
 	}
+	R_GLStateCache_InvalidateAll( "VR clear bound" );
 	GL_ClearStateDelta();
 }
 
@@ -353,6 +402,7 @@ void RB_VR_SetTarget( const void *data ) {
 	R_SetDefaultDrawAndReadBuffers();
 	glViewport( 0, 0, cmd->width, cmd->height );
 	glScissor( 0, 0, cmd->width, cmd->height );
+	R_GLStateCache_InvalidateAll( "VR target switch" );
 
 	if ( !rb_vrCleared[index] ) {
 		// the virtual screen is a transparent layer over the world; an eye is opaque
@@ -548,6 +598,12 @@ static bool RB_VR_BlitToImage( idRenderTexture *source, GLuint image, int width,
 	if ( sourceFramebuffer == 0 ) {
 		return false;
 	}
+	GLboolean srgbWasEnabled = GL_FALSE;
+#if !defined( OPENQ4_VR_GLES_PRESENTATION )
+	if ( glConfig.framebufferSRGBAvailable ) {
+		srgbWasEnabled = glIsEnabled( GL_FRAMEBUFFER_SRGB );
+	}
+#endif
 	const bool writesUnencoded = RB_VR_DisableSRGBWrites();
 	const GLboolean scissorWasEnabled = glIsEnabled( GL_SCISSOR_TEST );
 	if ( scissorWasEnabled ) {
@@ -559,8 +615,15 @@ static bool RB_VR_BlitToImage( idRenderTexture *source, GLuint image, int width,
 	glBindFramebuffer( GL_DRAW_FRAMEBUFFER, rb_vrBlitFramebuffer );
 	glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image, 0 );
 	glDrawBuffer( GL_COLOR_ATTACHMENT0 );
-	const GLenum status = glCheckFramebufferStatus( GL_DRAW_FRAMEBUFFER );
-	const bool complete = status == GL_FRAMEBUFFER_COMPLETE;
+	GLenum status = GL_FRAMEBUFFER_COMPLETE;
+	bool complete = RB_VR_IsImageVerifiedComplete( image );
+	if ( !complete ) {
+		status = glCheckFramebufferStatus( GL_DRAW_FRAMEBUFFER );
+		complete = ( status == GL_FRAMEBUFFER_COMPLETE );
+		if ( complete ) {
+			RB_VR_RecordImageVerifiedComplete( image );
+		}
+	}
 	if ( complete ) {
 		bool copied = false;
 #if defined( OPENQ4_VR_GLES_PRESENTATION )
@@ -588,6 +651,10 @@ static bool RB_VR_BlitToImage( idRenderTexture *source, GLuint image, int width,
 	if ( scissorWasEnabled ) {
 		glEnable( GL_SCISSOR_TEST );
 	}
+	if ( srgbWasEnabled ) {
+		glEnable( GL_FRAMEBUFFER_SRGB );
+	}
+	R_GLStateCache_InvalidateAll( "VR swapchain blit" );
 	return complete;
 }
 
@@ -606,21 +673,22 @@ static void RB_VR_DrawMirror( void ) {
 	}
 	glViewport( 0, 0, windowWidth, windowHeight );
 	glScissor( 0, 0, windowWidth, windowHeight );
-	RB_VR_ClearBound( 1.0f );
 
 	idRenderTexture *source = NULL;
 	if ( tr.vrFrame.mirror == RENDER_VR_MIRROR_EYE && tr.vrFrameResult.eyeRendered[0] && rb_vrCleared[1] ) {
 		source = tr.vrTargets[1];
-	} else if ( tr.vrFrame.mirror != RENDER_VR_MIRROR_NONE ) {
+	} else if ( tr.vrFrame.mirror != RENDER_VR_MIRROR_NONE && rb_vrCleared[0] ) {
 		source = tr.vrTargets[0];
 	}
 	if ( source == NULL || source->GetNumColorImages() <= 0 ) {
+		RB_VR_ClearBound( 1.0f );
 		return;
 	}
 	idImage *image = source->GetColorImage( 0 );
 	const int sourceWidth = source->GetWidth();
 	const int sourceHeight = source->GetHeight();
 	if ( image == NULL || sourceWidth <= 0 || sourceHeight <= 0 ) {
+		RB_VR_ClearBound( 1.0f );
 		return;
 	}
 
@@ -642,6 +710,7 @@ static void RB_VR_DrawMirror( void ) {
 	// (the Android window is single-sampled, so it can receive one)
 	const GLuint sourceFramebuffer = source->GetDeviceHandle();
 	if ( sourceFramebuffer == 0 ) {
+		RB_VR_ClearBound( 1.0f );
 		return;
 	}
 	const GLboolean scissorWasEnabled = glIsEnabled( GL_SCISSOR_TEST );
@@ -659,9 +728,11 @@ static void RB_VR_DrawMirror( void ) {
 	if ( scissorWasEnabled ) {
 		glEnable( GL_SCISSOR_TEST );
 	}
+	R_GLStateCache_InvalidateAll( "VR mirror blit" );
 	(void)image;
 #else
 	RB_VR_DrawImageRect( image, 0, 0, windowWidth, windowHeight, s0, t0, s1, t1 );
+	R_GLStateCache_InvalidateAll( "VR mirror draw" );
 #endif
 }
 
@@ -765,12 +836,17 @@ bool RB_VR_PresentFrame( void ) {
 		if ( rb_vrTarget != -1 ) {
 			RB_VR_FinishBoundTarget();
 			R_SetDefaultRenderTarget( tr.vrTargets[0] );
-			idRenderTexture::BindNull();
-			R_SetDefaultDrawAndReadBuffers();
-			glConfig.vidWidth = tr.vrFrame.screenWidth;
-			glConfig.vidHeight = tr.vrFrame.screenHeight;
+			if ( R_GetDefaultRenderTarget() == tr.vrTargets[0] ) {
+				R_SetDefaultRenderTargetPremultiplied( true );
+				idRenderTexture::BindNull();
+				R_SetDefaultDrawAndReadBuffers();
+				glConfig.vidWidth = tr.vrFrame.screenWidth;
+				glConfig.vidHeight = tr.vrFrame.screenHeight;
+			}
 		}
-		RB_VR_FinishBoundTarget();
+		if ( R_GetDefaultRenderTarget() == tr.vrTargets[0] && rb_vrCleared[0] ) {
+			RB_VR_FinishBoundTarget();
+		}
 		R_SetDefaultRenderTarget( NULL );
 		// a checkpoint's preview is the left eye, as in a headset
 		if ( tr.vrFrameResult.eyeRendered[0] && rb_vrCleared[1] && tr.vrTargets[1] != NULL ) {
@@ -780,6 +856,9 @@ bool RB_VR_PresentFrame( void ) {
 		rb_vrTarget = -2;
 		backEnd.renderTexture = NULL;
 		backEnd.feedbackRenderTexture = NULL;
+		return true;
+	}
+	if ( tr.takingScreenshot && !tr.tiledViewport[0] ) {
 		return true;
 	}
 	if ( rb_vrTarget == -2 ) {
@@ -793,12 +872,17 @@ bool RB_VR_PresentFrame( void ) {
 	if ( rb_vrTarget != -1 ) {
 		RB_VR_FinishBoundTarget();
 		R_SetDefaultRenderTarget( tr.vrTargets[0] );
-		idRenderTexture::BindNull();
-		R_SetDefaultDrawAndReadBuffers();
-		glConfig.vidWidth = tr.vrFrame.screenWidth;
-		glConfig.vidHeight = tr.vrFrame.screenHeight;
+		if ( R_GetDefaultRenderTarget() == tr.vrTargets[0] ) {
+			R_SetDefaultRenderTargetPremultiplied( true );
+			idRenderTexture::BindNull();
+			R_SetDefaultDrawAndReadBuffers();
+			glConfig.vidWidth = tr.vrFrame.screenWidth;
+			glConfig.vidHeight = tr.vrFrame.screenHeight;
+		}
 	}
-	RB_VR_FinishBoundTarget();
+	if ( R_GetDefaultRenderTarget() == tr.vrTargets[0] && rb_vrCleared[0] ) {
+		RB_VR_FinishBoundTarget();
+	}
 	R_SetDefaultRenderTarget( NULL );
 
 	// the virtual screen reaches its image only if the frame drew it and the
@@ -812,6 +896,8 @@ bool RB_VR_PresentFrame( void ) {
 			if ( !RB_VR_BlitToImage( tr.vrTargets[eye + 1], tr.vrFrame.eyeImages[eye], tr.vrFrame.eyeWidth, tr.vrFrame.eyeHeight ) ) {
 				tr.vrFrameResult.eyeRendered[eye] = false;
 			}
+		} else {
+			tr.vrFrameResult.eyeRendered[eye] = false;
 		}
 	}
 

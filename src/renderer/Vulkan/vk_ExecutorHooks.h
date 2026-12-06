@@ -106,6 +106,12 @@ bool				VK_Exec_ResolveRenderTargets( idRenderTexture *sourceRenderTexture,
 bool				VK_Exec_CaptureViewDepth( const viewDef_t *viewDef );
 
 VkPipelineLayout	VK_Exec_InteractionPipelineLayout( void );
+VkDescriptorSetLayout VK_Exec_SingleImageSetLayout( void );
+VkDescriptorSetLayout VK_Exec_InteractionUniformSetLayout( void );
+VkPipeline			VK_Exec_CreateRTShadowInteractionPipeline( VkShaderModule vertModule,
+							VkShaderModule fragModule, VkPipelineLayout layout, bool transparent );
+bool				VK_Exec_CaptureViewColor( const viewDef_t *viewDef );
+bool				VK_Exec_DrawFullViewTexture( const viewDef_t *viewDef, VkDescriptorSet imageSet );
 VkPipeline VK_Exec_ProbeEnvironmentPipeline( bool transparent );
 VkPipelineLayout VK_Exec_ProbeEnvironmentPipelineLayout();
 // Source-alpha variants of the interaction pipelines; shadowMode is
@@ -142,6 +148,17 @@ bool VK_Exec_PrepareHDRExposureReadback();
 bool VK_Exec_TestReadFloatImage( idImage *image, idList<float> &values );
 // Explicit console capture: submit/wait/resume without presenting a partial frame.
 bool VK_Exec_ReadLinearScreenshot( idImage *image, idList<float> &values );
+
+// --- HDR display output (VK-08) ---
+// This frame is composed for an HDR swapchain and encoded by the output pass.
+bool VK_HDROutput_Active( void );
+// The main view as the tone map left it (a CopyRender image of this frame):
+// the output pass expands its highlights above SDR white. A second main view
+// in the same frame withdraws the reference, and the frame presents at SDR levels.
+void VK_HDROutput_SetSceneReference( idImage *image );
+// Writes the next presented image, decoded to linear Rec. 709 nits, as a PFM.
+bool VK_HDROutput_QueueCapture( const char *fileName );
+void VK_HDROutput_PrintInfo( void );
 // Raw RGBA8 mip zero, normalized to the image API's bottom-up row order.
 bool VK_Exec_ReadImageScreenshot( idImage *image, idList<byte> &pixels );
 // One level of a volume or array, every slice or layer,
@@ -264,6 +281,9 @@ void				VK_DebugTools_PrintStencilReadback( const byte *stencil, int width, int 
 
 ===============================================================================
 */
+// Depth feedback captured for this view when no depth writes occurred since.
+idImage *			VK_Exec_CleanCurrentDepth( const viewDef_t *viewDef );
+
 bool			VK_Exec_SurfaceMirrored( const drawSurf_t *drawSurf );
 VkFrontFace		VK_Exec_CanonicalFrontFace();
 

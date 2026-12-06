@@ -41,7 +41,9 @@ DOOM III gold:	33
 // one fragment size for both address families, reports how early commands arrive, and in
 // the game's snapshots replaces the hit-confirm bit with a counter, sends other players'
 // velocity in 16 bits, a projectile's launch direction in 48 and an entity's check tag in 8.
-// The game reads multiview demos recorded with 41 (idGameLocal::IsDemoProtocolCompatible).
+// openQ4's 43 (0.16.0) changes only its Quake 4 game's messages (Horde snapshots, identity
+// and moderation, score plums, votes, announcer cues). openPR06's engine and Prey game send
+// 42's layout unchanged, so openPR06 stays on 42 and its 0.15.0 clients and servers still meet.
 const int ASYNC_PROTOCOL_MINOR		= 42;
 const int ASYNC_PROTOCOL_VERSION	= ( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR;
 #define MAJOR_VERSION(v) ( v >> 16 )
@@ -174,6 +176,9 @@ public:
 	static netadr_t			GetMasterAddress( void );
 							// look up again, at the next request, the masters that failed to resolve
 	static void				RetryMasterAddresses( void );
+							// a server-list source: slot 0, or another slot an earlier lookup
+							// resolved; never looks a name up itself
+	static bool				IsServerListMaster( const netadr_t from );
 	
 	static void				GetNETServers( );
 	

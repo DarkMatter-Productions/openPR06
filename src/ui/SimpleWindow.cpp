@@ -341,7 +341,7 @@ void idSimpleWindow::DrawBackground(const idRectangle &drawRect) {
 					}
 					dc->AdjustCoords( &drawX, &drawY, &drawW, &drawH );
 
-					renderSystem->SetColor( matColor );
+					dc->SetDrawColor( matColor, background );
 					dc->DrawStretchPic( drawX, drawY, drawW, drawH, s0, t0, s1, t1, background );
 					return;
 				}
@@ -391,7 +391,7 @@ void idSimpleWindow::DrawBackground(const idRectangle &drawRect) {
 					}
 					dc->AdjustCoords( &drawX, &drawY, &drawW, &drawH );
 
-					renderSystem->SetColor( matColor );
+					dc->SetDrawColor( matColor, background );
 					dc->DrawStretchPic( drawX, drawY, drawW, drawH, s0, t0, s1, t1, background );
 					return;
 				}
@@ -430,7 +430,7 @@ void idSimpleWindow::DrawBackground(const idRectangle &drawRect) {
 					}
 					dc->AdjustCoords( &drawX, &drawY, &drawW, &drawH );
 
-					renderSystem->SetColor( matColor );
+					dc->SetDrawColor( matColor, background );
 					dc->DrawStretchPic( drawX, drawY, drawW, drawH, s0, t0, s1, t1, background );
 					return;
 				}
@@ -438,8 +438,10 @@ void idSimpleWindow::DrawBackground(const idRectangle &drawRect) {
 
 			float scalex, scaley;
 			if ( flags & WIN_NATURALMAT ) {
-				scalex = drawRect.w / background->GetImageWidth();
-				scaley = drawRect.h / background->GetImageHeight();
+				const int imgW = background->GetImageWidth();
+				const int imgH = background->GetImageHeight();
+				scalex = ( imgW > 0 ) ? ( drawRect.w / imgW ) : matScalex;
+				scaley = ( imgH > 0 ) ? ( drawRect.h / imgH ) : matScaley;
 			} else {
 				scalex = matScalex;
 				scaley = matScaley;

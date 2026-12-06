@@ -129,6 +129,112 @@ void idGLStateCache::LegacyHandoffReset( const char *reason ) {
 	stats.legacyHandoffResets++;
 }
 
+void idGLStateCache::NotifyTextureDeleted( GLuint texture ) {
+	if ( texture == 0 ) {
+		return;
+	}
+	for ( int unit = 0; unit < GL_STATE_CACHE_MAX_TEXTURE_UNITS; ++unit ) {
+		for ( int slot = 0; slot < GL_STATE_CACHE_TEXTURE_TARGET_SLOTS; ++slot ) {
+			if ( textures[unit][slot].valid && textures[unit][slot].value == texture ) {
+				textures[unit][slot].valid = false;
+				textures[unit][slot].value = 0;
+			}
+		}
+	}
+}
+
+void idGLStateCache::NotifyFramebufferDeleted( GLuint fbo ) {
+	if ( fbo == 0 ) {
+		return;
+	}
+	if ( framebuffer.valid && framebuffer.value == fbo ) {
+		framebuffer.valid = false;
+		framebuffer.value = 0;
+	}
+	if ( readFramebuffer.valid && readFramebuffer.value == fbo ) {
+		readFramebuffer.valid = false;
+		readFramebuffer.value = 0;
+	}
+	if ( drawFramebuffer.valid && drawFramebuffer.value == fbo ) {
+		drawFramebuffer.valid = false;
+		drawFramebuffer.value = 0;
+	}
+}
+
+void idGLStateCache::NotifyBufferDeleted( GLuint buffer ) {
+	if ( buffer == 0 ) {
+		return;
+	}
+	cachedGLuint_t *targets[] = { &arrayBuffer, &elementArrayBuffer, &uniformBuffer, &shaderStorageBuffer, &drawIndirectBuffer };
+	for ( size_t i = 0; i < sizeof( targets ) / sizeof( targets[0] ); ++i ) {
+		if ( targets[i]->valid && targets[i]->value == buffer ) {
+			targets[i]->valid = false;
+			targets[i]->value = 0;
+		}
+	}
+	for ( int i = 0; i < GL_STATE_CACHE_MAX_BUFFER_BINDINGS; ++i ) {
+		if ( uniformBufferBase[i].valid && uniformBufferBase[i].buffer == buffer ) {
+			memset( &uniformBufferBase[i], 0, sizeof( uniformBufferBase[i] ) );
+		}
+		if ( shaderStorageBufferBase[i].valid && shaderStorageBufferBase[i].buffer == buffer ) {
+			memset( &shaderStorageBufferBase[i], 0, sizeof( shaderStorageBufferBase[i] ) );
+		}
+	}
+}
+
+void idGLStateCache::NotifyProgramDeleted( GLuint prog ) {
+	if ( prog != 0 && program.valid && program.value == prog ) {
+		program.valid = false;
+		program.value = 0;
+	}
+}
+
+void idGLStateCache::NotifyVertexArrayDeleted( GLuint vao ) {
+	if ( vao != 0 && vertexArray.valid && vertexArray.value == vao ) {
+		vertexArray.valid = false;
+		vertexArray.value = 0;
+	}
+}
+
+bool idGLStateCache::TryGetProgram( GLuint &outProgram ) const {
+	if ( !program.valid ) {
+		return false;
+	}
+	outProgram = program.value;
+	return true;
+}
+
+bool idGLStateCache::TryGetBufferBase( GLenum target, GLuint index, GLuint &outBuffer, GLintptr &outOffset, GLsizeiptr &outSize, bool &outRange ) const {
+	if ( index >= GL_STATE_CACHE_MAX_BUFFER_BINDINGS ) {
+		return false;
+	}
+	const cachedBufferBaseBinding_t *slot = NULL;
+	if ( target == GL_UNIFORM_BUFFER ) {
+		slot = &uniformBufferBase[index];
+	} else if ( target == GL_SHADER_STORAGE_BUFFER ) {
+		slot = &shaderStorageBufferBase[index];
+	} else {
+		return false;
+	}
+	if ( !slot->valid ) {
+		return false;
+	}
+	outBuffer = slot->buffer;
+	outOffset = slot->offset;
+	outSize = slot->size;
+	outRange = slot->range;
+	return true;
+}
+
+void idGLStateCache::SyncActiveTextureUnit( int unit ) {
+	if ( unit >= 0 && unit < GL_STATE_CACHE_MAX_TEXTURE_UNITS ) {
+		activeTextureValid = true;
+		activeTextureUnit = unit;
+	} else {
+		activeTextureValid = false;
+	}
+}
+
 void idGLStateCache::RecordHit( void ) {
 	stats.hits++;
 }
@@ -180,6 +286,23 @@ int idGLStateCache::TextureTargetSlot( GLenum target ) const {
 }
 
 static bool R_GLStateCache_TextureTargetSupported( GLenum target ) {
+	if ( glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES ) {
+		switch ( target ) {
+		case GL_TEXTURE_1D:
+		case GL_TEXTURE_1D_ARRAY:
+		case GL_TEXTURE_RECTANGLE:
+			return false;
+		case GL_TEXTURE_2D_MULTISAMPLE:
+			return glConfig.backendCaps.glVersion >= 3.1f;
+		case GL_TEXTURE_BUFFER:
+		case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+			return glConfig.backendCaps.glVersion >= 3.2f;
+		case GL_TEXTURE_CUBE_MAP_ARRAY:
+			return glConfig.backendCaps.glVersion >= 3.2f || GLEW_ARB_texture_cube_map_array;
+		default:
+			return true;
+		}
+	}
 	if ( target == GL_TEXTURE_CUBE_MAP_ARRAY ) {
 		return glConfig.backendCaps.glVersion >= 4.0f || GLEW_ARB_texture_cube_map_array;
 	}

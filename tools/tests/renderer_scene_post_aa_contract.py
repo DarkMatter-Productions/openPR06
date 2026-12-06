@@ -82,9 +82,10 @@ def main() -> int:
         "SetPostProcessSourceColorSpace( idVec4( 0.0f, 2.2f, 0.0f, 0.0f ) );",
         "SetPostProcessSMAAQuality( R_ScenePostAAQuality( r_postAA.GetInteger() ) );",
         "SetPostProcessSourceSize( width, height );",
-        "BindRenderTexture( scenePostAATargets[1], NULL );",
-        "edgeMaterial );",
+        # openQ4's ping-pong (FPS-08): edges into Albedo0, weights into Albedo1
         "BindRenderTexture( scenePostAATargets[0], NULL );",
+        "edgeMaterial );",
+        "BindRenderTexture( scenePostAATargets[1], NULL );",
         "weightsMaterial );",
         "BindRenderTexture( NULL, NULL );",
         "ClearRenderTarget( false, true, 1.0f, 0.0f, 0.0f, 0.0f );",
@@ -110,8 +111,8 @@ def main() -> int:
     # the materials it draws, precached before the precache window closes
     init_materials = body(init, "void R_InitMaterials( void )")
     for name, sampled in (("postprocess/smaa_edge", "_postProcessAlbedo2"),
-                          ("postprocess/smaa_weights", "_postProcessAlbedo1"),
-                          ("postprocess/smaa_blend", "_postProcessAlbedo0")):
+                          ("postprocess/smaa_weights", "_postProcessAlbedo0"),
+                          ("postprocess/smaa_blend", "_postProcessAlbedo1")):
         require(f'declManager->FindMaterial( "{name}", false );' in init_materials, f"R_InitMaterials does not precache {name}")
         block = re.search(r"^" + re.escape(name) + r"\s*\{(.*?)^\}", materials, re.S | re.M)
         require(block is not None and sampled in block.group(1), f"{name} no longer samples {sampled}")

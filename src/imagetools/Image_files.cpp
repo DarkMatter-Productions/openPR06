@@ -111,9 +111,17 @@ R_WriteTGA
 ================
 */
 bool R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical, const char * basePath ) {
+	if ( data == NULL || width <= 0 || height <= 0 || width > 65535 || height > 65535 ) {
+		return false;
+	}
+	const int64 pixelBytes64 = static_cast<int64>( width ) * static_cast<int64>( height ) * 4;
+	const int64 bufferSize64 = pixelBytes64 + 18;
+	if ( bufferSize64 <= 18 || bufferSize64 > idMath::INT_MAX ) {
+		return false;
+	}
 	byte	*buffer;
 	int		i;
-	int		bufferSize = width*height*4 + 18;
+	const int bufferSize = static_cast<int>( bufferSize64 );
 	int     imgStart = 18;
 
 	idTempArray<byte> buf( bufferSize );
@@ -406,27 +414,36 @@ static void LoadTGA( const char *name, byte **pic, int *width, int *height, ID_T
 	}
 
 	if ( targa_header.image_type != 2 && targa_header.image_type != 10 && targa_header.image_type != 3 ) {
+		R_FreeImageSourceFile( buffer );
 		common->Error( "LoadTGA( %s ): Only type 2 (RGB), 3 (gray), and 10 (RGB) TGA images supported\n", name );
 	}
 
 	if ( targa_header.colormap_type != 0 ) {
+		R_FreeImageSourceFile( buffer );
 		common->Error( "LoadTGA( %s ): colormaps not supported\n", name );
 	}
 
 	if ( ( targa_header.pixel_size != 32 && targa_header.pixel_size != 24 ) && targa_header.image_type != 3 ) {
+		R_FreeImageSourceFile( buffer );
 		common->Error( "LoadTGA( %s ): Only 32 or 24 bit images supported (no colormaps)\n", name );
+	}
+
+	if ( targa_header.image_type == 3 && targa_header.pixel_size != 8 ) {
+		R_FreeImageSourceFile( buffer );
+		common->Error( "LoadTGA( %s ): Only 8 bit grayscale TGA images supported\n", name );
 	}
 
 	// width * height * 4 can overflow a 32-bit int on crafted headers, wrapping the
 	// allocation below while the decode loops still write the full extent
-	if ( (int64)targa_header.width * targa_header.height * 4 > 0x7FFFFFFF ) {
+	if ( targa_header.width == 0 || targa_header.height == 0 || (int64)targa_header.width * targa_header.height * 4 > 0x7FFFFFFF ) {
 		R_FreeImageSourceFile( buffer );
-		common->Error( "LoadTGA( %s ): dimensions too large (%i x %i)\n", name, targa_header.width, targa_header.height );
+		common->Error( "LoadTGA( %s ): invalid dimensions (%i x %i)\n", name, targa_header.width, targa_header.height );
 	}
 
 	if ( targa_header.image_type == 2 || targa_header.image_type == 3 ) {
 		numBytes = targa_header.width * targa_header.height * ( targa_header.pixel_size >> 3 );
 		if ( numBytes > fileSize - 18 - targa_header.id_length ) {
+			R_FreeImageSourceFile( buffer );
 			common->Error( "LoadTGA( %s ): incomplete file\n", name );
 		}
 	}
@@ -611,9 +628,7 @@ static void LoadTGA( const char *name, byte **pic, int *width, int *height, ID_T
 	}
 
 	if ( (targa_header.attributes & (1<<5)) ) {			// image flp bit
-		if ( width != NULL && height != NULL ) {
-			R_VerticalFlip( *pic, *width, *height );
-		}
+		R_VerticalFlip( *pic, columns, rows );
 	}
 
 	R_FreeImageSourceFile( buffer );
@@ -677,7 +692,7 @@ static void LoadJPG( const char *filename, unsigned char **pic, int *width, int 
 		if ( imageFileTape != NULL ) {
 			void *raw = NULL;
 			len = R_ReadImageSourceFile( filename, pic ? &raw : NULL, timestamp );
-			if ( len < 0 || !pic ) {
+			if ( len <= 0 || !pic || len > 0x7FFFFFFF - 4096 ) {
 				R_FreeImageSourceFile( raw );
 				return;
 			}
@@ -699,6 +714,11 @@ static void LoadJPG( const char *filename, unsigned char **pic, int *width, int 
 		if ( !pic ) {
 			fileSystem->CloseFile( f );
 			return;	// just getting timestamp
+		}
+		if ( len <= 0 || len > 0x7FFFFFFF - 4096 ) {
+			fileSystem->CloseFile( f );
+			common->Warning( "LoadJPG( %s ): invalid file length (%i)\n", filename, len );
+			return;
 		}
 		// Only the 4096-byte tail needs zeroing (fill_input_buffer over-reads
 		// past the payload); the body is fully overwritten by the read. Zeroing
@@ -746,10 +766,10 @@ static void LoadJPG( const char *filename, unsigned char **pic, int *width, int 
    */
 
   /* Step 4: set parameters for decompression */
-
-  /* In this example, we don't need to change any of the defaults set by
-   * jpeg_read_header(), so we do nothing here.
-   */
+  // Expand grayscale/YCbCr inputs into 4-component RGBA (vendored jpeg-6 uses RGB_PIXELSIZE=4).
+  if ( cinfo.jpeg_color_space == JCS_GRAYSCALE || cinfo.jpeg_color_space == JCS_YCbCr ) {
+    cinfo.out_color_space = JCS_RGB;
+  }
 
   /* Step 5: Start decompressor */
 
@@ -765,27 +785,33 @@ static void LoadJPG( const char *filename, unsigned char **pic, int *width, int 
    * In this example, we need to make an output work buffer of the right size.
    */ 
   /* JSAMPLEs per row in output buffer */
-  row_stride = cinfo.output_width * cinfo.output_components;
-
-  if (cinfo.output_components!=4) {
-		common->DWarning( "JPG %s is unsupported color depth (%d)",
-			filename, cinfo.output_components);
+  if ( cinfo.output_components != 4 ) {
+		common->Warning( "LoadJPG( %s ): unsupported color depth (%d)\n",
+			filename, cinfo.output_components );
+		jpeg_destroy_decompress( &cinfo );
+		Mem_Free( fbuffer );
+		return;
   }
   // output_width/height are JDIMENSION (unsigned); the product * 4 wraps a
   // 32-bit computation before widening to the allocation size, so the scanline
   // loop below would then write far past a tiny buffer. Reject oversize
   // dimensions up front, mirroring the TGA loader (libjpeg permits dimensions
   // well beyond 2^31/4 pixels, so this is reachable on crafted files).
-  if ( (int64)cinfo.output_width * cinfo.output_height * 4 > 0x7FFFFFFF ) {
+  if ( cinfo.output_width == 0 || cinfo.output_height == 0 || (int64)cinfo.output_width * cinfo.output_height * 4 > 0x7FFFFFFF ) {
 		jpeg_destroy_decompress( &cinfo );
 		Mem_Free( fbuffer );
-		common->Error( "LoadJPG( %s ): dimensions too large (%i x %i)\n", filename, cinfo.output_width, cinfo.output_height );
+		common->Error( "LoadJPG( %s ): invalid dimensions (%i x %i)\n", filename, cinfo.output_width, cinfo.output_height );
   }
+  row_stride = cinfo.output_width * cinfo.output_components;
   out = (byte *)R_StaticAlloc(cinfo.output_width*cinfo.output_height*4);
 
   *pic = out;
-  *width = cinfo.output_width;
-  *height = cinfo.output_height;
+  if ( width ) {
+    *width = cinfo.output_width;
+  }
+  if ( height ) {
+    *height = cinfo.output_height;
+  }
 
   /* Step 6: while (scan lines remain to be read) */
   /*           jpeg_read_scanlines(...); */
@@ -2885,7 +2911,8 @@ static void LoadDDS( const char *name, byte **pic, int *width, int *height, ID_T
 	const uint32 pixelFormatFlags = R_ReadLittleUInt32( buffer + 80 );
 	const uint32 fourCC = R_ReadLittleUInt32( buffer + 84 );
 
-	if ( ddsWidth == 0 || ddsHeight == 0 || ( pixelFormatFlags & ( DDS_PIXELFORMAT_FOURCC | DDS_PIXELFORMAT_RGB ) ) == 0 ) {
+	if ( ddsWidth == 0 || ddsHeight == 0 || ddsWidth > 65536u || ddsHeight > 65536u ||
+		 ( pixelFormatFlags & ( DDS_PIXELFORMAT_FOURCC | DDS_PIXELFORMAT_RGB ) ) == 0 ) {
 		R_FreeImageSourceFile( buffer );
 		return;
 	}
@@ -2940,13 +2967,13 @@ static void LoadDDS( const char *name, byte **pic, int *width, int *height, ID_T
 		blockSize = 16;
 		compression = DDS_COMPRESSION_DXT3;
 		dataOffset = dxt3Offset;
-	} else if ( fourCC == R_MakeFourCC( 'D', 'X', 'T', '1' ) ) {
+	} else if ( ( pixelFormatFlags & DDS_PIXELFORMAT_FOURCC ) != 0 && fourCC == R_MakeFourCC( 'D', 'X', 'T', '1' ) ) {
 		blockSize = 8;
 		compression = DDS_COMPRESSION_DXT1;
-	} else if ( fourCC == R_MakeFourCC( 'D', 'X', 'T', '5' ) ) {
+	} else if ( ( pixelFormatFlags & DDS_PIXELFORMAT_FOURCC ) != 0 && fourCC == R_MakeFourCC( 'D', 'X', 'T', '5' ) ) {
 		blockSize = 16;
 		compression = DDS_COMPRESSION_DXT5;
-	} else if ( fourCC == R_MakeFourCC( 'R', 'X', 'G', 'B' ) ) {
+	} else if ( ( pixelFormatFlags & DDS_PIXELFORMAT_FOURCC ) != 0 && fourCC == R_MakeFourCC( 'R', 'X', 'G', 'B' ) ) {
 		blockSize = 16;
 		compression = DDS_COMPRESSION_DXT5;
 		storedRXGBNormalMap = true;
@@ -2995,7 +3022,24 @@ static void LoadDDS( const char *name, byte **pic, int *width, int *height, ID_T
 		decoder.DecompressImageDXT5( buffer + dataOffset, decodedRgba, paddedWidth, paddedHeight );
 		R_WriteDXT3Alpha( buffer + dataOffset, decodedRgba, paddedWidth, paddedHeight );
 	} else if ( storedRXGBNormalMap || decodeRXGBNormalMap ) {
-		decoder.DecompressNormalMapDXT5( buffer + dataOffset, decodedRgba, paddedWidth, paddedHeight );
+		// Quake 4 RXGB DXT5 normal maps store standard DXT5 color/alpha blocks with
+		// X in alpha, Y in green, and Z (or 0) in blue — not Doom 3 BFG's rotated-normal encoding.
+		decoder.DecompressImageDXT5( buffer + dataOffset, decodedRgba, paddedWidth, paddedHeight );
+		for ( int64 i = 0; i < (int64)paddedWidth * paddedHeight; i++ ) {
+			const byte nxByte = decodedRgba[i * 4 + 3];
+			const byte nyByte = decodedRgba[i * 4 + 1];
+			byte nzByte = decodedRgba[i * 4 + 2];
+			if ( nzByte == 0 ) {
+				const float nx = ( nxByte * ( 2.0f / 255.0f ) ) - 1.0f;
+				const float ny = ( nyByte * ( 2.0f / 255.0f ) ) - 1.0f;
+				const float nz2 = 1.0f - nx * nx - ny * ny;
+				const float nz = ( nz2 > 0.0f ) ? idMath::Sqrt( nz2 ) : 0.0f;
+				nzByte = idMath::Ftob( ( nz * 0.5f + 0.5f ) * 255.0f );
+			}
+			decodedRgba[i * 4 + 0] = nxByte;
+			decodedRgba[i * 4 + 2] = nzByte;
+			decodedRgba[i * 4 + 3] = 255;
+		}
 	} else {
 		decoder.DecompressImageDXT5( buffer + dataOffset, decodedRgba, paddedWidth, paddedHeight );
 	}
@@ -3276,14 +3320,16 @@ bool R_LoadCubeImages( const char *imgName, cubeFiles_t extensions, byte *pics[6
 	for ( i = 0 ; i < 6 ; i++ ) {
 		idStr::snPrintf( fullName, sizeof( fullName ), "%s%s", imgName, sides[i] );
 
-		ID_TIME_T thisTime;
+		ID_TIME_T thisTime = FILE_NOT_FOUND_TIMESTAMP;
+		width = 0;
+		height = 0;
 		if ( !pics ) {
 			// just checking timestamps
 			R_LoadImageProgram( fullName, NULL, &width, &height, &thisTime );
 		} else {
 			R_LoadImageProgram( fullName, &pics[i], &width, &height, &thisTime );
 		}
-		if ( thisTime == FILE_NOT_FOUND_TIMESTAMP || (pics && !pics[i]) ) {
+		if ( thisTime == FILE_NOT_FOUND_TIMESTAMP || ( pics && !pics[i] ) ) {
 			break;
 		}
 		if ( i == 0 ) {

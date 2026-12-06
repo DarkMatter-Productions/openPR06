@@ -161,6 +161,9 @@ public:
 	void				Shutdown( );
 
 	void				ApplyFilter( );
+	// A reply's ApplyFilter, at most once per SERVER_SCAN_FILTER_INTERVAL_MSEC
+	// while replies stream in; RunFrame applies one still pending.
+	void				RequestFilter( );
 
 						// there is an internal toggle, call twice with same sort to switch
 	void				SetSorting( serverSort_t sort );
@@ -233,6 +236,11 @@ private:
 	serverSort_t		m_sort;
 	bool				m_sortAscending;
 	idList<int>			m_sortedServers;	// use ascending for the walking order
+	idList<int>			m_visibleServers;	// cached filtered view in display order
+	int					m_visibleRevision;	// revision when m_visibleServers was built
+	int					lastHoverRow;		// cached hover row to avoid per-frame scans
+	bool				m_filterPending;	// a reply arrived since the list was last filtered
+	int					m_lastFilterTime;	// Sys_Milliseconds() of the last ApplyFilter
 
 	idStr				screenshot;
 	idStr				playerSearch;		// see SetPlayerSearch

@@ -273,6 +273,12 @@ static bool AsyncClient_IsSafeDownloadPath( const char *path ) {
 }
 
 static void AsyncClient_CloseBackgroundDownloadFile( backgroundDownload_t &download ) {
+	if ( !download.completed.load() ) {
+		download.url.status.store( DL_ABORTING );
+		while ( !download.completed.load() ) {
+			Sys_Sleep( 10 );
+		}
+	}
 	idFile *file = download.f;
 	download.f = NULL;
 	if ( file != NULL ) {
@@ -301,6 +307,7 @@ idAsyncClient::idAsyncClient
 idAsyncClient::idAsyncClient( void ) {
 	guiNetMenu = NULL;
 	resumeReconnectTime = 0;
+	hasSavedSyncedCVars = false;
 	Clear();
 }
 
@@ -445,10 +452,27 @@ void idAsyncClient::Clear( void ) {
 
 /*
 ==================
+idAsyncClient::RestoreSyncedCVars
+==================
+*/
+void idAsyncClient::RestoreSyncedCVars( void ) {
+	if ( !hasSavedSyncedCVars ) {
+		return;
+	}
+	if ( cvarSystem != NULL ) {
+		cvarSystem->SetCVarsFromDictByFlags( savedSyncedCVars, CVAR_NETWORKSYNC );
+	}
+	savedSyncedCVars.Clear();
+	hasSavedSyncedCVars = false;
+}
+
+/*
+==================
 idAsyncClient::Shutdown
 ==================
 */
 void idAsyncClient::Shutdown( void ) {
+	RestoreSyncedCVars();
 	guiNetMenu = NULL;
 	backgroundDownload.url.url.Clear();
 	dlList.Clear();
@@ -669,6 +693,8 @@ void idAsyncClient::DisconnectFromServer( void ) {
 		// if we were actually connected, clear the pure list
 		fileSystem->ClearPureChecksums();
 
+		// OPENPR06-GATED(D9): Prey's v7 idGame has no rcon admin page to reset.
+
 		// send reliable disconnect to server
 		msg.Init( msgBuf, sizeof( msgBuf ) );
 		msg.WriteByte( CLIENT_RELIABLE_MESSAGE_DISCONNECT );
@@ -687,11 +713,55 @@ void idAsyncClient::DisconnectFromServer( void ) {
 	}
 
 	if ( clientState != CS_PURERESTART ) {
+		if ( clientState >= CS_CONNECTED ) {
+			// openQ4: leaving a server resets the per-session join choice so the
+			// next fresh connection presents the Welcome screen cleanly, whereas
+			// map changes on the same server keep ui_joined intact (MMREX).
+			cvarSystem->SetCVarBool( "ui_joined", false );
+		}
 		channel.Shutdown();
 		clientState = CS_DISCONNECTED;
 	}
 
 	active = false;
+	RestoreSyncedCVars();
+
+	// Reset transient per-connection state while preserving serverAddress for reconnect.
+	clientPrediction = 0;
+	clientPredictTime = 0;
+	memset( connectCandidates, 0, sizeof( connectCandidates ) );
+	connectCandidateCount = 0;
+	connectCandidateIndex = 0;
+	connectChallengesSent = 0;
+	connectInfoRequests = 0;
+	connectProtocolKnown = false;
+	connectChallengeDeferred = false;
+	deferredServerInfo = false;
+	serverId = 0;
+	serverChallenge = 0;
+	serverMessageSequence = 0;
+	resumeProbeTime = -1;
+	snapshotGameFrame = 0;
+	snapshotGameTime = 0;
+	snapshotSequence = 0;
+	gameInitId = GAME_INIT_ID_INVALID;
+	gameFrame = 0;
+	gameTimeResidual = 0;
+	gameTime = 0;
+	predictionMargin.Clear();
+	usercmdsSentThisFrame = 0;
+	memset( userCmds, 0, sizeof( userCmds ) );
+	AsyncClient_CloseBackgroundDownloadFile( backgroundDownload );
+	backgroundDownload.completed = true;
+	backgroundDownload.url.expectedSize = 0;
+	backgroundDownload.url.url.Clear();
+	dlList.Clear();
+	dlRequest = -1;
+	dlCount = -1;
+	memset( dlChecksums, 0, sizeof( int ) * MAX_PURE_PAKS );
+	currentDlSize = 0;
+	totalDlSize = 0;
+	guiNetMenu = NULL;
 }
 
 /*
@@ -826,8 +896,15 @@ void idAsyncClient::GetNETServers( void ) {
 	// openQ4 MP-19: the HTTPS list as well, where the player has one; the two merge
 	serverListFallback.Start( cvarSystem->GetCVarString( "net_serverListUrl" ) );
 
-	netadr_t adr;
-	if ( idAsyncNetwork::GetMasterAddress( 0, adr ) ) {
+	// Every configured master, not slot 0 alone: net_master1..4 used to reach
+	// only the server's heartbeats, so a player could add a master but never
+	// see its list (found by openQ4-ios). IsServerListMaster accepts the
+	// replies; duplicate addresses merge in the list.
+	for ( int masterIndex = 0; masterIndex < MAX_MASTER_SERVERS; masterIndex++ ) {
+		netadr_t adr;
+		if ( !idAsyncNetwork::GetMasterAddress( masterIndex, adr ) ) {
+			continue;
+		}
 		clientPort.SendPacket( adr, msg.GetData(), msg.GetSize() );
 
 		// Ask for the address-family tagged list as well. A master that does
@@ -1920,6 +1997,13 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 					AsyncClient_StopAfterProtocolError();
 					return;
 				}
+				if ( !hasSavedSyncedCVars ) {
+					const idDict *localSynced = cvarSystem->MoveCVarsToDict( CVAR_NETWORKSYNC );
+					if ( localSynced != NULL ) {
+						savedSyncedCVars = *localSynced;
+						hasSavedSyncedCVars = true;
+					}
+				}
 				cvarSystem->SetCVarsFromDictByFlags( info, CVAR_NETWORKSYNC );
 				if ( !idAsyncNetwork::AreCheatsEnabled() ) {
 					cvarSystem->ResetFlaggedVariables( CVAR_CHEAT );
@@ -2042,6 +2126,20 @@ void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const 
 	// NOTE: we could read the pure list from the server at the same time and set it up for the restart
 	// ( if the client can restart directly with the right pak order, then we avoid an extra reloadEngine later.. )
 	if ( otherGameDirectory ) {
+		// openQ4 MP-26: a Horde server that runs over The Awakening shares its
+		// decls, entity numbering and pure packs with every client, so a client
+		// without The Awakening cannot follow it. Refuse with the reason, as
+		// for a Doom 3 server running an expansion the client lacks.
+		if ( ( !idStr::Icmp( serverGameBase, "q4xbase" ) || !idStr::Icmp( serverGame, "q4xbase" ) ) &&
+			 !fileSystem->GetAwakeningContentInfo().ready ) {
+			const char *reason = common->GetLanguageDict()->GetString( "#str_41424" );
+			common->Printf( "%s\n", reason );
+			ClearPendingPackets();
+			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "disconnect" );
+			session->MessageBox( MSG_OK, reason, common->GetLanguageDict()->GetString( "#str_41425" ), false );
+			return;
+		}
+
 		// bug #189 - if the server is running ROE and ROE is not locally installed, refuse to connect or we might crash
 		if ( !fileSystem->HasD3XP() && ( !idStr::Icmp( serverGameBase, "d3xp" ) || !idStr::Icmp( serverGame, "d3xp" ) ) ) {
 			common->Printf( "The server is running an expansion pack that is not installed on this client. Aborting the connection..\n" );
@@ -2058,13 +2156,19 @@ void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const 
 			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
 			return;
 		}
+		// The Awakening is not a mod; its readiness is checked above (MP-26)
 		if ( serverGame[ 0 ] &&
 			 idStr::Icmp( serverGame, BASE_GAMEDIR ) &&
+			 idStr::Icmp( serverGame, "q4xbase" ) &&
 			 !fileSystem->GetModInfo( serverGame, modInfo, &modReason ) ) {
 			common->Printf( "The server requires mod '%s', but it is not runnable on this client: %s\n", serverGame, modReason.c_str() );
 			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
 			return;
 		}
+
+		// openQ4 MP-26: following a Horde server over The Awakening; the
+		// multiplayer reload keeps it mounted (FS_MultiplayerAwakeningAllowed)
+		cvarSystem->SetCVarBool( "net_serverAwakening", !idStr::Icmp( serverGameBase, "q4xbase" ) || !idStr::Icmp( serverGame, "q4xbase" ) );
 
 		common->Printf( "The server is running a different mod (%s-%s). Restarting..\n", serverGameBase, serverGame );
 		cvarSystem->SetCVarString( "fs_game_base", serverGameBase );
@@ -2368,8 +2472,10 @@ void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &ms
 			return;
 		}
 	}
-	guiNetMenu->SetStateString( "status", string );
-	guiNetMenu->StateChanged( com_frameTime );
+	if ( guiNetMenu != NULL ) {
+		guiNetMenu->SetStateString( "status", string );
+		guiNetMenu->StateChanged( com_frameTime );
+	}
 	// openQ4: a server sends a denial or a bad-challenge notice only in answer to a
 	// connection request. An out-of-band packet needs nothing but the server's address
 	// on it, so past the handshake these are printed and not obeyed: one forged packet
@@ -2379,8 +2485,10 @@ void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &ms
 		if ( game_opcode == ALLOW_BADPASS ) {
 			retpass = session->MessageBox( MSG_PROMPT, common->GetLanguageDict()->GetString ( "#str_04321" ), string, true, "passprompt_ok" );
 			ClearPendingPackets();
-			guiNetMenu->SetStateString( "status",  common->GetLanguageDict()->GetString ( "#str_04322" ));
-			guiNetMenu->StateChanged( com_frameTime );
+			if ( guiNetMenu != NULL ) {
+				guiNetMenu->SetStateString( "status",  common->GetLanguageDict()->GetString ( "#str_04322" ));
+				guiNetMenu->StateChanged( com_frameTime );
+			}
 			if ( retpass ) {
 				// #790
 				cvarSystem->SetCVarString( "password", "" );
@@ -2405,7 +2513,7 @@ idAsyncClient::ProcessServersListMessage
 ==================
 */
 void idAsyncClient::ProcessServersListMessage( const netadr_t from, const idBitMsg &msg ) {
-	if ( !Sys_CompareNetAdrBase( idAsyncNetwork::GetMasterAddress(), from ) ) {
+	if ( !idAsyncNetwork::IsServerListMaster( from ) ) {
 		common->DPrintf( "received a server list from %s - not a valid master\n", Sys_NetAdrToString( from ) );
 		return;
 	}
@@ -2433,7 +2541,7 @@ assembled from explicit bytes rather than read as a short.
 ==================
 */
 void idAsyncClient::ProcessServersListExtMessage( const netadr_t from, const idBitMsg &msg ) {
-	if ( !Sys_CompareNetAdrBase( idAsyncNetwork::GetMasterAddress(), from ) ) {
+	if ( !idAsyncNetwork::IsServerListMaster( from ) ) {
 		common->DPrintf( "received an extended server list from %s - not a valid master\n", Sys_NetAdrToString( from ) );
 		return;
 	}
@@ -2712,20 +2820,21 @@ void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 		return;
 	}
 
-	// from master server:
+	// server lists, from any master the list query asked
+	if ( idStr::Icmp( string, "servers" ) == 0 || idStr::Icmp( string, "serversExt" ) == 0 ) {
+		if ( idAsyncNetwork::IsServerListMaster( from ) ) {
+			if ( idStr::Icmp( string, "servers" ) == 0 ) {
+				ProcessServersListMessage( from, msg );
+			} else {
+				// extended, address-family tagged server list
+				ProcessServersListExtMessage( from, msg );
+			}
+			return;
+		}
+	}
+
+	// from the authorizing master (slot 0) only:
 	if ( Sys_CompareNetAdrBase( from, idAsyncNetwork::GetMasterAddress( ) ) ) {
-		// server list
-		if ( idStr::Icmp( string, "servers" ) == 0 ) {
-			ProcessServersListMessage( from, msg );
-			return;
-		}
-
-		// extended, address-family tagged server list
-		if ( idStr::Icmp( string, "serversExt" ) == 0 ) {
-			ProcessServersListExtMessage( from, msg );
-			return;
-		}
-
 		if ( idStr::Icmp( string, "authKey" ) == 0 ) {
 			ProcessAuthKeyMessage( from, msg );
 			return;
@@ -3320,6 +3429,10 @@ void idAsyncClient::HandleDownloads( void ) {
 					progress_end = 100;
 				}
 				session->DownloadProgressBox( &backgroundDownload, dltitle, progress_start, progress_end );
+				if ( dlList.Num() == 0 ) {
+					AsyncClient_CloseBackgroundDownloadFile( backgroundDownload );
+					return;
+				}
 				if ( backgroundDownload.url.status == DL_DONE ) {				
 					idFile		*saveas;
 					const int	CHUNK_SIZE = 1024 * 1024;
@@ -3372,8 +3485,8 @@ void idAsyncClient::HandleDownloads( void ) {
 					common->Printf( "saved as %s\n", finalPath.c_str() );
 					Mem_Free( buf );
 					
-					// add that file to our paks list
-					checksum = fileSystem->AddZipFile( dlList[ 0 ].filename );
+					// verify the checksum before mounting the pk4 on searchPaths
+					checksum = FS_AddVerifiedZipFile( dlList[ 0 ].filename, dlList[ 0 ].checksum );
 
 					// verify the checksum to be what the server says
 					if ( !checksum || checksum != dlList[ 0 ].checksum ) {
@@ -3473,13 +3586,18 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 			sys->OpenURL( buf, true );
 		}
 	} else if ( infoType == SERVER_DL_LIST ) {
+		// Copy the pending request metadata before disconnecting because
+		// disconnect invokes Clear(), which resets dlCount and dlChecksums.
+		const int requestedDlCount = dlCount;
+		int requestedChecksums[ MAX_PURE_PAKS ];
+		memcpy( requestedChecksums, dlChecksums, sizeof( requestedChecksums ) );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "disconnect" );
 		if ( dlList.Num() ) {
 			common->Warning( "tried to process a download list while already busy downloading things" );
 			return;
 		}
-		if ( dlCount < 0 || dlCount > MAX_PURE_PAKS ) {
-			common->Warning( "bad download count %d from pending request", dlCount );
+		if ( requestedDlCount < 0 || requestedDlCount > MAX_PURE_PAKS ) {
+			common->Warning( "bad download count %d from pending request", requestedDlCount );
 			return;
 		}
 		// read the URLs, check against what we requested, prompt for download
@@ -3488,16 +3606,31 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 		do {
 			pakIndex++;
 			pakDl = msg.ReadByte();
-			if ( pakDl != SERVER_PAK_END && pakIndex >= dlCount ) {
+			if ( msg.IsReadOverflowed() ) {
+				common->Warning( "truncated download info message from server; download list ignored" );
+				dlList.Clear();
+				return;
+			}
+			if ( pakDl != SERVER_PAK_END && pakIndex >= requestedDlCount ) {
 				common->Warning( "server sent more download entries than requested" );
 				dlList.Clear();
 				return;
 			}
 			if ( pakDl == SERVER_PAK_YES ) {
+				if ( requestedChecksums[ pakIndex ] == 0 ) {
+					common->Warning( "server offered an unsolicited download entry at index %d; download list ignored", pakIndex );
+					dlList.Clear();
+					return;
+				}
 				if ( pakIndex == 0 ) {
 					gotGame = true;
 				}
 				msg.ReadString( buf, MAX_STRING_CHARS );
+				if ( msg.IsReadOverflowed() ) {
+					common->Warning( "truncated download filename from server; download list ignored" );
+					dlList.Clear();
+					return;
+				}
 				if ( !AsyncClient_IsSafeDownloadPath( buf ) ) {
 					common->Warning( "server sent unsafe download path '%s'; download list ignored", buf );
 					dlList.Clear();
@@ -3505,6 +3638,11 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 				}
 				entry.filename = buf;
 				msg.ReadString( buf, MAX_STRING_CHARS );
+				if ( msg.IsReadOverflowed() ) {
+					common->Warning( "truncated download URL from server; download list ignored" );
+					dlList.Clear();
+					return;
+				}
 				if ( !idURLPolicy::IsAllowedHTTPURL( buf ) ) {
 					common->Warning( "server supplied a package URL outside the bounded HTTP/HTTPS policy; download list ignored" );
 					dlList.Clear();
@@ -3512,26 +3650,36 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 				}
 				entry.url = buf;
 				entry.size = msg.ReadLong();
+				if ( msg.IsReadOverflowed() ) {
+					common->Warning( "truncated download size from server; download list ignored" );
+					dlList.Clear();
+					return;
+				}
 				if ( entry.size <= 0 || totalDlSize > idMath::INT_MAX - entry.size ) {
 					common->Warning( "server sent invalid download size %d for '%s'; download list ignored", entry.size, entry.filename.c_str() );
 					dlList.Clear();
 					return;
 				}
 				// checksums are not transmitted, we read them from the dl request we sent
-				entry.checksum = dlChecksums[ pakIndex ];
+				entry.checksum = requestedChecksums[ pakIndex ];
 				totalDlSize += entry.size;
 				dlList.Append( entry );
 				common->Printf( "download %s from %s ( 0x%x )\n", entry.filename.c_str(), entry.url.c_str(), entry.checksum );
 			} else if ( pakDl == SERVER_PAK_NO ) {
 				msg.ReadString( buf, MAX_STRING_CHARS );
+				if ( msg.IsReadOverflowed() ) {
+					common->Warning( "truncated download info entry from server; download list ignored" );
+					dlList.Clear();
+					return;
+				}
 				entry.filename = buf;
 				entry.url = "";
 				entry.size = 0;
 				entry.checksum = 0;
 				dlList.Append( entry );
 				// first pak is game pak, only fail it if we actually requested it
-				if ( pakIndex != 0 || dlChecksums[ 0 ] != 0 ) {
-					common->Printf( "no download offered for %s ( 0x%x )\n", entry.filename.c_str(), dlChecksums[ pakIndex ] );
+				if ( pakIndex != 0 || requestedChecksums[ 0 ] != 0 ) {
+					common->Printf( "no download offered for %s ( 0x%x )\n", entry.filename.c_str(), requestedChecksums[ pakIndex ] );
 					gotAllFiles = false;
 				}
 			} else if ( pakDl != SERVER_PAK_END ) {
@@ -3540,12 +3688,11 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 				return;
 			}			
 		} while ( pakDl != SERVER_PAK_END );
-		if ( dlList.Num() < dlCount ) {
-			common->Printf( "%d files were ignored by the server\n", dlCount - dlList.Num() );
+		if ( dlList.Num() < requestedDlCount ) {
+			common->Printf( "%d files were ignored by the server\n", requestedDlCount - dlList.Num() );
 			gotAllFiles = false;
 		}
 		sizeStr.BestUnit( "%.2f", totalDlSize, MEASURE_SIZE );
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "disconnect" );
 		if ( totalDlSize == 0 ) {
 			// was no downloadable stuff for us
 			// "Can't connect to the pure server: no downloads offered"

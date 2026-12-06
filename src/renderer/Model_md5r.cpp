@@ -442,35 +442,74 @@ the same accounting now so later rvMesh porting can plug into already-populated
 metadata instead of reparsing the MD5R text file.
 ===========================
 */
-static void R_MD5R_CalcMeshGeometryProfile( rvMD5RMesh &mesh ) {
-	mesh.numSilTraceVertices = 0;
-	mesh.numSilTraceIndices = 0;
-	mesh.numSilTracePrimitives = 0;
-	mesh.numSilEdges = 0;
-	mesh.numDrawVertices = 0;
-	mesh.numDrawIndices = 0;
-	mesh.numDrawPrimitives = 0;
-	mesh.numTransforms = 0;
+static const int MD5R_MAX_VERTEX_BUFFERS = 4096;
+static const int MD5R_MAX_INDEX_BUFFERS = 4096;
+static const int MD5R_MAX_VERTS = 1 << 20;
+static const int MD5R_MAX_INDICES = 1 << 24;
+static const int MD5R_MAX_SIL_EDGES = 1 << 23;
+static const int MD5R_MAX_MESHES = 65536;
+static const int MD5R_MAX_PRIM_BATCHES = 65536;
+static const int MD5R_MAX_JOINTS = 4096;
+static const int MD5R_MAX_LODS = 64;
+static const int MD5R_MAX_TRANSFORMS = 4096;
+
+static bool R_MD5R_CalcMeshGeometryProfile( rvMD5RMesh &mesh ) {
+	int64_t numSilTraceVertices = 0;
+	int64_t numSilTraceIndices = 0;
+	int64_t numSilTracePrimitives = 0;
+	int64_t numSilEdges = 0;
+	int64_t numDrawVertices = 0;
+	int64_t numDrawIndices = 0;
+	int64_t numDrawPrimitives = 0;
+	int64_t numTransforms = 0;
 
 	for ( int i = 0; i < mesh.primBatches.Num(); ++i ) {
 		const rvMD5RPrimBatch &primBatch = mesh.primBatches[ i ];
 
 		if ( primBatch.hasSilTraceGeoSpec ) {
-			mesh.numSilTraceVertices += primBatch.silTraceGeoSpec.vertexCount;
-			mesh.numSilTraceIndices += primBatch.silTraceGeoSpec.primitiveCount * 3;
-			mesh.numSilTracePrimitives += primBatch.silTraceGeoSpec.primitiveCount;
+			if ( primBatch.silTraceGeoSpec.vertexCount < 0 || primBatch.silTraceGeoSpec.primitiveCount < 0 ) {
+				return false;
+			}
+			numSilTraceVertices += primBatch.silTraceGeoSpec.vertexCount;
+			numSilTraceIndices += static_cast<int64_t>( primBatch.silTraceGeoSpec.primitiveCount ) * 3;
+			numSilTracePrimitives += primBatch.silTraceGeoSpec.primitiveCount;
 		}
 
-		mesh.numSilEdges += primBatch.silEdgeCount;
+		if ( primBatch.silEdgeCount < 0 ) {
+			return false;
+		}
+		numSilEdges += primBatch.silEdgeCount;
 
 		if ( primBatch.hasDrawGeoSpec ) {
-			mesh.numDrawVertices += primBatch.drawGeoSpec.vertexCount;
-			mesh.numDrawIndices += primBatch.drawGeoSpec.primitiveCount * 3;
-			mesh.numDrawPrimitives += primBatch.drawGeoSpec.primitiveCount;
+			if ( primBatch.drawGeoSpec.vertexCount < 0 || primBatch.drawGeoSpec.primitiveCount < 0 ) {
+				return false;
+			}
+			numDrawVertices += primBatch.drawGeoSpec.vertexCount;
+			numDrawIndices += static_cast<int64_t>( primBatch.drawGeoSpec.primitiveCount ) * 3;
+			numDrawPrimitives += primBatch.drawGeoSpec.primitiveCount;
 		}
 
-		mesh.numTransforms += primBatch.numTransforms;
+		if ( primBatch.numTransforms < 0 ) {
+			return false;
+		}
+		numTransforms += primBatch.numTransforms;
 	}
+
+	if ( numSilTraceVertices > MD5R_MAX_VERTS || numDrawVertices > MD5R_MAX_VERTS
+		|| numSilTraceIndices > MD5R_MAX_INDICES || numDrawIndices > MD5R_MAX_INDICES
+		|| numSilEdges > MD5R_MAX_SIL_EDGES || numTransforms > idMath::INT_MAX ) {
+		return false;
+	}
+
+	mesh.numSilTraceVertices = static_cast<int>( numSilTraceVertices );
+	mesh.numSilTraceIndices = static_cast<int>( numSilTraceIndices );
+	mesh.numSilTracePrimitives = static_cast<int>( numSilTracePrimitives );
+	mesh.numSilEdges = static_cast<int>( numSilEdges );
+	mesh.numDrawVertices = static_cast<int>( numDrawVertices );
+	mesh.numDrawIndices = static_cast<int>( numDrawIndices );
+	mesh.numDrawPrimitives = static_cast<int>( numDrawPrimitives );
+	mesh.numTransforms = static_cast<int>( numTransforms );
+	return true;
 }
 
 enum md5rVertexDataType_t {
@@ -1248,7 +1287,7 @@ static bool R_MD5R_CopyDrawVertices( const rvMD5RVertexBufferDesc &drawVertexBuf
 		return false;
 	}
 
-	if ( drawGeoSpec.vertexStart + drawGeoSpec.vertexCount > drawVertexBuffer.numVertices ) {
+	if ( static_cast<int64_t>( drawGeoSpec.vertexStart ) + drawGeoSpec.vertexCount > drawVertexBuffer.numVertices ) {
 		return false;
 	}
 
@@ -1300,13 +1339,12 @@ R_MD5R_CopyDrawIndices
 ===========================
 */
 static bool R_MD5R_CopyDrawIndices( const rvMD5RIndexBufferDesc &drawIndexBuffer, const rvMD5RGeometrySpec &drawGeoSpec, int destBase, glIndex_t *destIndices ) {
-	const int numIndices = drawGeoSpec.primitiveCount * 3;
-
-	if ( drawGeoSpec.indexStart < 0 || drawGeoSpec.primitiveCount < 0 ) {
+	if ( drawGeoSpec.indexStart < 0 || drawGeoSpec.primitiveCount < 0 || drawGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3 ) {
 		return false;
 	}
 
-	if ( drawGeoSpec.indexStart + numIndices > drawIndexBuffer.numIndices || drawIndexBuffer.indices.Num() < drawIndexBuffer.numIndices ) {
+	const int numIndices = drawGeoSpec.primitiveCount * 3;
+	if ( static_cast<int64_t>( drawGeoSpec.indexStart ) + numIndices > drawIndexBuffer.numIndices || drawIndexBuffer.indices.Num() < drawIndexBuffer.numIndices ) {
 		return false;
 	}
 
@@ -1475,7 +1513,7 @@ bool R_MD5R_CreateDecalTriangles( idRenderModelDecal *decalModel, const srfTrian
 			batchFacePlanes = facePlanes + facePlaneBase;
 		}
 
-		rvSilTraceVertT *batchSilTraceVerts = (rvSilTraceVertT *)_alloca16( primBatchVertCount * sizeof( batchSilTraceVerts[0] ) );
+		OPENQ4_ALLOC16_SCRATCH( rvSilTraceVertT, batchSilTraceVerts, primBatchVertCount );
 		if ( usePackedSkinning ) {
 			if ( transformBase + primBatchTransformCount > sourceTri.numSkinToModelTransforms
 				|| primBatch.silTraceGeoSpec.vertexStart < 0
@@ -1516,7 +1554,7 @@ bool R_MD5R_CreateDecalTriangles( idRenderModelDecal *decalModel, const srfTrian
 		}
 
 		const int cullByteCount = ( primBatchVertCount + 3 ) & ~3;
-		byte *cullBits = (byte *)_alloca16( cullByteCount );
+		OPENQ4_ALLOC16_SCRATCH( byte, cullBits, cullByteCount );
 		SIMDProcessor->DecalPointCull( cullBits, localInfo.boundingPlanes, batchSilTraceVerts, primBatchVertCount );
 
 		for ( int indexBase = 0, triNum = 0; indexBase < primBatchIndexCount; indexBase += 3, ++triNum ) {
@@ -1675,6 +1713,10 @@ bool rvRenderModelMD5R::CopyPrimBatchTriangles( const rvMD5RMesh &mesh, idDrawVe
 			return false;
 		}
 
+		if ( primBatch.drawGeoSpec.primitiveCount < 0 || primBatch.drawGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3
+			|| primBatch.silTraceGeoSpec.primitiveCount < 0 || primBatch.silTraceGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3 ) {
+			return false;
+		}
 		const int numDrawIndices = primBatch.drawGeoSpec.primitiveCount * 3;
 		const int numSilTraceIndices = primBatch.silTraceGeoSpec.primitiveCount * 3;
 		if ( numDrawIndices != numSilTraceIndices ) {
@@ -1682,9 +1724,11 @@ bool rvRenderModelMD5R::CopyPrimBatchTriangles( const rvMD5RMesh &mesh, idDrawVe
 		}
 
 		if ( primBatch.drawGeoSpec.vertexStart < 0 || primBatch.drawGeoSpec.vertexCount < 0
-			|| primBatch.drawGeoSpec.vertexStart + primBatch.drawGeoSpec.vertexCount > drawVertexBuffer.numVertices
-			|| primBatch.drawGeoSpec.indexStart < 0 || primBatch.drawGeoSpec.indexStart + numDrawIndices > drawIndexBuffer.numIndices
-			|| primBatch.silTraceGeoSpec.indexStart < 0 || primBatch.silTraceGeoSpec.indexStart + numSilTraceIndices > silTraceIndexBuffer.numIndices ) {
+			|| static_cast<int64_t>( destVertexBase ) + primBatch.drawGeoSpec.vertexCount > mesh.numDrawVertices
+			|| static_cast<int64_t>( destIndexBase ) + numDrawIndices > mesh.numDrawIndices
+			|| static_cast<int64_t>( primBatch.drawGeoSpec.vertexStart ) + primBatch.drawGeoSpec.vertexCount > drawVertexBuffer.numVertices
+			|| primBatch.drawGeoSpec.indexStart < 0 || static_cast<int64_t>( primBatch.drawGeoSpec.indexStart ) + numDrawIndices > drawIndexBuffer.numIndices
+			|| primBatch.silTraceGeoSpec.indexStart < 0 || static_cast<int64_t>( primBatch.silTraceGeoSpec.indexStart ) + numSilTraceIndices > silTraceIndexBuffer.numIndices ) {
 			return false;
 		}
 
@@ -1926,6 +1970,15 @@ bool R_MD5R_CreateLightTris(
 	const rvSilTraceVertT *batchSilTraceVerts = reinterpret_cast<const rvSilTraceVertT *>( sourceTri.silTraceVerts );
 	int totalIndexCount = 0;
 
+	int maxBatchSilTraceIndices = 1;
+	for ( int primBatchIndex = 0; primBatchIndex < numPrimBatches; ++primBatchIndex ) {
+		const int batchSilTraceIndexCount = mesh->primBatches[ primBatchIndex ].silTraceGeoSpec.primitiveCount * 3;
+		if ( batchSilTraceIndexCount > maxBatchSilTraceIndices ) {
+			maxBatchSilTraceIndices = batchSilTraceIndexCount;
+		}
+	}
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, destSilTraceIndices, maxBatchSilTraceIndices );
+
 	for ( int primBatchIndex = 0; primBatchIndex < numPrimBatches; ++primBatchIndex ) {
 		const rvMD5RPrimBatch &primBatch = mesh->primBatches[ primBatchIndex ];
 		const int batchTriangleCount = primBatch.silTraceGeoSpec.primitiveCount;
@@ -1933,7 +1986,6 @@ bool R_MD5R_CreateLightTris(
 		const int batchDrawIndexCount = primBatch.drawGeoSpec.primitiveCount * 3;
 		const glIndex_t *batchSilTraceSource = silTraceIndexBuffer->indices.Ptr() + primBatch.silTraceGeoSpec.indexStart;
 		const glIndex_t *batchDrawSource = drawIndexBuffer->indices.Ptr() + primBatch.drawGeoSpec.indexStart;
-		glIndex_t *destSilTraceIndices = (glIndex_t *)_alloca16( Max( batchSilTraceIndexCount, 1 ) * sizeof( destSilTraceIndices[0] ) );
 		int emittedIndexCount = 0;
 
 		if ( batchSilTraceIndexCount != batchDrawIndexCount ) {
@@ -4167,8 +4219,8 @@ void rvRenderModelMD5R::ParseVertexBuffer( Lexer &parser, rvMD5RVertexBufferDesc
 	parser.ExpectTokenString( "[" );
 	vertexBuffer.numVertices = parser.ParseInt();
 	parser.ExpectTokenString( "]" );
-	if ( vertexBuffer.numVertices <= 0 ) {
-		parser.Error( "Invalid vertex count" );
+	if ( vertexBuffer.numVertices <= 0 || vertexBuffer.numVertices > MD5R_MAX_VERTS ) {
+		parser.Error( "Invalid vertex count %d", vertexBuffer.numVertices );
 	}
 
 	parser.ExpectTokenString( "{" );
@@ -4238,7 +4290,7 @@ void rvRenderModelMD5R::ParseSharedVertexBuffers( Lexer &parser, idList<rvMD5RVe
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numVertexBuffers < 0 ) {
+	if ( numVertexBuffers < 0 || numVertexBuffers > MD5R_MAX_VERTEX_BUFFERS ) {
 		parser.Error( "Invalid MD5R vertex-buffer count %d", numVertexBuffers );
 	}
 
@@ -4305,8 +4357,8 @@ void rvRenderModelMD5R::ParseIndexBuffer( Lexer &parser, rvMD5RIndexBufferDesc &
 	parser.ExpectTokenString( "[" );
 	indexBuffer.numIndices = parser.ParseInt();
 	parser.ExpectTokenString( "]" );
-	if ( indexBuffer.numIndices <= 0 ) {
-		parser.Error( "Invalid index count" );
+	if ( indexBuffer.numIndices <= 0 || indexBuffer.numIndices > MD5R_MAX_INDICES ) {
+		parser.Error( "Invalid index count %d", indexBuffer.numIndices );
 	}
 
 	parser.ExpectTokenString( "{" );
@@ -4329,7 +4381,7 @@ void rvRenderModelMD5R::ParseSharedIndexBuffers( Lexer &parser, idList<rvMD5RInd
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numIndexBuffers < 0 ) {
+	if ( numIndexBuffers < 0 || numIndexBuffers > MD5R_MAX_INDEX_BUFFERS ) {
 		parser.Error( "Invalid MD5R index-buffer count %d", numIndexBuffers );
 	}
 
@@ -4362,7 +4414,7 @@ void rvRenderModelMD5R::ParseSharedSilhouetteEdges( Lexer &parser, idList<silEdg
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numSilEdges < 0 ) {
+	if ( numSilEdges < 0 || numSilEdges > MD5R_MAX_SIL_EDGES ) {
 		parser.Error( "Invalid MD5R silhouette-edge count %d", numSilEdges );
 	}
 
@@ -4397,7 +4449,7 @@ void rvRenderModelMD5R::ParseLevelOfDetail( Lexer &parser ) {
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numLODs < 0 ) {
+	if ( numLODs < 0 || numLODs > MD5R_MAX_LODS ) {
 		parser.Error( "Invalid MD5R LOD count %d", numLODs );
 	}
 
@@ -4431,7 +4483,7 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 		parser.ExpectTokenString( "]" );
 		parser.ExpectTokenString( "{" );
 
-		if ( primBatch.numTransforms < 0 ) {
+		if ( primBatch.numTransforms < 0 || primBatch.numTransforms > MD5R_MAX_TRANSFORMS ) {
 			parser.Error( "Primitive batch initialization failed - invalid transform count %d", primBatch.numTransforms );
 		}
 
@@ -4451,6 +4503,12 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 		primBatch.silTraceGeoSpec.vertexCount = parser.ParseInt();
 		primBatch.silTraceGeoSpec.indexStart = parser.ParseInt();
 		primBatch.silTraceGeoSpec.primitiveCount = parser.ParseInt();
+		if ( primBatch.silTraceGeoSpec.vertexStart < 0 || primBatch.silTraceGeoSpec.vertexCount < 0
+			|| primBatch.silTraceGeoSpec.vertexCount > MD5R_MAX_VERTS
+			|| primBatch.silTraceGeoSpec.indexStart < 0 || primBatch.silTraceGeoSpec.primitiveCount < 0
+			|| primBatch.silTraceGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3 ) {
+			parser.Error( "Invalid SilTraceIndexedTriList counts" );
+		}
 		primBatch.hasSilTraceGeoSpec = true;
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected DrawIndexedTriList, ShadowVerts, ShadowIndexedTriList or }" );
@@ -4462,6 +4520,12 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 		primBatch.drawGeoSpec.vertexCount = parser.ParseInt();
 		primBatch.drawGeoSpec.indexStart = parser.ParseInt();
 		primBatch.drawGeoSpec.primitiveCount = parser.ParseInt();
+		if ( primBatch.drawGeoSpec.vertexStart < 0 || primBatch.drawGeoSpec.vertexCount < 0
+			|| primBatch.drawGeoSpec.vertexCount > MD5R_MAX_VERTS
+			|| primBatch.drawGeoSpec.indexStart < 0 || primBatch.drawGeoSpec.primitiveCount < 0
+			|| primBatch.drawGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3 ) {
+			parser.Error( "Invalid DrawIndexedTriList counts" );
+		}
 		primBatch.hasDrawGeoSpec = true;
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected ShadowVerts, ShadowIndexedTriList or }" );
@@ -4470,10 +4534,11 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 
 	if ( token.Icmp( "ShadowVerts" ) == 0 ) {
 		primBatch.shadowVolGeoSpec.vertexStart = parser.ParseInt();
-		primBatch.shadowVolGeoSpec.vertexCount = primBatch.silTraceGeoSpec.vertexCount * 2;
-		if ( primBatch.shadowVolGeoSpec.vertexCount == 0 ) {
-			parser.Error( "Primitive batch initialization failed - expected SilTraceIndexedTriList statement" );
+		if ( primBatch.shadowVolGeoSpec.vertexStart < 0 || primBatch.silTraceGeoSpec.vertexCount <= 0
+			|| primBatch.silTraceGeoSpec.vertexCount > MD5R_MAX_VERTS / 2 ) {
+			parser.Error( "Primitive batch initialization failed - invalid ShadowVerts spec" );
 		}
+		primBatch.shadowVolGeoSpec.vertexCount = primBatch.silTraceGeoSpec.vertexCount * 2;
 		primBatch.hasShadowGeoSpec = true;
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected SilhouetteEdge or }" );
@@ -4485,6 +4550,13 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 		primBatch.shadowVolGeoSpec.primitiveCount = parser.ParseInt();
 		primBatch.numShadowPrimitivesNoCaps = parser.ParseInt();
 		primBatch.shadowCapPlaneBits = parser.ParseInt();
+		if ( primBatch.shadowVolGeoSpec.vertexStart < 0 || primBatch.shadowVolGeoSpec.vertexCount < 0
+			|| primBatch.shadowVolGeoSpec.vertexCount > MD5R_MAX_VERTS
+			|| primBatch.shadowVolGeoSpec.indexStart < 0 || primBatch.shadowVolGeoSpec.primitiveCount < 0
+			|| primBatch.shadowVolGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3
+			|| primBatch.numShadowPrimitivesNoCaps < 0 ) {
+			parser.Error( "Invalid ShadowIndexedTriList counts" );
+		}
 		primBatch.hasShadowGeoSpec = true;
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected SilhouetteEdge or }" );
@@ -4494,6 +4566,9 @@ void rvRenderModelMD5R::ParsePrimBatch( Lexer &parser, rvMD5RPrimBatch &primBatc
 	if ( token.Icmp( "SilhouetteEdge" ) == 0 ) {
 		primBatch.silEdgeStart = parser.ParseInt();
 		primBatch.silEdgeCount = parser.ParseInt();
+		if ( primBatch.silEdgeStart < 0 || primBatch.silEdgeCount < 0 || primBatch.silEdgeCount > MD5R_MAX_SIL_EDGES ) {
+			parser.Error( "Invalid SilhouetteEdge counts" );
+		}
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected }" );
 		}
@@ -4590,7 +4665,7 @@ void rvRenderModelMD5R::ParseMesh( Lexer &parser, int meshIndex ) {
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numPrimBatches < 0 ) {
+	if ( numPrimBatches < 0 || numPrimBatches > MD5R_MAX_PRIM_BATCHES ) {
 		parser.Error( "Invalid MD5R primitive-batch count %d", numPrimBatches );
 	}
 
@@ -4601,7 +4676,9 @@ void rvRenderModelMD5R::ParseMesh( Lexer &parser, int meshIndex ) {
 	}
 
 	parser.ExpectTokenString( "}" );
-	R_MD5R_CalcMeshGeometryProfile( mesh );
+	if ( !R_MD5R_CalcMeshGeometryProfile( mesh ) ) {
+		parser.Error( "Invalid MD5R mesh geometry counts" );
+	}
 
 	if ( !parser.ReadToken( &token ) ) {
 		parser.Error( "Expected } or Bounds." );
@@ -4630,7 +4707,7 @@ void rvRenderModelMD5R::ParseMeshes( Lexer &parser ) {
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numMeshes < 0 ) {
+	if ( numMeshes < 0 || numMeshes > MD5R_MAX_MESHES ) {
 		parser.Error( "Invalid MD5R mesh count %d", numMeshes );
 	}
 
@@ -4727,6 +4804,14 @@ srfTriangles_t *rvRenderModelMD5R::GenerateStaticTriSurface( const rvMD5RMesh &m
 		const rvMD5RPrimBatch &primBatch = mesh.primBatches[ primBatchIndex ];
 		if ( !primBatch.hasDrawGeoSpec ) {
 			continue;
+		}
+
+		if ( primBatch.drawGeoSpec.vertexCount < 0 || primBatch.drawGeoSpec.primitiveCount < 0
+			|| primBatch.drawGeoSpec.primitiveCount > MD5R_MAX_INDICES / 3
+			|| static_cast<int64_t>( destVertexBase ) + primBatch.drawGeoSpec.vertexCount > tri->numVerts
+			|| static_cast<int64_t>( destIndexBase ) + primBatch.drawGeoSpec.primitiveCount * 3 > tri->numIndexes ) {
+			R_FreeStaticTriSurf( tri );
+			return NULL;
 		}
 
 		if ( !R_MD5R_CopyDrawVertices( drawVertexBuffer, primBatch.drawGeoSpec, tri->verts + destVertexBase )
@@ -5271,7 +5356,7 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 	// in converted MD5 meshes. Otherwise leave it for R_DeriveTangents when a
 	// classic consumer needs one.
 	const bool skinnedDrawStream = ( drawVertexBuffer.blendIndices.Num() == drawVertexBuffer.numVertices );
-	bool skinBasis = skinnedDrawStream && mesh.silTraceVertexBuffer == mesh.drawVertexBuffer
+	bool skinBasis = !skipCpuTangents && skinnedDrawStream && mesh.silTraceVertexBuffer == mesh.drawVertexBuffer
 		&& R_MD5R_HasSkinnableBasis( drawVertexBuffer );
 	for ( int primBatchIndex = 0; skinBasis && primBatchIndex < mesh.primBatches.Num(); ++primBatchIndex ) {
 		const rvMD5RPrimBatch &primBatch = mesh.primBatches[ primBatchIndex ];
@@ -5280,6 +5365,7 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 	}
 
 	tri->deformedSurface = true;
+	tri->deformedFrame = tr.frameCount;
 	tri->generateNormals = !hasNormals || ( skinnedDrawStream && !skinBasis );
 	tri->tangentsCalculated = hasNormals && hasTangents && hasBinormals && ( !skinnedDrawStream || skinBasis );
 	tri->facePlanesCalculated = false;
@@ -5293,6 +5379,8 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 	tri->dominantTris = NULL;
 	tri->numSilEdges = 0;
 	tri->silEdges = NULL;
+
+	R_TemporalPresentation_CapturePreviousPositions( tri );
 
 	if ( tri->verts == NULL ) {
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
@@ -5332,13 +5420,8 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 
 	// Keep a raw per-prim-batch sil-trace working set so CopyPrimBatchTriangles can
 	// rematerialize draw verts even when the draw mesh has extra split vertices.
-	idList<rvSilTraceVertT> skinnedSilTraceVerts;
-	skinnedSilTraceVerts.SetNum( mesh.numSilTraceVertices );
-	rvSilTraceVertT *rawSilTraceVerts = skinnedSilTraceVerts.Ptr();
-	idList<idDrawVert> skinnedBasisVerts;
-	if ( skinBasis ) {
-		skinnedBasisVerts.SetNum( mesh.numSilTraceVertices );
-	}
+	OPENQ4_ALLOC16_SCRATCH( rvSilTraceVertT, rawSilTraceVerts, mesh.numSilTraceVertices );
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, skinnedBasisVerts, skinBasis ? mesh.numSilTraceVertices : 0 );
 
 	int silTraceVertexBase = 0;
 	int transformBase = 0;
@@ -5416,6 +5499,7 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 	}
 
 	tri->bounds = bounds;
+	R_TemporalPresentation_MarkPositionsDrawn( tri );
 
 	if ( calculateTangents && !skipCpuTangents
 		&& !tri->tangentsCalculated && !r_useDeferredTangents.GetBool() ) {
@@ -5716,6 +5800,7 @@ bool rvRenderModelMD5R::UpdateDynamicSurface( const rvMD5RMesh &mesh, const idJo
 	R_GpuSkinning_ClearSurfaceContract( tri, GPU_SKINNING_FALLBACK_NONE );
 
 	tri->deformedSurface = true;
+	tri->deformedFrame = tr.frameCount;
 	tri->generateNormals = true;
 	tri->tangentsCalculated = false;
 	tri->facePlanesCalculated = false;
@@ -5731,8 +5816,12 @@ bool rvRenderModelMD5R::UpdateDynamicSurface( const rvMD5RMesh &mesh, const idJo
 	tri->dominantTris = mesh.deformInfo->dominantTris;
 	tri->numVerts = mesh.deformInfo->numOutputVerts;
 
-	if ( tri->verts == NULL ) {
+	R_TemporalPresentation_CapturePreviousPositions( tri );
+
+	const bool allocatedVerts = ( tri->verts == NULL );
+	if ( allocatedVerts ) {
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
+		SIMDProcessor->Memcpy( tri->verts, mesh.baseDrawVerts.Ptr(), mesh.baseDrawVerts.Num() * sizeof( tri->verts[ 0 ] ) );
 	}
 
 	bool gpuContractAttached = false;
@@ -5748,9 +5837,9 @@ bool rvRenderModelMD5R::UpdateDynamicSurface( const rvMD5RMesh &mesh, const idJo
 #endif
 
 	// Skin the authored basis with the position, as the MD5 source does, unless
-	// the skin-scale effect is on or the template split mirrored copies that need
-	// a basis of their own.
-	const bool skinBasis = skinScale == 0.0f && tri->numMirroredVerts == 0
+	// GPU skinning owns the drawn stream, the skin-scale effect is on, or the
+	// template split mirrored copies that need a basis of their own.
+	const bool skinBasis = !gpuContractAttached && skinScale == 0.0f && tri->numMirroredVerts == 0
 		&& R_MD5R_HasSkinnableBasis( drawVertexBuffer );
 
 	int destVertexBase = 0;
@@ -5767,7 +5856,6 @@ bool rvRenderModelMD5R::UpdateDynamicSurface( const rvMD5RMesh &mesh, const idJo
 				return false;
 			}
 
-			tri->verts[ destVertexIndex ] = mesh.baseDrawVerts[ destVertexIndex ];
 			if ( skinBasis ) {
 				if ( !R_MD5R_SkinVertexBasis( drawVertexBuffer, sourceVertexIndex, primBatch, entJoints, joints.Num(), tri->verts[ destVertexIndex ] ) ) {
 					return false;
@@ -5802,6 +5890,7 @@ bool rvRenderModelMD5R::UpdateDynamicSurface( const rvMD5RMesh &mesh, const idJo
 	}
 
 	R_BoundTriSurf( tri );
+	R_TemporalPresentation_MarkPositionsDrawn( tri );
 
 	if ( calculateTangents && !R_MD5R_DeferDynamicTangents() ) {
 		if ( !gpuContractAttached && !skinBasis ) {
@@ -5982,7 +6071,7 @@ void rvRenderModelMD5R::ParseJoints( Lexer &parser ) {
 	parser.ExpectTokenString( "]" );
 	parser.ExpectTokenString( "{" );
 
-	if ( numJoints < 0 ) {
+	if ( numJoints < 0 || numJoints > MD5R_MAX_JOINTS ) {
 		parser.Error( "Invalid MD5R joint count %d", numJoints );
 	}
 
@@ -6390,8 +6479,9 @@ idRenderModel *rvRenderModelMD5R::InstantiateDynamicModel( const renderEntity_s 
 	}
 
 	const idJointMat *entJoints = ent->joints;
-	if ( skinSpaceToLocalMats.Num() == joints.Num() ) {
-		idJointMat *transformedJoints = (idJointMat *)_alloca16( joints.Num() * sizeof( transformedJoints[ 0 ] ) );
+	const bool needsSkinSpaceTransform = ( skinSpaceToLocalMats.Num() == joints.Num() && joints.Num() > 0 );
+	OPENQ4_ALLOC16_SCRATCH( idJointMat, transformedJoints, needsSkinSpaceTransform ? joints.Num() : 1 );
+	if ( needsSkinSpaceTransform ) {
 		SIMDProcessor->MultiplyJoints( transformedJoints, ent->joints, skinSpaceToLocalMats.Ptr(), joints.Num() );
 		entJoints = transformedJoints;
 	}
@@ -6421,7 +6511,7 @@ idRenderModel *rvRenderModelMD5R::InstantiateDynamicModel( const renderEntity_s 
 	}
 
 	const int meshCount = meshes.Num();
-	bool *activeMeshes = (bool *)_alloca( ( meshCount > 0 ? meshCount : 1 ) * sizeof( activeMeshes[0] ) );
+	OPENQ4_ALLOC16_SCRATCH( bool, activeMeshes, meshCount > 0 ? meshCount : 1 );
 	memset( activeMeshes, 0, meshCount * sizeof( activeMeshes[0] ) );
 
 	for ( int lodMeshIndex = 0; lodMeshIndex < allLODMeshes.Num(); ++lodMeshIndex ) {

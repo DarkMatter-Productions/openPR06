@@ -1050,39 +1050,227 @@ as the FPS category; this is its summary, in the order the measurements rank the
 
 ## 9. Regression prevention
 
-1. **Run the suite before every release and on every renderer, game-loop or
-   asset-loading change that reaches `main`.** `tools/tests/performance_suite.py run
-   --scenarios timed --rounds 3 --passes 2` with `--config` entries for `own-ultra`,
-   `own-quality` and `own-enhanced` on the reference machine with the staged `.install`,
-   then `report` and `check --budgets docs/dev/performance-budgets.json`. The report's
-   `summary.md` and `aggregate.json` and the `check` table are the artifacts to keep next
-   to the release notes (`docs/dev/releases/vX.Y.Z.md`).
-2. **Budgets per scenario, not one global number.** Section 10 records, for each timed
-   scenario, tier and backend, the median warm mean frame time and p99 frame time on the
-   reference machine; `check` fails a candidate when either exceeds its budget by more
-   than 5 % (mean) or 10 % (p99). Rerun a failing scenario before treating it as a
-   regression (section 10.4), and also fail the release when a new hitch class (a frame
-   above 2x the median that was not in the previous catalog) appears in
-   `hitch_firstuse`. When a release intentionally changes a preset, redeclare with
-   `budgets` and commit the new file with the release notes.
-3. **Per-system budgets** from the attribution runs: game tic, renderer front end,
-   backend submit, GPU, sound update and HUD each get a millisecond budget at Ultra
-   2560x1440 on the reference machine; the `profileFrameWork` phase means and
-   `r_rendererMetrics 1` summaries are compared against them. A system that grows
-   past its budget needs a documented reason in the commit.
-4. **Automated checks that need no GPU time**: the native `FrameWorkProfile` test,
-   the cvar-default diff (`listCvars` of a fresh config against the committed
-   baseline) that fails when a default with a performance cost changes without a
-   release note, and the preset self-test (`performancePresetSelfTest`) stay in CI.
-5. **Keep the cheap in-launch A/B kit.** The toggle ladder (`--toggle`) answers
-   "what does this feature cost here" in one launch; use it before and after
-   touching any post effect, shadow or presentation code, and paste the two ladder
-   rows into the commit message.
-6. **Machine hygiene for measurements**: no builds, no second client, no console
-   utilities, a visible fullscreen window; the suite records CPU and GPU load per
-   launch so a disturbed run can be recognised, repeats on its own a launch whose GPU
-   stayed idle (the client missed the foreground and rendered nothing), and flags any
-   that still did under **Warnings** in the report.
+Most of the frame rate lost between 0.13.2 and 0.14 went to settings and defaults that
+nobody measured as they changed (section 6). FPS-09 turns the measurement into a gate.
+It has one measured check, which a release cannot be cut without, and checks that need
+no GPU and run in CI on every pull request and every push to `main`.
+
+| Check | When it runs | What it needs | Command |
+|---|---|---|---|
+| Performance gate (9.1) | Before every release, and after a renderer, game-loop or asset-loading change | The reference machine, a staged build, about three hours of visible fullscreen windows | `python tools/tests/performance_suite.py gate` |
+| Gate record (9.2) | The manual release workflow | Nothing | `python tools/tests/performance_suite.py gate --verify-record` |
+| Cvar-default diff (9.4) | CI | Nothing | `python tools/tests/performance_cvar_defaults.py` |
+| Preset and frame-profile tests (9.5) | CI | A C++ compiler | `performance_preset_check.py`, `ui_performance_presets.py`, the native tests |
+| Toggle ladder (9.6) | Every commit that touches post effects, shadows or presentation | A staged build and a GPU; one launch | `python tools/tests/performance_suite.py run --toggle` |
+
+### 9.1 The performance gate
+
+One command measures the build, reports it, checks it against the budgets and writes the
+record:
+
+```
+python tools/tests/performance_suite.py gate --release X.Y.Z
+```
+
+- **What it measures.** The staged `.install` (re-stage after building; the gate refuses
+  a stage older than `builddir`, and `--runtime` names another tree such as the frozen
+  release candidate of openQ4's release qualification (`docs/dev/release-qualification.md` there)). The seven
+  timed scenarios, at the build's own Ultra, Quality and Enhanced presets, on OpenGL and
+  Vulkan, three rounds of two passes each, fullscreen 2560x1440 with the frame cap and
+  vsync off: the recipe of the reference runs in section 11. That is 126 measured
+  launches and six that apply the presets, about an hour and a half per backend.
+- **Where it writes.** `.tmp/perf-suite/gate-<timestamp>/` (`--output`): one run
+  directory per backend (`gl/`, `vk/`, the tiers interleaved inside it and labelled by
+  tier), then `report/summary.md` and `report/aggregate.json`. With `--release` the
+  record goes to `docs/dev/releases/vX.Y.Z.performance.json` and its table to
+  `<output>/gate.md`; without it both go to `<output>/gate.json` and `gate.md`
+  (`--record` and `--markdown` name other paths).
+- **The verdict.** `check` against
+  [`performance-budgets.json`](performance-budgets.json): a budget fails when the warm
+  mean frame time is more than 5 % over it or the p99 more than 10 % over it. The gate
+  exits 0 only when every budget in scope was measured and passed; a scene whose
+  launches produced no trace, or only launches that did not render, fails it.
+- **Machine hygiene.** No builds, no second client, no console utilities, and leave the
+  machine alone: the windows are visible, fullscreen and must hold the foreground. The
+  suite records CPU and GPU load per launch, repeats a launch whose GPU stayed idle (the
+  client missed the foreground and rendered nothing), leaves any that still did out of
+  the verdict and lists them under **Warnings** in the report.
+
+Narrower runs, and runs that already exist:
+
+```
+# A rehearsal of the tooling or of one change: quick, and never a release's record.
+python tools/tests/performance_suite.py gate --backends vk --tiers quality --scenarios core --rounds 1
+
+# What a real run would launch, without launching it.
+python tools/tests/performance_suite.py gate --dry-run
+
+# One backend per sitting, then the record from both.
+python tools/tests/performance_suite.py gate --backends gl --output .tmp/perf-suite/gate-X.Y.Z
+python tools/tests/performance_suite.py gate --backends vk --output .tmp/perf-suite/gate-X.Y.Z
+python tools/tests/performance_suite.py gate --check-only --release X.Y.Z \
+    --runs .tmp/perf-suite/gate-X.Y.Z/gl .tmp/perf-suite/gate-X.Y.Z/vk
+```
+
+`--check-only --runs` measures nothing: it reports and checks the given run directories
+and writes the record. A narrowed gate judges only its scope, marks the other budgets
+`out of scope` and writes a record flagged partial.
+
+When a budget fails, rerun that scene before calling it a regression, above all when
+only the p99 is over (section 10.4): `gate --backends <api> --tiers <tier> --scenarios
+<scene> --output <another directory>`, then `--check-only` with the first runs and the
+new one. Launches of the same tier and backend are pooled, so the medians then cover
+all of them. A scene that stays over is a regression: fix it, or, when the release
+changes a preset on purpose, redeclare the budgets (9.3).
+
+### 9.2 The gate record and the release workflow
+
+The record is a small JSON file: the release it is for, the date, the verdict, the scope
+(backends, tiers, scenarios, rounds, passes), the machine and whether it is the
+reference machine, the tested build (version line, the commit that line names, the
+client's SHA-256), the budgets file and a SHA-256 of its budget entries and tolerances,
+the run and report directories, and one row per budget with the budget, the limits, the
+measured mean and p99, the deltas and the status. Commit it with the release notes:
+
+```
+docs/dev/releases/vX.Y.Z.md                  the curated notes
+docs/dev/releases/vX.Y.Z.performance.json    the gate record
+```
+
+Only the JSON belongs in that directory. Tests read every `v*.md` there as release
+notes, which is why the table is written to the output directory instead; the release
+workflow prints it from the record.
+
+The manual release workflow (`manual-release.yml`, step **Validate performance gate
+record**) refuses a release whose record is missing or does not qualify it. It runs
+
+```
+python tools/tests/performance_suite.py gate --verify-record docs/dev/releases/vX.Y.Z.performance.json --version X.Y.Z
+```
+
+which needs no GPU and works the verdict out again from the record's rows. The record
+qualifies the release when it names that version, every budget of the committed file
+has a measured row inside its limits, OpenGL and Vulkan and all three tiers are
+covered, the run was complete and on the reference machine, and the budgets it was
+checked against are the committed ones. The page and the reasons go to the job summary.
+
+- **A rehearsal is not blocked.** With `rehearsal` (or the ARM64 evidence-candidate
+  run) the step reports the result and goes on, since nothing is published.
+- **A waiver has to be written down.** The `performance_gate_waiver` input takes the
+  reason for releasing without a qualifying record. The release then proceeds, with the
+  reason in the job summary and a warning annotation on the run.
+- **Changing the budgets invalidates the record.** After `budgets` rewrites the file,
+  make the record again; `--check-only` on the same runs is enough.
+
+### 9.3 Budgets per scenario, not one global number
+
+Sections 10 and 11 record, for each timed scenario, tier and backend, the median warm
+mean and p99 frame time on the reference machine. When a release changes a preset on
+purpose, redeclare with `budgets` (the command is in section 10) and commit the new
+file with the release notes, saying in the notes what got slower and why.
+
+Two rules of the plan are still applied by hand:
+
+- **First-use hitches.** `hitch_firstuse` is not a timed scenario, so the gate does
+  not run it. Before a release, run it on both renderers
+  (`run --scenarios hitch_firstuse --config ...`) and check it:
+  `python tools/tests/performance_suite.py hitch --runs <those runs>` fails when a
+  first-use event's longest frame is over its declared ceiling (33 ms, the
+  `hitchCeilings` block of the budget file; section 33). A long frame of a kind
+  section 33 does not list blocks the release like a failed budget.
+- **Per-system budgets.** Game tic, renderer front end, backend submit, GPU, sound
+  update and HUD have no declared millisecond budgets yet. Until they do, a system
+  that grows in the `profileFrameWork` phase means or the `r_rendererMetrics 1`
+  summaries of an `--attribution` run needs its reason in the commit.
+
+### 9.4 The cvar-default diff
+
+`tools/tests/performance_cvar_defaults.py` reads every cvar definition out of the C++
+sources and compares the defaults of the ones with a performance cost against the
+committed baseline, [`performance-cvar-defaults.json`](performance-cvar-defaults.json).
+It launches nothing.
+
+- **Which cvars.** Everything defined under `src/renderer/`, `src/bse/` and
+  `src/sound/`; everything a performance preset sets (the names in
+  `src/framework/PerformancePreset.cpp`); and, wherever they are defined, the `r_`,
+  `image_`, `bse_` and `s_` families and the frame-pacing, preset, machine-class,
+  worker-thread, asset-loading, per-eye rendering, presentation and retained-interface
+  cvars named by `SCOPE_NAME_PATTERNS` at the top of the script. The rule is a set of
+  directories and name prefixes, so a new cvar of a family is in scope the day it is
+  added. `--list` prints the set.
+- **What fails.** A default that differs from the baseline, an in-scope cvar the
+  baseline does not have, a baseline entry the sources no longer define, and a changed
+  default that has no release note yet.
+- **Changing a default.** Measure it first (9.1 or 9.6). Write the release note in
+  [`release-completion.md`](release-completion.md), naming the cvar. Then run
+  `python tools/tests/performance_cvar_defaults.py --update`, which rewrites the
+  baseline and lists the change (name, old, new) under `pending`. The check passes once
+  an entry of `release-completion.md` dated after the last release names every pending
+  cvar. Commit the source change, the note and the baseline together.
+- **Adding or removing a cvar** needs `--update` and no note.
+- **At a release** run `--release` (with `--date YYYY-MM-DD` when it is not today). It
+  clears `pending` and moves `released_through`, the date after which entries of
+  `release-completion.md` count as the next release's notes.
+
+A default written as a macro or a constant is recorded with the values the sources give
+that name, and a cvar defined in several preprocessor branches with every variant, so a
+platform's default cannot change unseen either. `idModeCVar` defaults are recorded per
+mode.
+
+### 9.5 What CI runs
+
+None of these needs a GPU or the game's data. The Python checks run in the
+`script-smoke` and Python-check jobs of `commit-validation.yml` and
+`push-verification.yml`, and locally under `tools/validation/openq4_validate.py`; the
+native tests run with `meson test` in every build job.
+
+| Check | Covers |
+|---|---|
+| `performance_cvar_defaults.py` | The cvar-default diff of 9.4. |
+| `performance_cvar_defaults.py --self-test` | Its parser and baseline rules, on synthetic sources. |
+| `performance_suite.py self-test` | `budgets`, `check`, the gate's record, `--verify-record` and the gate's run plan, on synthetic runs; a launch fails the test. |
+| `performance_preset_check.py` | The preset system check: its version moves when a preset value or a detection rule changes, and both of its screens read what the session publishes. |
+| `ui_performance_presets.py --mutations --adjacent` | Applying a preset through the settings host replaces exactly the preset's target cvars and leaves every other setting alone. |
+| `openq4-ui-performance-presets` (native) | The preset model itself, compiled from `src/framework/PerformancePreset.cpp`. |
+| `openq4-frame-work-profile` (native) | The per-frame recorder behind `profileFrameWork`, which the suite's traces come from. |
+
+The engine's own `performancePresetSelfTest` console command (every preset command is
+registered and every preset target is a cvar the running build has) needs a running
+client. `performance_presets_smoke.py` and `rendering_selection_smoke.py` run it on the
+staged build; CI only checks their syntax.
+
+### 9.6 The toggle ladder as commit evidence
+
+A commit that touches a post effect, shadows or presentation carries a before and an
+after measurement in its message. The toggle ladder is the cheap way to get one: a
+single launch that alternates the feature with base windows, each toggle priced
+against its two neighbouring bases, so slow drift cancels.
+
+```
+python tools/tests/performance_suite.py run --output .tmp/perf-suite/<name>-before \
+    --config head=.install:vk:own-ultra --scenarios effects_airdefense1 --rounds 1 --duration-ms 8000 \
+    --toggle "bloom=r_bloom 0" --toggle "ssao=r_ssao 0"
+python tools/tests/performance_suite.py report --runs .tmp/perf-suite/<name>-before --out .tmp/perf-suite/<name>-before/report
+```
+
+- Run it on the build before the change and again after it, with the same scenario,
+  backend, settings profile and toggles, and paste the two rows of the report's
+  **Feature ladders** table for the feature you changed into the commit message, with
+  the scenario, backend and tier.
+- Pick the scene that exercises the code: `effects_airdefense1` for post effects and
+  particles, `indoor_hub2` or `indoor_storage2` for shadows, `outdoor_convoy1` for
+  presentation. A toggle is any console command list (`LABEL=cmd;cmd`); the base
+  windows restore the toggled cvars. Settings that need a restart (`r_multiSamples`)
+  cannot be toggled in a launch; compare two settings profiles instead (section 2).
+- **Which commits.** Changes under `src/renderer/` to the post-processing chain
+  (bloom, SSAO, tone map, motion blur, depth of field, anti-aliasing, CRT), to shadow
+  maps or stencil shadows, and changes to frame presentation and pacing (swap chain,
+  frame cap, presentation interpolation) in `src/renderer/`, `src/framework/` and
+  `src/sys/`. A commit that only changes the default of one of their cvars needs the
+  ladder too, beside the note of 9.4.
+- The ladder is evidence for one change on one machine, not a gate: any machine with a
+  discrete GPU will do, and the numbers are compared with each other, never with the
+  budgets. It still opens a visible fullscreen window.
 
 ## 10. Declared budgets (FPS-01)
 
@@ -1090,7 +1278,8 @@ These are the frame-time budgets of the current presets on the reference machine
 RTX 4060 Laptop of section 2, fullscreen 2560x1440, frame cap and vsync off. They are
 regression ceilings for the build as it stands, not targets: no tier holds 220 / 180 in
 every scene. FPS-02 has since re-tiered the presets and redeclared the budgets (section
-11); [`performance-budgets.json`](performance-budgets.json) holds section 11's budgets,
+11), and the first full gate redeclared them again on 29 November 2026 (section 35);
+[`performance-budgets.json`](performance-budgets.json) holds section 35's budgets,
 and the tables below remain the record of the presets before the re-tier. The FPS-01
 Ultra recipe lives on as the Maximum preset, so section 10.1 is what Maximum costs.
 
@@ -1187,8 +1376,9 @@ FPS-02 rebuilt Enhanced, Quality and Ultra so that each holds a declared frame-r
 class on the reference machine, kept the previous Ultra recipe as an explicit
 everything-on preset named **Maximum** that carries no frame-rate target, and
 redeclared the budgets of section 10 from the re-tiered build. The machine-readable
-budgets in [`performance-budgets.json`](performance-budgets.json) are now this
-section's.
+budgets in [`performance-budgets.json`](performance-budgets.json) were this
+section's until 29 November 2026, when the first full gate passed against them and
+redeclared them from its own runs (section 35).
 
 ### 11.1 Refresh classes
 
@@ -4024,4 +4214,1111 @@ geometry is still copied once more on its way to the frame's buffers
 second service each effect gets per frame (the game tic's and the
 renderer's). Particles sized for the cache (an unlocked particle carries its
 effect's 48-byte spawn frame). On the GPU side, the main view's depth copy on
-the bottom presets, which heat haze still asks for.
+the bottom presets, which heat haze still asked for; section 31 removes it.
+
+
+## 31. The low tiers on an integrated GPU (FPS-10), 29 November 2026
+
+The record of this work is in
+[performance presets](ui/performance-presets.md#two-depth-copies-the-low-tiers-no-longer-make-29-november-2026);
+this section keeps what bears on measuring.
+
+### 31.1 What was removed
+
+A stack sample of the calls that copy depth (`cpu_sampler.py` over a hidden
+Vulkan client on the Intel Iris Xe at Low, every stack through
+`VK_Exec_CopyRender`) named two callers in every frame. One was heat haze's
+depth test. The other was the portal-sky mask, a pass section 4 had priced at
++0.05 ms on the reference GPU and that nobody had priced on an integrated one:
+there its depth capture is 2.4 ms, two thirds of the sky view. Both are now
+automatic (`r_heatHazeDepthReject -1`, `r_vkPortalSkyMask -1`), and the mask
+runs only where SSAO reuses its capture, which is also where it saves time on
+the reference GPU: 0.3 ms at Ultra and 1.0 ms at Maximum, nothing at Enhanced
+and Quality, and a loss of 0.13 to 0.20 ms at Balanced and Performance, which
+therefore gain that back.
+
+### 31.2 A capped GPU hides what a change saves
+
+The first A/B of the two changes together, in a hidden window, showed no gain:
+the removed passes were gone from the phase timings and the lighting pass had
+grown by the same amount.
+
+| Iris Xe, Low, combat wave | GPU frame | Lighting | Sky view | Haze stage |
+| --- | ---: | ---: | ---: | ---: |
+| Hidden window (60 Hz), before | 10.05 ms | 3.39 ms | 2.67 ms | 2.13 ms |
+| Hidden window (60 Hz), now | 10.83 ms | 5.93 ms | 1.44 ms | 0.34 ms |
+| Cap lifted, before | 9.91 ms | 3.51 ms | 2.59 ms | 2.05 ms |
+| Cap lifted, now | 6.39 ms | 3.58 ms | 0.80 ms | 0.22 ms |
+
+A hidden window never presents faster than 60 Hz (HF-07), and the presets
+below Performance cap at 60 or 30 themselves. With time to spare, the
+integrated GPU lowers its clock until the frame fills most of the period, so
+its phase times measure the cap, not the work. `com_hiddenWindowCap 0` (new)
+lets a hidden window follow `com_maxfps`; with `com_maxfps 0` set after the
+preset the GPU is the limit and the frame rate reads the result directly: 103
+to 161 fps.
+
+This bears on earlier figures. Every hidden-window GPU ladder in this report
+ran under the 60 Hz cap. On the reference GPU the windows of sections 12, 13
+and 18 to 30 compared like with like inside one launch and their base windows
+agreed to 0.2 to 0.7 ms, so their differences stand as measured; they were
+not re-measured with the cap lifted, and a discrete GPU also scales its clock.
+On the Iris Xe the soft-particle figure of 29 November (12.4 to 10.4 ms) was
+taken capped and understates the saving. New pass pricing should lift the cap.
+
+### 31.3 The caps hold on both renderers
+
+At each preset's own cap, in the suite's timed scenes on the Iris Xe at
+1920x1080 (hidden window, one launch per scene, warm pass):
+
+| Preset (cap), renderer | Scenes | Frame rate | Work p50 | Work p99 | Frames over the period |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low (60), OpenGL | 7 | 60.0 to 60.0 fps | 3.0 to 7.0 ms | 8.4 to 11.2 ms | 7 of 13,020 |
+| Low (60), Vulkan | 7 | 60.0 to 60.0 fps | 5.7 to 7.3 ms | 9.3 to 12.7 ms | 10 of 13,021 |
+| Low Power (30), OpenGL | 4 | 30.0 to 30.0 fps | 5.6 to 8.0 ms | 14.6 to 19.5 ms | 3 of 3,719 |
+| Low Power (30), Vulkan | 4 | 30.0 to 30.0 fps | 10.2 to 10.9 ms | 16.5 to 19.9 ms | 1 of 3,724 |
+| Minimum (30), OpenGL | 4 | 30.0 to 30.0 fps | 5.7 to 8.5 ms | 15.5 to 18.3 ms | 1 of 3,720 |
+| Minimum (30), Vulkan | 4 | 30.0 to 30.0 fps | 9.7 to 11.2 ms | 15.7 to 18.8 ms | 0 of 3,723 |
+
+A frame's work is its time less the limiter's wait. OpenGL starts on the
+laptop's discrete GPU, so for these runs the Windows per-application graphics
+preference of the staged client was set to the power-saving GPU and restored
+afterwards; `GL_RENDERER` in each log names the Iris Xe.
+
+**Not measured.** An older integrated GPU (Intel UHD 620 class) and a
+decade-old quad-core CPU: neither was available. The Iris Xe's Low frame is
+6.4 ms of GPU time at 1080p, so a GPU a third as fast is near the 16.7 ms
+period there. Combat frame work on the i7-13700H is 6 to 7 ms at the median;
+a CPU a third as fast would not hold 60 fps in the combat wave, which is
+FPS-08's game-tic and front-end cost and not a preset's.
+
+**Lead.** At Performance on an integrated GPU the portal-sky view still copies
+its depth for the soft particles drawn in it (1.8 ms on the Iris Xe).
+
+
+## 32. Shadow-map cost at the re-tiered Ultra (FPS-03 closed), 29 November 2026
+
+FPS-03 opened with shadow maps at 33 of the old Ultra's 54 ms in hub2. Its
+closure asks for a declared share of the re-tiered Ultra frame in hub2 and
+storage2 on both backends, and pictures at the reference poses.
+
+### 32.1 The declared share
+
+**Shadow maps add at most 20% to the Ultra frame over the same lights drawn
+with stencil shadows, in hub2 and storage2, on both renderers.** The share is
+the toggle `r_useShadowMap 0` in a fullscreen ladder, priced against the base
+windows either side of it. It is declared by hand in
+[`performance-budgets.json`](performance-budgets.json) (`shadowMapShare`), which
+`budgets` carries over when it rewrites the file.
+
+Measured fullscreen at 2560x1440 (build `g31640258`, one ladder per scene and
+renderer, 12 s windows):
+
+| Scene, renderer | Ultra frame | Stencil instead of maps | Share | No shadows at all |
+| --- | ---: | ---: | ---: | ---: |
+| hub2, OpenGL | 6.43 ms | -0.69 ms | 10.7% | -1.35 ms (21.0%) |
+| hub2, Vulkan | 7.20 ms | -0.86 ms | 12.0% | -2.05 ms (28.4%) |
+| storage2, OpenGL | 7.13 to 8.88 ms | -0.84 ms | 11.7% | -2.23 ms (25.9%) |
+| storage2, Vulkan | 8.09 to 9.71 ms | -0.92 ms | 11.4% | -2.07 ms (22.0%) |
+
+storage2's base windows drift with its scripted alarm; each toggle is priced
+against its own neighbours. The same toggles in a hidden window with the cap
+lifted (section 31.2) read 1.0 to 1.25 ms of GPU frame, 15 to 18% of about
+7 ms, and the Vulkan phase timer puts the map passes themselves at 1.46 ms in
+hub2 (1.13 ms reading cached maps into the view, 0.28 ms composing live
+casters, 0.04 ms of point cubes drawn).
+
+### 32.2 Pictures
+
+Ultra, game stopped, HUD and gun hidden, three captures from one pose: the
+preset, `r_useShadowMap 0` and `r_shadows 0`. Shadow is where a picture is more
+than 10 levels of 255 darker than the unshadowed one.
+
+| Scene | Stencil's shadow, share of the view | Mapped keeps of it: OpenGL | Vulkan | Mapped adds, share of the view |
+| --- | ---: | ---: | ---: | ---: |
+| hub2 | 6.4% | 97.8% | 97.9% | 0.64% |
+| Air Defense 1 | 5.2 to 10.5% | 98.6% | 99.3% | 0.06 to 0.32% |
+| convoy1 | 24.0% | 99.3% | 99.5% | 0.17 to 0.18% |
+| storage2 | 0.0% | identical | identical | 0.00% |
+
+What the mapped picture does not keep is the soft edge: 0.07 to 0.17% of the
+view. storage2's reference pose shows no shadow at all, and its mapped and
+stencil pictures are equal in every pixel; three more poses there show under
+1% of shadow and lights that keep flickering with the game stopped, so that
+map says nothing about shadows from a still picture. Its shadows were checked
+when they were fixed (the alarm lights, 11 November).
+
+### 32.3 Enhanced and point lights
+
+Enhanced maps projected and parallel lights and leaves point lights on stencil
+volumes. Mapping them too (`r_shadowMapPointLights 1`), fullscreen:
+
+| Scene | Enhanced: OpenGL | Vulkan | With point lights mapped: OpenGL | Vulkan |
+| --- | ---: | ---: | ---: | ---: |
+| hub2 | 3.34 ms (299 fps) | 3.49 ms (287 fps) | 4.89 ms (204 fps) | 5.54 ms (181 fps) |
+| storage2 | 3.29 ms | 3.37 ms | 3.31 ms | 3.46 ms |
+| combat wave | 4.45 ms | 4.55 ms | 4.82 ms | 4.67 ms |
+
+Enhanced could map its point lights and stay inside its 144 / 90 class even in
+hub2, the densest cluster in the campaign, at a cost of 1.5 to 2.0 ms there
+and under 0.4 ms elsewhere. The ladder of 27 November keeps Enhanced as it is;
+a player who wants it sets Shadows to Medium. No preset changed.
+
+### 32.4 What was set aside
+
+One static cube for both ownerships of a composed Vulkan light (4 of 24 fresh
+maps on the walk that measured it), per-face cube culling (0.07 to 0.16 ms of
+all cube work) and static-world volumes under mapped lights (kept, so the
+stencil fallback stays instant) were measured earlier and not built. Nothing
+else is open under FPS-03.
+
+
+## 33. The hitch catalog again (FPS-07), 29 November 2026
+
+Section 5 catalogued the hitches of the old Ultra. The same scenario and a
+survey of every frame of the gate's runs, on build `g31640258`, fullscreen.
+
+### 33.1 First-use events
+
+`hitch_firstuse`, two launches per preset and renderer; the longest frame of
+each event's window, as the frame's own work:
+
+| Event | OpenGL Ultra | OpenGL Quality | Vulkan Ultra | Vulkan Quality | Section 5, old Ultra on OpenGL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `give all` | 17.7 ms | 13.8 ms | 14.3 ms | 14.6 ms | 63.6 ms |
+| first explosion | 14.0 ms | 12.4 ms | 15.1 ms | 10.3 ms | 79.3 ms |
+| first shot | 15.5 ms | 10.3 ms | 10.7 ms | 22.6 ms | 94.5 ms |
+| scope overlay | 13.6 ms | 14.7 ms | 15.3 ms | 8.6 ms | 89.9 ms |
+| flashlight | 16.1 ms | 11.0 ms | 10.8 ms | 9.4 ms | 79.6 ms |
+| first spawn of a gladiator | 200.7 ms | 197.3 ms | 182.9 ms | 186.7 ms | 226.9 ms |
+| first spawn of a light tank | 114.3 ms | 112.9 ms | 119.6 ms | 112.2 ms | 175.7 ms |
+
+The window medians are 5.4 to 9.6 ms, so a first use now costs at most one
+extra frame's worth of time. **Declared ceiling: 33 ms** (two frames at
+60 Hz) for the five first-use events, in `performance-budgets.json`
+(`hitchCeilings`), checked by
+
+```
+python tools/tests/performance_suite.py hitch --runs <hitch_firstuse runs>
+```
+
+which passes on both renderers (20 pass, 8 exempt). The two spawns are exempt
+and stay in the table: the time is the console `spawn` command loading a class
+the map did not precache (105 to 190 ms in the `commands` phase, the same on
+0.13.2). Campaign spawners precache what they spawn, through their `def_`
+keys at map load, so play does not take that path.
+
+### 33.2 Sustained spikes
+
+Every frame of the gate's Ultra launches (about 390,000 frames):
+
+- **The hub2 point-shadow frames are gone.** Section 5 had 100 to 124 ms
+  frames at the same sweep direction every turn. hub2 at Ultra on OpenGL now
+  has no frame above 25 ms in 14,515 warm frames (longest 12.3 ms); on Vulkan
+  only the event frames below.
+- **The level transition** draws no frame above 16 ms on either renderer.
+- **One class is left: a frame of 40 to 100 ms in the event pump about once a
+  minute.** 94 frames in the gate's 234 passes have more than 20 ms in the
+  `events` phase, at no particular offset into a pass, on both renderers and
+  at every preset. It is not a regression and not the renderer: the 0.13.2
+  build has them at the same rate in the same campaign (one per 58 to 62 s
+  against one per 54 to 62 s), they occur in a hidden window, and they occur
+  with gamepads switched off (`in_joystick 0`: 2 in 186 s against 3). The
+  storage2 frame of section 5 (134 ms of events) is this class. What on the
+  machine sends the window something that takes that long to answer is not
+  identified: an overlay or peripheral tool hooking the message pump is the
+  likely kind of cause, and a run with such software closed would tell. Until
+  then FPS-07 stays open on this one class.
+
+### 33.3 Load-time classes and their budgets
+
+The classes that the loading work (21 and 28 November) left, each measured
+there, are declared as they stand. None occurs in play.
+
+| Class | Budget | Where |
+| --- | ---: | --- |
+| Building a retained menu document for the first time | 80 ms | menus and loads |
+| A single large read or animation | 60 ms | loads |
+| A multiplayer client's first frame | 240 ms | the hand-off out of a load |
+| First frame after a renderer restart | 1.7 s | applying a setting that needs one |
+
+
+## 34. Against 0.13.2 at its own settings (FPS-06), 29 November 2026
+
+The first fullscreen comparison since the HUD and depth-capture work: build
+`g31640258` at `eq-0132-ultra` against the 0.13.2 rebuild at its Ultra, the
+seven timed scenes, two launches each, interleaved, warm passes. On Vulkan a
+third configuration, `eq-0132-ultra-work`, also turns off soft particles and
+the heat-haze depth test, the two effects that read a copy of the scene depth
+and that 0.13.2's Vulkan backend did not draw. The cvars the two builds share
+were diffed again at these settings: nothing else that reaches the renderer
+differs.
+
+### 34.1 OpenGL
+
+| Scene | 0.13.2 mean / p99 | Current mean / p99 | Mean | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| outdoor_airdefense1 | 4.97 / 7.51 ms | 4.57 / 9.06 ms | -8.0% | +20.6% |
+| outdoor_convoy1 | 5.72 / 7.20 ms | 5.20 / 7.63 ms | -9.0% | +6.0% |
+| combat_airdefense1 | 7.05 / 9.38 ms | 6.78 / 13.08 ms | -3.9% | +39.5% |
+| effects_airdefense1 | 7.11 / 9.49 ms | 6.80 / 11.35 ms | -4.4% | +19.6% |
+| indoor_storage2 | 3.08 / 4.48 ms | 2.69 / 5.05 ms | -12.8% | +12.9% |
+| indoor_hub2 | 4.25 / 6.46 ms | 3.97 / 6.76 ms | -6.7% | +4.6% |
+| vehicle_walker | 4.35 / 5.47 ms | 3.83 / 5.38 ms | -11.8% | -1.6% |
+
+The current build is faster on average in every scene, by 4 to 13%. Its p99 is
+inside the 10% bound in three scenes and outside it in four. The cause is the
+shape of the frame times, not a slower frame:
+
+| combat_airdefense1 | Frames with a game tic: draw | Other frames: draw |
+| --- | ---: | ---: |
+| 0.13.2 | 5.71 ms | 6.50 ms |
+| Current | 7.74 ms | 4.81 ms |
+
+0.13.2 was bound by the GPU on every frame, so its frames were even at about
+7.3 ms. The current build draws a frame without a game tic in 4.8 ms, and a
+frame with one, which carries the new poses, particles and shadow volumes, in
+7.7 ms: four frames in ten at these frame rates. Its p99 is the slow kind of
+frame. Under a 60 Hz cap, where every frame carries a tic, the current build's
+work per frame is lower than 0.13.2's at the median and in the tail (6.17 and
+11.92 ms against 7.27 and 17.51 ms, hidden window, combat wave). So an
+uncapped OpenGL player gets a higher frame rate than on 0.13.2 with less even
+frames, and a capped one gets shorter frames throughout. Evening the uncapped
+frames out means moving tic-frame work (pose and shadow-volume updates) off
+the frame that presents it, which is FPS-08's front end and REN-07's thread.
+
+### 34.2 Vulkan
+
+| Scene | 0.13.2 mean | Current, equal settings | Current, equal work | p99, equal work |
+| --- | ---: | ---: | ---: | ---: |
+| outdoor_airdefense1 | 4.45 ms | 5.12 ms (+15.2%) | 4.65 ms (+4.4%) | +4.0% |
+| outdoor_convoy1 | 5.11 ms | 5.62 ms (+10.0%) | 5.15 ms (+0.8%) | +1.2% |
+| combat_airdefense1 | 6.65 ms | 7.42 ms (+11.5%) | 6.92 ms (+4.0%) | +19.9% |
+| effects_airdefense1 | 6.53 ms | 7.86 ms (+20.3%) | 7.01 ms (+7.4%) | +13.5% |
+| indoor_storage2 | 2.78 ms | 3.03 ms (+8.9%) | 2.81 ms (+1.0%) | +1.8% |
+| indoor_hub2 | 4.00 ms | 4.36 ms (+9.2%) | 4.15 ms (+3.9%) | +3.5% |
+| vehicle_walker | 3.67 ms | 4.17 ms (+13.6%) | 3.75 ms (+2.3%) | +15.9% |
+
+At equal settings the current build is 9 to 20% slower. Of that, 0.2 to
+0.85 ms a frame is soft particles and the heat-haze depth test at eight
+samples: effects the 0.13.2 Vulkan backend did not draw, and that OpenGL has
+drawn in both builds. With those two off the difference is 0.03 to 0.48 ms,
+1 to 7%: inside the 3% bound in storage2, convoy1 and the walker, and 4 to 7%
+over 0.13.2 in the three Air Defense scenes and hub2. Frames are even on
+Vulkan (a tic frame and the others take the same time), so this remainder is
+GPU work in every frame. It is not attributed yet.
+
+### 34.3 Where FPS-06 stands
+
+Not closed: its bound is 3% on the mean and 10% on the p99 in every scene on
+both renderers.
+
+- OpenGL meets the mean everywhere with room, and misses the p99 in four
+  scenes for the reason in 34.1.
+- Vulkan at equal work misses the mean in four scenes by 1 to 4 points.
+- The retained HUD's composition and the depth capture's layout round trip,
+  the two components found before, are confirmed gone in fullscreen: storage2
+  on OpenGL, where the difference was first measured at +1.0 to 1.2 ms, is now
+  0.39 ms faster than 0.13.2.
+
+
+## 35. The first full gate, and the budgets redeclared (FPS-09), 29 November 2026
+
+`performance_suite.py gate` on the staged build of commit `31640258f` (clean
+tree), the reference machine, fullscreen 2560x1440: 132 launches, 126
+measured, none without a rendered frame, 161 minutes. **All 42 budgets
+passed** against the budgets of 9 November:
+
+| Tier | Mean against budget | p99 against budget | Average frame rate | 1% low | Class (average / 1% low) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ultra | -41.6% to -4.9% | -32.7% to -4.6% | 123 to 198 fps | 89 to 175 fps | 75 / 45 |
+| Quality | -46.1% to -3.6% | -45.8% to -8.7% | 183 to 257 fps | 113 to 226 fps | 100 / 60 |
+| Enhanced | -26.0% to +1.2% | -29.9% to +0.0% | 220 to 305 fps | 128 to 265 fps | 144 / 90 |
+
+The build is faster than its budgets by up to 46% (hub2 at Quality on OpenGL,
+8.30 to 4.47 ms), mostly the shadow-map, effects and renderer rounds since 9
+November. Budgets that loose would let a third of that be lost unnoticed, so
+they are redeclared from this run's 126 launches (`budgets`), with the same
+tolerances; the redeclared file passes its own runs. Every tier is far inside
+its refresh class, which is the owner's room to spend on quality if wanted.
+
+**Ultra**
+
+| Scenario | gl mean ms (fps) | gl p99 ms (1% low) | gl gate mean / p99 ms | vk mean ms (fps) | vk p99 ms (1% low) | vk gate mean / p99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| outdoor_airdefense1 | 5.71 (175) | 7.91 (126) | 6.00 / 8.70 | 5.61 (178) | 7.12 (140) | 5.89 / 7.83 |
+| outdoor_convoy1 | 7.06 (142) | 10.39 (96) | 7.41 / 11.43 | 7.20 (139) | 8.59 (116) | 7.56 / 9.45 |
+| combat_airdefense1 | 7.35 (136) | 11.23 (89) | 7.72 / 12.35 | 7.41 (135) | 8.68 (115) | 7.78 / 9.55 |
+| effects_airdefense1 | 7.32 (137) | 11.11 (90) | 7.69 / 12.22 | 7.39 (135) | 8.70 (115) | 7.76 / 9.57 |
+| indoor_storage2 | 7.28 (137) | 10.94 (91) | 7.64 / 12.03 | 8.15 (123) | 10.29 (97) | 8.56 / 11.32 |
+| indoor_hub2 | 6.41 (156) | 9.93 (101) | 6.73 / 10.92 | 7.08 (141) | 8.87 (113) | 7.43 / 9.76 |
+| vehicle_walker | 5.19 (193) (single pass) | 6.37 (157) | 5.45 / 7.01 | 5.06 (198) (single pass) | 5.71 (175) | 5.31 / 6.28 |
+
+**Quality**
+
+| Scenario | gl mean ms (fps) | gl p99 ms (1% low) | gl gate mean / p99 ms | vk mean ms (fps) | vk p99 ms (1% low) | vk gate mean / p99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| outdoor_airdefense1 | 4.39 (228) | 6.75 (148) | 4.61 / 7.42 | 4.57 (219) | 5.99 (167) | 4.80 / 6.59 |
+| outdoor_convoy1 | 4.76 (210) | 7.21 (139) | 5.00 / 7.93 | 5.10 (196) | 6.03 (166) | 5.36 / 6.63 |
+| combat_airdefense1 | 5.33 (188) | 8.87 (113) | 5.60 / 9.76 | 5.47 (183) | 7.41 (135) | 5.74 / 8.15 |
+| effects_airdefense1 | 5.25 (190) | 8.63 (116) | 5.51 / 9.49 | 5.37 (186) | 6.97 (144) | 5.64 / 7.67 |
+| indoor_storage2 | 3.99 (251) | 6.12 (164) | 4.19 / 6.73 | 4.26 (235) | 5.02 (199) | 4.47 / 5.52 |
+| indoor_hub2 | 4.47 (224) | 6.14 (163) | 4.69 / 6.75 | 4.74 (211) | 5.63 (178) | 4.98 / 6.19 |
+| vehicle_walker | 3.89 (257) (single pass) | 5.11 (196) | 4.08 / 5.62 | 4.04 (248) (single pass) | 4.43 (226) | 4.24 / 4.87 |
+
+**Enhanced**
+
+| Scenario | gl mean ms (fps) | gl p99 ms (1% low) | gl gate mean / p99 ms | vk mean ms (fps) | vk p99 ms (1% low) | vk gate mean / p99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| outdoor_airdefense1 | 3.85 (260) | 6.22 (161) | 4.04 / 6.84 | 3.88 (258) | 4.83 (207) | 4.07 / 5.31 |
+| outdoor_convoy1 | 3.75 (267) | 6.25 (160) | 3.94 / 6.88 | 3.81 (262) | 4.40 (227) | 4.00 / 4.84 |
+| combat_airdefense1 | 4.46 (224) | 7.83 (128) | 4.68 / 8.61 | 4.55 (220) | 7.26 (138) | 4.78 / 7.99 |
+| effects_airdefense1 | 4.49 (223) | 7.44 (134) | 4.71 / 8.18 | 4.46 (224) | 5.99 (167) | 4.68 / 6.59 |
+| indoor_storage2 | 3.28 (305) | 5.39 (186) | 3.44 / 5.93 | 3.35 (299) | 3.89 (257) | 3.52 / 4.28 |
+| indoor_hub2 | 3.36 (298) | 5.19 (193) | 3.53 / 5.71 | 3.47 (288) | 4.14 (242) | 3.64 / 4.55 |
+| vehicle_walker | 3.36 (298) (single pass) | 4.51 (222) | 3.53 / 4.96 | 3.38 (296) (single pass) | 3.77 (265) | 3.55 / 4.15 |
+
+The record of the run (`gate.json`, with the build's SHA-256 and every row) is
+in `.tmp/perf-suite/campaign-20261129/gate/`. It is not a release's record:
+no version is assigned to this commit. The next release commits its own as
+`docs/dev/releases/vX.Y.Z.performance.json`, which the release workflow
+requires.
+
+
+## 36. The Awakening's outdoor battle resolved (FPS-08), 4 December 2026
+
+Section 14 documented the first Awakening mission's landing-zone outdoor battle
+(`game/m01_stranarus_trench1`, `g_autoSkipCinematics 1`, `setviewpos 160 160 0 270`,
+2560x1440) missing Ultra's 75/45 fps target on the reference RTX 4060 Laptop
+(i7-13700H). Re-baselining the current tree (hidden-window `profileFrameWork`
+traces, `.tmp/m01-perf/`, `com_maxfps 0`, `r_swapInterval 0`, `developer 0`)
+showed that even after the November renderer and effects rounds, the battle
+still missed Ultra on both backends:
+
+- **OpenGL Ultra baseline:** 17.39 ms mean (57.5 fps), p99 27.44 ms (36.4 fps),
+  `session` 2.90 ms, `draw` 14.44 ms (frozen AI: 13.72 ms / 72.9 fps).
+- **Vulkan Ultra baseline:** 11.80 ms mean (84.8 fps), p99 23.60 ms (42.4 fps),
+  `session` 2.31 ms, `draw` 9.44 ms (frozen AI: 9.95 ms / 100.5 fps).
+
+### 36.1 Changes landed
+
+Stack-sampler profiles (`tools/debug/cpu_sampler.py`) on both backends named
+eight concrete bottlenecks across the game module, SIMD math, UI runtime, and
+both renderers. Every change preserves exact visuals and stock-asset behavior:
+
+1. **OpenGL `EndFrame` error-query drain (`src/renderer/RenderSystem.cpp`,
+   `src/renderer/GLQueryShadow.h`, `src/renderer/tr_backend.cpp`).**
+   `idRenderSystemLocal::EndFrame` still called `GL_CheckErrors()` (`glGetError()`)
+   on every frame even when `r_ignoreGLErrors` was `1` (default), `r_glStateQueries`
+   was active, and no image-policy reload was observing errors. On NVIDIA's
+   threaded OpenGL driver that single query stalled the main thread for 14.29%
+   of Ultra samples (`NtWaitForSingleObject` draining the previous frame) and
+   kept the driver's worker thread off on Quality and Enhanced. Gating the
+   `EndFrame` call on `!r_ignoreGLErrors.GetBool() || !R_GLShadow_QueriesEnabled() || R_ImagePolicyActive()`
+   (while still flushing `R_GLDebugOutput_FlushMessages()`) drops OpenGL driver
+   queries from 1.40/frame to 0.33-0.40/frame (`RenderSystem_init.cpp:2624`
+   falls to 0.00/frame). In a paired Quality A/B on M01, `r_ignoreGLErrors 0`
+   ran at 10.91 ms (91.7 fps) / p99 20.39 ms (49.0 fps) against 6.94 ms
+   (144.1 fps) / p99 11.60 ms (86.2 fps) with the gate active (-3.97 ms mean,
+   -8.79 ms p99).
+2. **OpenGL shadow-map `GLOBAL`-over-`LOCAL` layering and interaction hot-path
+   caching (`src/renderer/draw_arb2.cpp`, `src/renderer/tr_render.cpp`).**
+   Added `r_shadowMapLayerGlobalOnLocal` (default `1`) and
+   `SHADOWMAP_RENDER_LAYER_ON_LOCAL`: when an uncached projected/CSM `GLOBAL`
+   pass follows `LOCAL` on the same light in the same frame on the scratch
+   render target, it skips rebuilding projected state, clearing depth, blitting
+   cascades, and redrawing `globalCasters`, layering only `secondaryCasters` +
+   `quaternaryCasters` (or skipping the pass when both are empty). In the M01
+   battle this halved OpenGL `atlasTiles` (56/56 to 28/28), `updates` (14 to 7),
+   and `farSlot` blits (14/0 to 7/0). Added a 64-entry depth-sampling state
+   cache (`RB_ShadowMapSetDepthSamplingState`), TMU-tracked
+   `RB_BindInteractionImage`, extended GLSL interaction uniform caches, point
+   shadow space-matrix dedup, verbose-counter gating, and per-space
+   `localLightOrigin`/`localViewOrigin`/`lightProject` caching in
+   `RB_CreateSingleDrawInteractionsFiltered`.
+3. **Vulkan perforated-caster local-depth reuse, cross-view clean-light
+   receiver cache, and per-space light-project cache
+   (`src/renderer/Vulkan/vk_ShadowMap.cpp`, `src/renderer/Vulkan/vk_Interactions.cpp`,
+   `src/rendergeo/RenderGeometry.h`, `src/rendergeo/RenderGeometryLocalDefs.cpp`,
+   `src/renderer/tr_light.cpp`).**
+   Allowed `MC_PERFORATED` global casters in `VK_ShadowMap_CanReuseLocalDepth`
+   when hashed alpha is off or stable (`r_shadowMapStableAlphaHash`). Added a
+   cross-view clean-light receiver verdict cache on `idRenderLightLocal`
+   maintained incrementally on interaction/entity changes (`r_shadowMapReceiverScanIncremental 2`:
+   `compared=502816 mismatches=0`, scans 10,404 to 1,565,
+   `R_ShadowMapReceiverScanBlocker` CPU self 2.60% to 0.00%). Mirrored the
+   per-space light-project localization cache into
+   `VK_CreateSingleDrawInteractions` (self CPU 2.22% to 1.27%).
+4. **Entity/interaction churn elimination (`src/renderer/Interaction.h`,
+   `src/renderer/Interaction.cpp`, `src/renderer/tr_light.cpp`,
+   `src/renderer/RenderWorld.cpp`).**
+   Added `idInteraction::AllocAndLinkEmpty` for pre-culled entity/light pairs,
+   hoisted per-light invariants and pre-culled with `R_CullLocalBox` in
+   `CreateLightDefInteractions`, allowed cross-pointer joint-content hash reuse
+   for `keepDynamicModel`, and extended the in-place `UpdateEntityDef` fast
+   path to non-callback `DM_STATIC` and `DM_CACHED` entities when placement,
+   bounds, model, and interaction-routing flags match (`entityRefs` 137-195 to
+   72-130/frame; `idBlockAlloc<idInteraction>::Alloc` 1.44% to 0.67% on VK).
+5. **Contiguous clip-sector entry arrays (`src/game/physics/Clip.h`,
+   `src/game/physics/Clip.cpp`).**
+   Maintained a flat `clipSectorEntry_t` array per sector in exact LIFO link
+   order (synced on link, unlink, enable, disable, contents, and model load),
+   used by `UpdateDynamicContents` and `ClipModelsTouchingBounds` under
+   `g_clipFastQueries` (skipping `model->checked` on single-sector queries;
+   `g_clipFastQueries 0` keeps the legacy linked-list walk).
+   `ClipModelsTouchingBounds` self CPU dropped from 4.38% to 0.35% (GL) and
+   from 4.11% to 0.27% (VK).
+6. **Game animator reference-pose bounds reuse (`src/game/anim/Anim.h`,
+   `src/game/anim/Anim_Blend.cpp`, `src/game/gamesys/SysCvar.h`,
+   `src/game/gamesys/SysCvar.cpp`).**
+   Added `g_animatorBoundsFromReference` (default `1`) and
+   `frameBoundsTransformTime` in `idAnimator::GetBounds`: reuses exact
+   `frameBounds` when the pose has not advanced and widens from reference-pose
+   bounds otherwise, falling back to `BoundsFromJoints` past
+   `r_posedBoundsReferenceLimit`. Under `r_posedBoundsFromReference 2`, over
+   58,000 consecutive answers widened ~99.4% of queries with `0` outside their
+   bounds; `TransformVertsNew` self CPU dropped from 2.26% to 0.35% (GL) and
+   from 1.80% to 0.07% (VK).
+7. **SSE2 `DecalPointCull` (`src/idlib/math/Simd_SSE2.h`,
+   `src/idlib/math/Simd_SSE2.cpp`).**
+   Implemented 4-wide SSE2 `DecalPointCull` for `idDrawVert` and
+   `rvSilTraceVertT` preserving scalar left-to-right float accumulation and
+   sign-bit semantics; verified bit-identical across 137,446 vertices (lengths
+   0-67 and 1024, including `-0.0`, `0.0`, and `NaN`). Self CPU dropped from
+   1.46% to 0.57% (GL) and from 1.08% to 0.47% (VK).
+8. **UI register `dynamic_cast` removal (`src/ui/Winvar.h`,
+   `src/ui/RegExp.cpp`, `src/ui/Window.cpp`).**
+   Added `idWinVar::IsFloatPtr()`, eliminated per-register `dynamic_cast` in
+   `idRegister::SetToRegs` and `GetFromRegs`, and replaced the scalar constant
+   register copy loop in `idWindow::EvaluateRegisters` with `memcpy`.
+   `idWindow::StateChanged` inclusive CPU dropped from 1.80% to 0.94% on VK.
+
+### 36.2 Measured results (2560x1440, RTX 4060 Laptop)
+
+Every refresh-class preset now passes both mean and 1% low (p99) targets in the
+Awakening M01 landing-zone battle on both OpenGL and Vulkan:
+
+| Preset | Class (avg / 1% low) | GL mean ms (fps) | GL p99 ms (1% low) | VK mean ms (fps) | VK p99 ms (1% low) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ultra (before) | 75 / 45 | 17.39 (57.5) | 27.44 (36.4) | 11.80 (84.8) | 23.60 (42.4) |
+| Ultra (after, sampled) | 75 / 45 | 9.91 (100.9) | 15.88 (63.0) | 10.09 (99.1) | 17.21 (58.1) |
+| Ultra (after, unsampled) | 75 / 45 | 10.97 (91.1) | 21.19 (47.2) | 9.85 (101.5) | 13.07 (76.5) |
+| Quality (after) | 100 / 60 | 6.94 (144.1) | 11.60 (86.2) | 6.64 (150.6) | 11.90 (84.0) |
+| Enhanced (after) | 144 / 90 | 5.56 (179.8) | 10.07 (99.3) | 5.59 (178.9) | 10.60 (94.3) |
+
+Game-tic (`session`) mean fell from 2.90 ms to 0.96-1.23 ms on OpenGL and from
+2.31 ms to 0.89-1.02 ms on Vulkan. On Vulkan Ultra the main thread now spends
+25.3% of samples waiting on GPU completion (`gpuP50Us = 9,875`, `cpuP50Us = 6,761`).
+
+All five outdoor battle spots from `.tmp/m01-polish/perf2.cfg` pass Ultra's
+75/45 class at 2560x1440 on both backends:
+
+| M01 spot | Viewpos | GL Ultra mean / p99 ms (fps / 1% low) | VK Ultra mean / p99 ms (fps / 1% low) |
+| --- | --- | ---: | ---: |
+| `lz` | `160 160 0 270` | 9.74 / 14.70 (102.7 / 68.0) | 9.81 / 11.48 (102.0 / 87.1) |
+| `seq3` | `320 -800 0 270` | 9.09 / 14.41 (110.0 / 69.4) | 9.75 / 11.46 (102.6 / 87.3) |
+| `harvester` | `464 -1552 0 270` | 8.79 / 13.51 (113.7 / 74.0) | 9.41 / 14.05 (106.2 / 71.2) |
+| `bunkers` | `-160 -2144 0 270` | 7.75 / 13.97 (129.0 / 71.6) | 7.48 / 10.00 (133.7 / 100.0) |
+| `beach` | `352 -2416 0 270` | 9.42 / 16.09 (106.1 / 62.2) | 9.85 / 12.45 (101.5 / 80.3) |
+
+Stock-map regression check (Ultra, 2560x1440, hidden-window): `game/airdefense1`
+ran at 6.12 / 8.94 ms (163.5 / 111.8 fps) on OpenGL and 6.65 / 9.98 ms
+(150.5 / 100.2 fps) on Vulkan; `game/hub2` ran at 6.98 / 8.97 ms (143.3 / 111.5 fps)
+on OpenGL and 9.01 / 10.71 ms (111.0 / 93.3 fps) on Vulkan.
+
+### 36.3 Visual parity and qualification
+
+- **Frozen same-tick pixel parity (`ai_freeze 1; g_stopTime 1`, 2560x1440 Ultra):**
+  - OpenGL (`r_shadowMapLayerGlobalOnLocal 0; r_glStateQueries 0` vs `1; 1`) and
+    Vulkan (`r_vkShadowOwnershipUnion 0; r_vkShadowOwnershipCopy 0` vs `1; 1`)
+    each produced `0` differing pixels (`max_delta = 0`) across the entire 3D
+    world; the only 0.29% image delta lies strictly inside the animated HUD EKG
+    heartbeat box (`x=[1165, 1482]`, `y=[1188, 1268]`).
+- **Automated checks passed:** `testSIMD`, standalone SSE2 `DecalPointCull`
+  bit-exact check (137,446 vertices), `physics_workloads.py` bit-exact digest
+  parity (`g_clipFastQueries 0; g_animatorBoundsFromReference 0` vs `1; 1` on
+  `sp-ragdolls` `['ec96e256', 'ca05e591', 'ca05e591']` and `sp-stacks`
+  `['acc4167b', 'db201824', 'db201824']`), `clip_query_fast_path_contract.py`,
+  `ui_retained_hud_state.py`, `interaction_cull_bits_test.py`,
+  `renderer_player_visibility.py`,
+  `renderer_vulkan_world_interaction_compatibility.py`,
+  `renderer_image_policy_boundaries.py`,
+  `linux_arm64_source_portability.py`, `repository_path_portability.py`,
+  `performance_cvar_defaults.py`, and `roadmap_index_contract.py`.
+
+## 37. Air Defense 1 heavy combat optimization (FPS-08, 4 December 2026)
+
+Profiled the `combat_airdefense1` benchmark wave from `tools/tests/performance_suite.py`
+(`game/airdefense1`, 8 Strogg + 6 Marines + 1 Light Tank + 1 Gladiator fighting around
+`AD1_ARENA_VIEW`, 12 s warm 720-degree sweep at 2560x1440, `com_hiddenWindowCap 0`,
+`com_maxfps 0`, `r_swapInterval 0`, RTX 4060 Laptop / i7-13700H). On `c02d8e3bd`,
+Vulkan Quality (6.78 ms / 147.4 fps, p99 12.58 ms) and Vulkan Enhanced (5.41 ms / 185.0 fps,
+p99 9.38 ms) were 100% CPU-bound (`ZwWaitForMultipleObjects` 0.00% on Quality vs
+`gpuP50Us = 5,194`), and single-threaded OpenGL Quality ran at 6.91 ms (144.8 fps).
+
+### 37.1 Root causes and changes
+
+1. **Off-screen shadow-caster-only MD5 skinning and overlay skipping
+   (`src/renderer/Model_local.h`, `src/renderer/Model_md5.cpp`,
+   `src/renderer/ModelOverlay.h`, `src/renderer/ModelOverlay.cpp`,
+   `src/rendergeo/RenderGeometry.h`, `src/rendergeo/RenderGeometryLocalDefs.cpp`,
+   `src/renderer/tr_local.h`, `src/renderer/tr_light.cpp`,
+   `src/renderer/tr_lightrun.cpp`, `src/renderer/Interaction.cpp`).**
+   Off-screen shadow-caster-only MD5 characters (`vEntity->scissorRect.IsEmpty()`,
+   non-RT) previously ran full tangent/normal skinning (`TransformVertsAndTangents` +
+   `MultiplyJoints`) and rebuilt non-shadow-casting wound overlays even though no GL or
+   Vulkan shadow pass reads normals, tangents, or non-shadow overlays. Added
+   `r_shadowOnlyDynamicModel` (default `1`), `idRenderModelMD5::InstantiateShadowDynamicModel`
+   (using `TransformVertsNew` on `ent->joints`), `idRenderModelOverlay::HasShadowCastingMaterial`,
+   and automatic upgrade to full tangents/overlays whenever an entity becomes visible in
+   any view. Also hoisted the `silTraceVerts`/`baseVerts` dispatch outside the inner
+   vertex loop in `AddOverlaySurfacesToModel`, accumulated overlay bounds inline, and
+   added an early-out in `RemoveOverlaySurfacesFromModel`.
+   `R_EntityDefDynamicModel` fell from 0.54 ms (8.0%) to 0.22 ms (4.1%) on VK Quality
+   (-59%) and `AddOverlaySurfacesToModel` fell from 0.19 ms (2.8%) to <0.02 ms.
+2. **Birth-frame temp ambient caching with cross-frame static promotion
+   (`src/renderer/Model.h`, `src/renderer/Model_md5.cpp`,
+   `src/renderer/ModelOverlay.cpp`, `src/renderer/tr_light.cpp`,
+   `src/renderer/tr_main.cpp`, `src/renderer/Interaction.cpp`).**
+   Freshly deformed MD5 and overlay meshes previously allocated static `vertexCache.Alloc`
+   blocks every frame, churning static buffer allocations and Vulkan `vkStaticGeo`
+   lookups (`VK_StaticGeo_Find` 0.8%, `RtlSizeHeap` 1.5%). Added
+   `r_deformedFrameTempCache` (default `1`): freshly deformed surfaces stream through
+   `vertexCache.AllocFrameTemp` on their birth frame (when front-end and back-end do not
+   overlap) and automatically promote to persistent static caches if the pose survives
+   across a frame boundary. `R_CreateAmbientCache` dropped from 0.16-0.23 ms to
+   0.04-0.08 ms (-50% to -83%) and `VK_StaticGeo_Find` dropped out of animated draws.
+3. **Direct-register SSE2 `SSE2_StoreVec3` (`src/idlib/math/Simd_SSE2.cpp`).**
+   Replaced the stack-spilling `float lanes[4]` store-forwarding sequence with direct
+   `_mm_storel_pi` + `_mm_store_ss(_mm_movehl_ps)` register stores (eliminating 4
+   store-forwarding stalls per skinned vertex in `TransformVertsAndTangents`).
+4. **Retail SP HUD state-cache fix (`src/game/Player.cpp`).**
+   `idPlayer::DrawHUD` wrote the Awakening-only `"playerYaw"` float into `_hud` on every
+   render frame even in retail Quake 4 (`guis/hud.gui` does not read it), invalidating
+   `ui_retainedHudStateCache` every frame whenever the camera turned and walking the
+   unseen 200-window stock HUD tree (`idWindow::StateChanged` 2.8-3.6% of total frame
+   time). Scoped the write to `FS_AwakeningActive()`.
+5. **World/entity decal frustum culling, per-tic stage-color caching, and wider
+   material-register memoization (`src/renderer/ModelDecal.h`,
+   `src/renderer/ModelDecal.cpp`, `src/renderer/tr_local.h`).**
+   Added lazy `tri.bounds` + `R_CullLocalBox` frustum culling (`r_decalFrustumCull`,
+   default `1`), per-tic baked stage-color caching across non-tic frames and subviews
+   (`r_decalColorCache`, default `1`), expanded `viewEntity_t::shaderRegisterMemoMaterials`
+   from 4 to 16 slots so world decals and multi-material characters avoid overflowing the
+   per-view register memo, and skipped unused `AllocFrameTemp` index caches on Vulkan
+   decals (`newTri->indexes` is already frame-allocated). `AddDecalDrawSurf` fell from
+   0.19 ms to 0.11 ms (-42%) on VK Quality.
+6. **BSE effect bounds caching, inline cache check, and Vulkan submit/memo tuning
+   (`src/renderer/RenderWorld.h`, `src/renderer/RenderWorld.cpp`,
+   `src/renderer/tr_light.cpp`, `src/bse/BSE_Effect.cpp`,
+   `src/bse/BSE_Segment.cpp`, `src/renderer/Vulkan/vk_GuiExecutor.cpp`).**
+   Cached unioned `rvRenderEffectLocal` dynamic-model bounds across frustum/area/portal
+   cull passes (`R_EffectBuildCullBounds` dropped from 1.0% to <0.1% on GL Quality),
+   moved the `_bse_runtime` vertex-cache check inline into `rvSegment::ClearSurface`
+   (eliminating the cold `renderModel->FreeVertexCache()` pass, ~0.4%), frame-copied
+   Vulkan BSE indexes directly instead of allocating unused temp index caches in
+   `R_CreateFrameSubmitTri`, and added Fibonacci pointer hash mixing (`VK_TriMemo_Index`)
+   to Vulkan's direct-mapped `vertMemo`/`idxMemo` tables.
+
+### 37.2 Measured results (2560x1440, RTX 4060 Laptop)
+
+`combat_airdefense1` (warm 12 s 720-degree combat sweep, 2560x1440):
+
+| Backend & Preset | Before mean ms (fps) | After mean ms (fps) | Mean delta | Before p99 ms (1% low) | After p99 ms (1% low) | p99 delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan Ultra | 7.74 (129.3) | 6.89 (145.0) | -0.85 ms (+11.0%) | 12.06 (82.9) | 9.42 (106.2) | -2.64 ms (+21.9%) |
+| Vulkan Quality | 6.78 (147.4) | 5.43 (184.1) | -1.35 ms (+19.9%) | 12.58 (79.5) | 8.38 (119.3) | -4.20 ms (+33.4%) |
+| Vulkan Enhanced | 5.41 (185.0) | 4.14 (241.5) | -1.27 ms (+23.5%) | 9.38 (106.6) | 7.32 (136.7) | -2.06 ms (+22.0%) |
+| OpenGL Ultra | 7.23 (138.4) | 7.27 (137.5) | GPU-bound (see A/B below) | 11.63 (86.0) | 12.47 (80.2) | GPU-bound |
+| OpenGL Quality | 6.91 (144.8) | 5.93 (168.7) | -0.98 ms (+14.2%) | 10.40 (96.1) | 11.02 (90.7) | +0.62 ms |
+| OpenGL Enhanced | 4.54 (220.0) | 4.78 (209.1) | see A/B below | 8.31 (120.3) | 9.81 (101.9) | see A/B below |
+
+On Vulkan Ultra and Quality the main thread moved from CPU-bound to GPU-bound
+(`ZwWaitForMultipleObjects` GPU-wait headroom rose from 5.0% to 25.9% on Ultra and from
+0.0% to 12.5% on Quality).
+
+Because NVIDIA's OpenGL driver dynamically switches between single-threaded (`thr=1`)
+and threaded (`thr=2`) execution across process launches and live AI waves vary slightly
+between runs, paired A/B toggle verification (`r_deformedFrameTempCache`,
+`r_shadowOnlyDynamicModel`, `r_decalFrustumCull`, `r_decalColorCache` all `0` vs all `1`,
+on top of the always-on SIMD/HUD/BSE/memo wins) confirmed consistent wins on both
+backends:
+
+- OpenGL Ultra (`thr=1` paired, 8 s): 9.96 -> 7.85 ms (-2.11 ms / +21.2%), p99 24.86 -> 15.66 ms (-37.0%), CPU front end (`R_RenderView`) 2.65 -> 1.75 ms (-34.0%).
+- OpenGL Enhanced (`thr=2` paired, 10 s): 5.04 -> 4.96 ms (198.4 -> 201.6 fps), p99 11.16 -> 9.66 ms (-13.4%).
+- Vulkan Quality (paired, 10 s): 5.32 -> 5.16 ms (187.9 -> 193.6 fps).
+- Vulkan Enhanced (paired, 10 s): 4.82 -> 4.69 ms (207.7 -> 213.3 fps).
+- `effects_airdefense1` regression check (Quality, 2560x1440, 8 s): Vulkan Quality improved from 5.36 ms (186.7 fps, p99 10.75 ms) with toggles `0` to 5.13 ms (195.0 fps, p99 7.52 ms / 133.0 fps, -30.0% p99) with toggles `1`; OpenGL Quality ran at 5.97 ms (167.4 fps, p99 10.45 ms).
+
+### 37.3 Visual parity and qualification
+
+- **Frozen same-tick pixel parity (`g_stopTime 1; ai_freeze 1; g_screenShake 0`, 2560x1440, two arena angles):**
+  toggling `r_deformedFrameTempCache`, `r_shadowOnlyDynamicModel`, `r_decalFrustumCull`,
+  and `r_decalColorCache` from `0` to `1` produced `0 / 3,329,856` differing pixels
+  (`max_delta = 0`) on both OpenGL and Vulkan at both camera angles.
+- **Automated checks passed:** `+testSIMD` (`TransformVertsNew` 32 clocks,
+  `TransformVertsAndTangents` 61 clocks, `TransformVertsAndTangentsFast` 49 clocks),
+  `renderer_vulkan_decal_compatibility.py`, `renderer_render_thread_contract.py`,
+  `renderer_vulkan_world_interaction_compatibility.py`,
+  `renderer_player_visibility.py`, `ui_retained_hud_state.py`,
+  `linux_arm64_source_portability.py`, `repository_path_portability.py`,
+  `performance_cvar_defaults.py` (905 CVars, 4 added), and `roadmap_index_contract.py`.
+
+## 38. Air Defense 1 heavy combat GPU & light-interaction round (FPS-08), 4 December 2026
+
+With CPU front-end time brought under GPU time on Ultra and Quality in section 37, a
+third optimization round targeted the remaining GPU phases (`worldLights`, `ssaoDraw`,
+`ssaoDepth`, and `bloom`) plus per-light CPU/command-recording overhead on both Vulkan
+and OpenGL.
+
+### 38.1 Changes
+
+1. **Shadow-map and interaction shader optimization (Vulkan & OpenGL):**
+   - `src/renderer/Vulkan/shaders/interaction_shadow.frag`,
+     `src/renderer/Vulkan/shaders/interaction_shadow_point.frag`,
+     `src/renderer/Vulkan/shaders/interaction.frag`,
+     `content/baseoq4/pak0/glprogs/shadow_interaction.fs`,
+     `content/baseoq4/pak0/glprogs/shadow_point_interaction.fs`,
+     `content/baseoq4/pak0/glprogs/material_interaction.fs`.
+   - Hoisted projected-shadow receiver and footprint bias calculations into a single
+     per-cascade `ShadowBiases` call (1 `sqrt`/divide instead of 15 across PCSS + 13-tap
+     PCF), hoisted `textureSize(shadowRawMap, 0)` out of the 13-tap bilinear compare loop
+     on Vulkan, replaced 20 per-fragment `length(rotation * offset)` `sqrt` calls with
+     exact compile-time lengths (orthonormal rotation invariant), and hoisted
+     `ShadowReceiverBias()` + scaled tangent axes out of the point-shadow PCF tap loop.
+   - Separated native PBR (`pc.d.x > 0.5`) before the classic `bumpMap` sample on Vulkan,
+     kept implicit-LOD `RetailTexture` in uniform control flow for full TMU throughput and
+     low register pressure across `SampleShadowFactor`, and discarded zero-light fragments
+     before translucent shadow fetches, specular ALU, and RGBA16F additive ROP blends
+     (plus early light-attenuation/shadow `discard` and guarded `uAmbientNormalMap` cube
+     sampling on OpenGL).
+2. **Conservative hardware depth bounds on opaque interactions (Vulkan & OpenGL):**
+   - `src/renderer/tr_local.h`, `src/renderer/RenderSystem_init.cpp`,
+     `src/renderer/tr_light.cpp`, `src/renderer/draw_arb2.cpp`,
+     `src/renderer/Vulkan/vk_Interactions.cpp`.
+   - Added `r_interactionDepthBounds` (default `1`), computing exact conservative
+     window-depth bounds directly from all corners of `light->frustumTris` with eye-space
+     padding (`Max(4.0, 2.5% * span)`) for zero-clamped non-ambient lights so hardware
+     depth-bounds testing rejects out-of-range pixels in Hi-Z without clipping light edges
+     across frustum planes. Hoisted OpenGL enable/disable to the per-light chain scope
+     (`rbInteractionDepthBoundsScope_t`), and cached `lastCullMode`, `lastLightFalloffSet`,
+     and `lastLightImageSet` in `vkInterPass_t`.
+3. **SSAO pass efficiency, deferred normal default, and clean `_currentDepth` reuse:**
+   - `src/renderer/Vulkan/shaders/post_ssao.frag`,
+     `content/baseoq4/pak0/glprogs/ssao.fs`,
+     `src/renderer/Vulkan/vk_PostProcess.cpp`,
+     `src/renderer/Vulkan/vk_GuiExecutor.cpp`,
+     `src/renderer/Vulkan/vk_ExecutorHooks.h`.
+   - Flipped `r_vkSSAODeferredNormal` default from `0` to `1` (matching OpenGL's deferred
+     normal reconstruction past the distance fade) and added `r_vkReuseCurrentDepth`
+     (default `1`) so Vulkan reuses the view's clean `_currentDepth` capture instead of
+     resolving and blitting depth a second time for SSAO (`ssaoDepth` 156.5 -> 0.6 us).
+   - Replaced per-tap `cos`/`sin` in the 32-tap spiral loop with a 2-register incremental
+     golden-angle rotation, added early view-Z rejection before XY reconstruction and
+     `inversesqrt`, added fast `finalDepth >= sourceDepth` foreground check and far-depth
+     `OcclusionMain`/`FilterMain` early-outs, bypassed redundant depth fetches in
+     full-resolution `ResolveMain`, and added exact `ao >= 1.0` `discard` on hardware
+     multiply-blend passes to avoid 4x MSAA RGBA16F RMW traffic on sky, foreground, far,
+     and unoccluded pixels.
+   - Combined `VK_GuiExecutor_GetImageDescriptor` 2D validation into a single image-entry
+     lookup and cached per-view soft-particle uniform ring offsets in
+     `VK_Exec_DrawAmbientStages`.
+4. **Exact 4-tap bilinear Bloom extract & downsample (Vulkan & OpenGL):**
+   - `src/renderer/Vulkan/shaders/post_bloom_extract.frag`,
+     `src/renderer/Vulkan/shaders/post_bloom_downsample.frag`,
+     `src/renderer/Vulkan/vk_PostProcess.cpp`,
+     `content/baseoq4/pak0/glprogs/bloom_extract.fs`,
+     `content/baseoq4/pak0/glprogs/bloom_downsample.fs`,
+     `src/renderer/draw_common.cpp`.
+   - Replaced the 9-tap 3x3 binomial filter with mathematically identical 4-tap bilinear
+     taps (`+/-0.5` texels on extract; `+/-0.75` texels on even-dimension downsamples).
+5. **Interaction triangle clipping CPU fast path (`src/renderer/Interaction.cpp`):**
+   - Added a fast `tri->bounds.PlaneDistance(localClipPlanes[i]) < 0.0f` early-out in
+     `R_CreateLightTris` and staged accepted indices in a 4096-entry stack buffer before
+     allocating `newTri` once (referencing `tri->indexes` directly when all triangles
+     survive and avoiding heap allocation when none survive).
+
+### 38.2 Measured results (2560x1440, RTX 4060 Laptop)
+
+`combat_airdefense1` (warm 12 s 720-degree combat sweep, 2560x1440; comparing against
+section 37 `r2` and pre-FPS-08 airdefense1 `base`):
+
+| Backend & Preset | Base ms (fps) | Round 2 ms (fps) | Round 3 ms (fps) | Round 2 -> 3 | Base -> Round 3 | Round 3 p99 ms (1% low) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan Ultra | 7.74 (129.3) | 6.89 (145.0) | 6.68 (149.6) | -0.21 ms (+3.1%) | -1.06 ms (+15.9%) | 10.48 (95.4) |
+| Vulkan Quality | 6.78 (147.4) | 5.43 (184.1) | 4.93 (202.9) | -0.50 ms (+10.1%) | -1.85 ms (+37.5%) | 8.75 (114.3) |
+| Vulkan Enhanced | 5.41 (185.0) | 4.14 (241.5) | 4.07 (245.8) | -0.07 ms (+1.7%) | -1.34 ms (+32.9%) | 7.21 (138.7) |
+| OpenGL Ultra | 7.23 (138.4) | 7.27 (137.5) | 6.89 (145.2) | -0.38 ms (+5.5%) | -0.34 ms (+4.9%) | 12.31 (81.2) |
+| OpenGL Quality | 6.91 (144.8) | 5.93 (168.7) | 5.33 (187.8) | -0.60 ms (+11.3%) | -1.58 ms (+29.6%) | 10.56 (94.7) |
+| OpenGL Enhanced | 4.54 (220.0) | 4.78 (209.1) | 4.68 (213.6) | -0.10 ms (+2.1%) | +0.14 ms (-3.0%) | 9.20 (108.7) |
+
+Vulkan GPU phase breakdown (`r_vkGpuPhaseTimings`, Round 2 -> Round 3):
+
+| Vulkan GPU Phase | Ultra (us) | Ultra delta | Quality (us) | Quality delta |
+| --- | ---: | ---: | ---: | ---: |
+| `worldView` (total) | 5,910.1 -> 5,361.7 | -548.4 us (-9.3%) | 4,221.7 -> 3,981.8 | -239.9 us (-5.7%) |
+| `worldLights` | 2,545.7 -> 2,330.4 | -215.3 us (-8.5%) | 2,159.8 -> 2,170.5 | +10.7 us (+0.5%) |
+| `ssaoDepth` | 156.5 -> 0.6 | -155.9 us (-99.6%) | 147.7 -> 0.6 | -147.1 us (-99.6%) |
+| `ssaoDraw` | 1,444.6 -> 1,302.1 | -142.5 us (-9.9%) | 438.9 -> 410.2 | -28.7 us (-6.5%) |
+| `bloom` | 864.0 -> 811.4 | -52.7 us (-6.1%) | 796.1 -> 730.7 | -65.4 us (-8.2%) |
+
+`effects_airdefense1` non-regression check (Quality, 2560x1440, 8 s): Vulkan Quality
+improved from 4.99 ms (200.3 fps, p99 7.49 ms) with toggles `0` to **4.76 ms (210.0 fps,
+p99 7.00 ms / 142.9 fps)** with defaults `1`; OpenGL Quality ran at **5.14 ms (194.5 fps,
+p99 8.99 ms)**.
+
+### 38.3 Visual parity and qualification
+
+- **Frozen same-tick pixel parity (`g_stopTime 1; ai_freeze 1; g_screenShake 0`, 2560x1440):**
+  toggling all Round 1-3 comparison CVars (`r_deformedFrameTempCache`,
+  `r_shadowOnlyDynamicModel`, `r_decalFrustumCull`, `r_decalColorCache`,
+  `r_interactionDepthBounds`, plus `r_vkSSAODeferredNormal` and `r_vkReuseCurrentDepth`
+  with SSAO and Bloom active) produced `0 / 3,329,856` differing pixels (`max_delta = 0`)
+  across all six captures (two camera angles + SSAO/Bloom active check on both OpenGL and
+  Vulkan).
+- **Automated checks passed:** `vk_shader_header_pin.py`,
+  `renderer_vulkan_decal_compatibility.py`, `renderer_render_thread_contract.py`,
+  `renderer_vulkan_world_interaction_compatibility.py`,
+  `renderer_player_visibility.py`, `ui_retained_hud_state.py`,
+  `linux_arm64_source_portability.py`, `repository_path_portability.py`,
+  `performance_cvar_defaults.py`, and `roadmap_index_contract.py`.
+
+---
+
+## 39. Air Defense 1 heavy combat GPU pass-elimination & point-shadow gather round (FPS-08, 4 December 2026)
+
+Building on section 38 (`r3_final`), a fourth optimization round profiled Vulkan GPU
+sub-phases (`worldLights` point-cube filtering, `portalView`, `ssaoDraw`, `smaaWeights`,
+`feedbackDepthCopy`, `targetResolve`, and the 4th SMAA `normalize` copy pass) and removed
+redundant GPU passes and texture lookups on Vulkan and OpenGL while keeping identical
+visual output.
+
+### 39.1 Changes
+
+1. **Direct MSAA depth resolve into `_currentDepth` (Vulkan):**
+   - `src/renderer/Vulkan/vk_Image.cpp`, `src/renderer/Vulkan/vk_GuiExecutor.cpp`.
+   - Enabled `VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT` and full depth+stencil
+     attachment views on 2D single-layer depth copy targets (`VK_Image_MakeDepthCopyTarget`),
+     and resolved MSAA depth directly into the destination depth target in `VK_Exec_CopyRender`
+     (`directDepthResolve`, gated by `!r_vkCopyResolveScratchReference`), eliminating the
+     scratch depth resolve target and `vkCmdBlitImage` copy (`feedbackDepthCopy`
+     `41.0 -> 0.0 us`).
+2. **Zero-copy early world depth reuse & depth-only portal sky color masking (Vulkan):**
+   - `src/renderer/Vulkan/vk_GuiExecutor.cpp`, `src/renderer/Vulkan/vk_PostProcess.cpp`.
+   - Masked color writes (`colorWriteOff = true`, `GLS_COLORMASK | GLS_ALPHAMASK`) during
+     `VK_Exec_FillDepthSurface` and `VK_Exec_DrawWorldDepth` so the early world-depth
+     prepass skips unused RGBA16F color traffic, and added `r_vkReuseEarlyWorldDepth`
+     (default `1`) so full-framebuffer views sample `vkPostScene.earlyWorldDepth` directly
+     for both `VK_Post_DrawSkyMask` and SSAO instead of blitting into `_vkSSAOWorldDepth`
+     (`portalView` `489.6 -> 367.1 us` Ultra, `432.8 -> 301.0 us` Quality).
+3. **Direct single-sample forward render & 3-pass SMAA ping-pong (OpenGL & Vulkan):**
+   - `src/game/Game_render.cpp`, `content/baseoq4/pak0/materials/postprocess_openq4.mtr`,
+     `content/baseoq4/pak0/glprogs/smaa_{edge,weights,blend}.fs`,
+     `src/renderer/Vulkan/shaders/material_smaa_{edge,weights,blend}.frag`,
+     `src/renderer/Vulkan/material_program_sources.json`,
+     `src/renderer/Vulkan/vk_MaterialSourceSignatures.h`.
+   - When `forwardRenderSamples <= 0` and `forwardRenderPassResolvedRT != NULL`, render
+     directly into `forwardRenderPassResolvedRT` and skip the 1x -> 1x `ResolveMSAA` copy
+     (eliminating `targetResolve` on Enhanced).
+   - Swapped SMAA ping-pong targets to `edge -> _postProcessAlbedo0`,
+     `weights -> _postProcessAlbedo1`, `blend -> _postProcessAlbedo0`, removing the
+     4th full-screen `normalize` copy pass while keeping `_postProcessAlbedo2` as scene
+     source and `_postProcessAlbedo0` as the final SMAA output.
+   - Added an early `e.r == 0.0 && e.g == 0.0 -> discard;` in `smaa_weights` before offset
+     setup, explicit `textureLod(..., 0.0)` across SMAA passes, deferred `offset1`/`offset2`
+     after early discard in `smaa_edge`, and loop-hoisted `SearchX`/`SearchY` stepping while
+     keeping `MaterialImageCoord` uniform orientation checks (`smaaWeights` `213.6 -> 101.2 us`
+     Ultra, `126.3 -> 62.5 us` Quality; `smaaEdge` `44.1 -> 42.7 us` Ultra).
+4. **Vectorized 4x `textureGather` point-light shadow filtering & explicit-LOD shadow/post shaders:**
+   - `src/renderer/Vulkan/shaders/interaction_shadow_point.frag`,
+     `src/renderer/Vulkan/shaders/interaction_shadow.frag`,
+     `content/baseoq4/pak0/glprogs/shadow_interaction.fs`,
+     `src/renderer/Vulkan/shaders/post_ssao.frag`,
+     `src/renderer/Vulkan/shaders/post_bloom_{blur,composite}.frag`,
+     `content/baseoq4/pak0/glprogs/bloom.fs`.
+   - Replaced 16 per-texel cube compares (and 9 interior grid compares) in Vulkan
+     `SamplePointShadowGrid` with 4x `textureGather(shadowRawMap, ..., 0)` (`PointShadowGatherQuad`)
+     on interior 4x4 cube-face blocks (`worldLights` `2,330.4 -> 2,013.0 us` Ultra,
+     `2,170.5 -> 1,692.5 us` Quality), kept OpenGL `shadow_point_interaction.fs` at its
+     register-clean baseline, gated projected shadow `dFdx`/`dFdy` depth gradients by active
+     cascade count on both backends, and applied `textureLod(..., 0.0)` + hoisted loop
+     invariants in Vulkan `post_ssao.frag` (`ssaoDraw` `1,302.1 -> 1,132.7 us` Ultra,
+     `410.2 -> 339.5 us` Quality) and Bloom (`abs(hdrPostGamma - 1.0) > 1.0e-4` guard).
+
+### 39.2 Measured results (2560x1440, RTX 4060 Laptop)
+
+`combat_airdefense1` (warm 12 s 720-degree combat sweep, 2560x1440; OpenGL rows compare
+matched `nvoglv64` threaded-worker `thr=2` runs; comparing against section 38 `r3_final`
+and pre-FPS-08 airdefense1 `base`):
+
+| Backend & Preset | Base ms (fps) | Round 3 ms (fps) | Round 4 ms (fps) | Round 3 -> 4 | Base -> Round 4 | Round 4 p99 ms (1% low) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan Ultra | 7.74 (129.3) | 6.68 (149.6) | 6.01 (166.5) | -0.67 ms (+11.3%) | -1.73 ms (+28.8%) | 10.04 (99.6) |
+| Vulkan Quality | 6.78 (147.4) | 4.93 (202.9) | 4.46 (224.4) | -0.47 ms (+10.6%) | -2.32 ms (+52.2%) | 7.87 (127.1) |
+| Vulkan Enhanced | 5.41 (185.0) | 4.07 (245.8) | 3.99 (250.9) | -0.08 ms (+2.1%) | -1.42 ms (+35.6%) | 7.88 (126.9) |
+| OpenGL Ultra | 7.23 (138.4) | 6.89 (145.2) | 6.65 (150.4) | -0.24 ms (+3.6%) | -0.58 ms (+8.7%) | 11.51 (86.9) |
+| OpenGL Quality | 6.91 (144.8) | 5.33 (187.8) | 5.40 (185.3) | +0.07 ms (-1.3%) | -1.51 ms (+28.0%) | 9.88 (101.2) |
+| OpenGL Enhanced | 4.54 (220.0) | 4.68 (213.6) | 4.50 (222.1) | -0.18 ms (+4.0%) | -0.04 ms (+1.0%) | 8.56 (116.8) |
+
+Vulkan GPU phase breakdown (`r_vkGpuPhaseTimings`, Round 3 -> Round 4):
+
+| Vulkan GPU Phase | Ultra (us) | Ultra delta | Quality (us) | Quality delta |
+| --- | ---: | ---: | ---: | ---: |
+| `worldView` (total) | 5,361.7 -> 4,786.9 | -574.8 us (-10.7%) | 3,981.8 -> 3,356.7 | -625.1 us (-15.7%) |
+| `worldLights` | 2,330.4 -> 2,013.0 | -317.4 us (-13.6%) | 2,170.5 -> 1,692.5 | -478.0 us (-22.0%) |
+| `ssaoDraw` | 1,302.1 -> 1,132.7 | -169.3 us (-13.0%) | 410.2 -> 339.5 | -70.7 us (-17.2%) |
+| `portalView` | 489.6 -> 367.1 | -122.5 us (-25.0%) | 432.8 -> 301.0 | -131.8 us (-30.5%) |
+| `smaaWeights` | 213.6 -> 101.2 | -112.3 us (-52.6%) | 126.3 -> 62.5 | -63.7 us (-50.5%) |
+| `worldAmbientPost` | 302.4 -> 228.8 | -73.6 us (-24.3%) | 237.4 -> 164.2 | -73.2 us (-30.8%) |
+| `feedbackDepthCopy` | 41.0 -> 0.0 | -41.0 us (-100.0%) | 39.8 -> 0.0 | -39.8 us (-100.0%) |
+| `feedbackDepthResolve` | 78.8 -> 71.3 | -7.5 us (-9.5%) | 57.6 -> 39.1 | -18.5 us (-32.1%) |
+| `smaaEdge` | 44.1 -> 42.7 | -1.5 us (-3.4%) | 37.9 -> 37.6 | -0.2 us (-0.6%) |
+| `bloom` | 811.4 -> 807.3 | -4.0 us (-0.5%) | 730.7 -> 747.2 | +16.6 us (+2.3%) |
+
+`effects_airdefense1` non-regression check (Quality, 2560x1440, 8 s): Vulkan Quality
+improved further from 4.76 ms (210.0 fps) in Round 3 to **4.27 ms (233.9 fps, p99
+7.04 ms / 142.1 fps)** (+11.4% over Round 3); OpenGL Quality improved from 5.14 ms to
+**5.11 ms (195.8 fps, p99 9.43 ms / 106.1 fps)**.
+
+### 39.3 Visual parity and qualification
+
+- **Frozen same-tick pixel parity (`g_stopTime 1; ai_freeze 1; g_screenShake 0`, 2560x1440):**
+  toggling all Round 1-4 comparison CVars (`r_deformedFrameTempCache`,
+  `r_shadowOnlyDynamicModel`, `r_decalFrustumCull`, `r_decalColorCache`,
+  `r_interactionDepthBounds`, plus `r_vkSSAODeferredNormal`, `r_vkReuseCurrentDepth`,
+  `r_vkReuseEarlyWorldDepth`, and `r_vkCopyResolveScratchReference` with SSAO, Bloom,
+  and SMAA Ultra active) produced `0 / 3,329,856` differing pixels (`max_delta = 0`)
+  across all six captures on both OpenGL and Vulkan.
+- **Automated checks passed:** `vk_shader_header_pin.py`,
+  `vulkan_material_sources.py --check`, `performance_cvar_defaults.py`,
+  `renderer_msaa_cvar_safety.py`, `renderer_vulkan_decal_compatibility.py`,
+  `renderer_render_thread_contract.py`, `renderer_vulkan_world_interaction_compatibility.py`,
+  `renderer_player_visibility.py`, `renderer_scaled_scene_presentation.py`,
+  `renderer_classic_cinematic_post_domain.py`, `vk_temporal_resolve_shader_pin.py`,
+  `ui_retained_hud_state.py`, `linux_arm64_source_portability.py`,
+  `repository_path_portability.py`, and `roadmap_index_contract.py`.
+
+## 40. An engine-wide robustness and optimisation round, 6 December 2026
+
+Earlier hardening rounds (section 28 and the 3 December round) concentrated
+on the renderers. This round read the parts they covered less closely: the
+loaders, the framework and idlib, the GUI and retained interface code, the
+network and server browser, the game code, the renderer front end and both
+back ends. Seven read-only audits produced the leads. Each lead was checked
+against the code, and its history where that mattered, before anything was
+changed. Some were dropped or deferred at that stage; [40.10](#4010-left-for-later)
+lists them. Nothing here changes a save or multiplayer wire format, or the
+picture of a frame that drew correctly before.
+
+### 40.1 Loaders and files
+
+- **AAS files are checked before use.** Section counts are bounded at 4,194,304
+  entries. The largest section in any of the 150 stock files is 55,676 (a
+  faceIndex), so the bound only catches nonsense. Every `(` and `)` the parser
+  expects is now checked, so a truncated file stops at once instead of spinning
+  at end of file. Every cross-reference is validated before
+  `FinishAreas` and the tactical pass read it: edge vertices, face planes (the
+  odd plane of each pair included), edges and areas, area faces and clusters,
+  node planes and children, portals, portal indexes and cluster portals
+  (`idAASFileLocal::ValidateReferences`). Special reachabilities are linked
+  before they are read, so a failed read frees them. Every stock AAS file in
+  `pak001.pk4` and `pak002.pk4` passes an offline copy of the checks, with
+  portal 0 and cluster 0 kept as the reserved entries they are.
+- **Map `export` blocks** built their key names in a 1,024-byte stack buffer
+  with `sprintf`. They use `idStr` now, and an export entity removed from the
+  list is freed.
+- **Material expressions** recursed without limit. Past 512 levels the
+  material is defaulted with one warning.
+- **Trace model cylinders and cones** checked their side count against limits
+  that overflowed before the comparison. They are checked against the vertex,
+  edge and polygon limits now.
+- **A damaged `addon.conf`** that reads short is ignored with a warning instead
+  of parsing an uninitialised buffer.
+
+### 40.2 Framework and idlib
+
+- **A config that runs itself**, or a `vstr` that runs itself without a
+  `wait`, filled the command buffer as fast as it emptied it and hung the game
+  for good. After 65,536 commands without a wait the rest of the buffer is
+  dropped with a warning (`CMD_MAX_COMMANDS_PER_EXECUTE`).
+- **Settings that cannot be saved** were retried on every frame: the whole
+  serialisation, a temporary file, a flush and a failed rename, at frame rate
+  on the main thread, with no message. After a failed write the frame loop
+  waits five seconds before trying again, warns once, and says when a save
+  succeeds again. Quit, shutdown and error paths still try every time.
+  `WriteConfiguration` itself is unchanged.
+- **`FatalError` off the main thread** ran the full shutdown on that thread.
+  The shutdown waits for the job system and the render thread, one of which was
+  making the call, so it waited forever. The error is now queued for the main
+  thread, which raises it with the normal teardown, and the calling thread
+  unwinds as `Error` does.
+- **`va()` and `FloatArrayToString`** picked their ring slot with a plain
+  `static int`, and the Vulkan executor calls `va()` on the render thread. The
+  slot index is atomic now.
+
+### 40.3 GUI and retained interface
+
+- **GUI named events** that raise themselves, directly or through each other,
+  recursed until the stack overflowed. Nesting is capped at 16, with 4,096
+  events per outermost event, and the first few refusals are logged.
+- **A retained HUD draw that failed** (an unmapped material, a refused
+  presentation) failed again on the next frame. Each frame captured the whole
+  HUD and then drew the stock HUD as well. The bridge now holds the stock HUD
+  for a second after a failure before it tries again.
+- **The multiplayer HUD's six key prompts** each scanned every key binding,
+  every frame. They are looked up four times a second.
+- **The SDL device class** (tablet, TV) is read once video is up. On Android
+  each query is a JNI call, and the interface asked several times a frame.
+
+### 40.4 Network and server browser
+
+- **Match requests** forced a full match view to every client's reliable
+  channel for each request, including refused ones. A burst of refused
+  requests from one client could overflow everyone else's reliable queue and
+  disconnect them. Only an operation that may have changed the match (applied,
+  or handed to the adapter) forces a view now. A real change still raises the
+  revision through the unforced comparison.
+- **The historical one-byte ready toggle** skipped the 250 ms pacing the
+  versioned ready operation has, and every toggle changed the session
+  revision. It is paced the same way now (`RELIABLE_FLOOD_READY`).
+- **The server browser refiltered the whole list for every reply.** That
+  meant clearing the list widget and re-adding every visible row, which is
+  quadratic in the number of servers. Once the list holds 64 servers, replies
+  that arrive within 100 ms of the last pass share the next one. A short list
+  still shows each reply at once.
+
+### 40.5 Game code
+
+- **Aim assistance after a quickload.** The target being followed and the last
+  values written to the `in_aimAssist*` CVars survived `MapShutdown`, which
+  resets those CVars. With the crosshair on a target, the first frame after a
+  load computed the same values as the stale copy, wrote nothing, and left
+  assistance off until the crosshair moved. Both are reset with the map now.
+- **A `visualView` that is not a camera** was cast to one when a player start
+  teleported the player. It is ignored with a warning now.
+- **The cleared scripted depth of field** stayed active for the rest of the
+  map, so every view read a dozen keys to blur nothing. It is put away once its
+  fade-out ends.
+- **Per-frame string work:**
+  - The scope GUI check no longer builds a heap string on every weapon think.
+  - The controller's trigger feel is classified once per weapon name instead
+    of every frame.
+  - `TouchTriggers` reads `useSimpleTriggerClip` once, not once per touching
+    clip model.
+
+### 40.6 Renderer front end
+
+- **Wound and decal overlays leaked their index buffers.** Since overlays were
+  marked as deformed on 4 December, `R_ReallyFreeStaticTriSurf` skipped their
+  indexes, which only a packed MD5R surface had been allowed to release. The
+  release now covers every deformed surface that allocated its own indexes
+  (`numAllocedIndices > 0`). An overlay leaked a buffer each time it grew, each
+  time it was hidden for a shadow-only pass and re-added, and when it was freed.
+- **The interaction table is grown, not dropped.** It is sized once with 100
+  spare entity and light slots. id's code dropped it on overflow ("we may want
+  to resize this in the future if it turns out to be common"), after which every
+  visible light walked each entity's interaction list, every view, for the rest
+  of the map. The Awakening's m09 boss fight and m01 overflow it. It now grows
+  by half and is refilled from the lights' interaction chains. The fallback
+  above 256 MB is the old drop.
+- **`FreeModel`** waits for a frame in flight on the render thread before it
+  deletes a model, as the image and world paths already did.
+
+### 40.7 OpenGL
+
+- **The modern GL side pipeline cleared all 4,096 GPU-driven buckets** (a few
+  megabytes) every frame. Each bucket is cleared as it is handed out, so the
+  full clear did nothing.
+- **Contexts without core DSA** (macOS, GLES, GL below 4.5) scanned the
+  extension list for `GL_EXT_direct_state_access` on every texture bind the bind
+  tracker missed. The answer is kept from the capability probe.
+- **A modern executor that failed to start** after creating its objects (for
+  example, on a driver that will not compile one of its shaders) ran the full
+  shutdown. That also took down the GL state cache and the shadow planner,
+  clustered lighting and atlas modules for the rest of the session, and the
+  classic path uses them too. The state cache then reported one texture unit and
+  refused binds above it. Those modules are brought back now
+  (`R_ModernGLExecutor_FailInit`). An executor that is unavailable from the
+  start already left them in that state.
+- **The shadow planner's light list outlived the side pipeline.** Only a frame
+  that runs the side pipeline rebuilds the list, and the list holds that frame's
+  light addresses. Once the pipeline went idle, the classic shadow-map update
+  order kept matching those addresses against recycled frame memory. A stale
+  fairness boost went to whichever light landed there, and `gfxInfo` read
+  through the old addresses too. The first idle frame drops the list now
+  (`R_ModernShadowPlanner_ForgetFrame`).
+
+### 40.8 Vulkan
+
+- **Projected shadow cache updates were discarded.** Since 3 December, an
+  update leaves its tile shader read-only, ready to be sampled where it lives,
+  unless the light's other pass copied it in the same view. Publication still
+  accepted only the transfer-source layout, so most updates were cleared at the
+  end of the view and those lights re-rendered their maps every frame. It
+  accepts both resting layouts now (`VK_ShadowMap_ProjectedEntryHoldsContent`).
+  This never shipped in a release.
+- **The swapchain image's first barrier** started at the top of the pipe. The
+  submission waits on the acquire semaphore at colour-attachment output, so the
+  layout change could run before the display had released the image. It starts
+  at colour-attachment output now, as the HDR output path's barrier already
+  did.
+- **A sampler refresh** that resolves to the sampler an image already has
+  (for example a LOD-bias or anisotropy change that does not apply to it) no
+  longer gives the image a new generation, which dropped every cached
+  descriptor for it.
+
+### 40.9 What was exercised
+
+- **Both renderers.** Air Defense 1 was loaded on OpenGL and Vulkan,
+  headless, before and after the round. The logs are clean: every AAS size
+  loads, the configuration is written and read back, and there are no new
+  warnings.
+- **Interaction table.** 250 lights were spawned into Air Defense 1. The table
+  grew to 1,491 entities by 934 lights and the map ran on with no table error.
+- **Multiplayer.** A listen server on q4dm1 with two bots reached play with no
+  new warnings.
+- **Shadow plan after the side pipeline.** On OpenGL, Air Defense 1 ran with
+  the shadow-map report on, which plans five lights, and then off. The idle
+  frames report no descriptors, and `gfxInfo` no longer prints lights from the
+  last active frame.
+- **Static checks.** These tests were run:
+  - the 242 CI tests that read the changed files;
+  - the 84 that read the files changed afterwards;
+  - the 16 that read the OpenGL files changed last.
+
+  The one runtime test among the 16 refused the unstaged `.install` tree, as
+  its guard should. Six contracts were updated or respected:
+  - `renderer_vulkan_shadow_compatibility.py` now requires the shared
+    resting-layout check.
+  - `renderer_vulkan_md5r_compatibility.py` now requires the general
+    owned-index release.
+  - The settings harnesses compile `WriteConfiguration`, which kept its
+    signature and body.
+  - The scope harness's minimal `idStr` shaped the scope check.
+  - The server-browser harness expects each reply at once, which set the
+    64-server threshold.
+  - An Awakening contract pins the master pitch and roll lookup order, so that
+    hoist was dropped.
+- **Not reached at run time:**
+  - Vulkan projected shadow caching. No projected shadow-map light came up in
+    the headless views, so that fix was only read.
+  - The off-main-thread fatal path, the AAS rejections and the command-buffer
+    cap. These need malformed input.
+  - A modern GL executor that fails to start. The driver here starts it.
+
+### 40.10 Left for later
+
+- Recursion in the parser's macro string concatenation (needs a malformed
+  macro chain).
+- Per-command private-CVar scan (`CommandContainsPrivateCVar`, about 10 to
+  20 ms over a full config).
+- `idStrPool`'s fixed 1,024 buckets.
+- A `std::string` per captured HUD primitive.
+- Spawn-argument lookups that run once per think.
+- The classic hook's per-frame model and decl lookups while it is out.
+- `ImageFromFile`'s render-thread sync before its lookup (opt-in render thread
+  only).
+- Per-frame `glGet` state queries and deferred-sampler uniform lookups on the
+  opt-in modern GL paths.
+- Fog-light register evaluation on every portal visit (lead 28.6).
+- Four lower-priority Vulkan leads.

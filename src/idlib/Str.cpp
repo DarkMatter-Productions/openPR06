@@ -1,4 +1,5 @@
 #include "NumericString.h"
+#include <atomic>
 
 // TTimo - don't do anything funky if you're on a real OS ;-)
 #if defined(_WINDOWS) || defined(_XENON)
@@ -642,33 +643,21 @@ idStr::CheckExtension
 =============
 */
 bool idStr::CheckExtension( const char *name, const char *ext ) {
-	const char *s1 = name + Length( name ) - 1;
-	const char *s2 = ext + Length( ext ) - 1;
-	int c1, c2, d;
-
-	do {
-		c1 = *s1--;
-		c2 = *s2--;
-
-		d = c1 - c2;
-		while( d ) {
-			if ( c1 <= 'Z' && c1 >= 'A' ) {
-				d += ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c2 <= 'Z' && c2 >= 'A' ) {
-				d -= ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
+	if ( name == NULL || ext == NULL || ext[0] == '\0' ) {
+		return false;
+	}
+	const int nameLen = Length( name );
+	const int extLen = Length( ext );
+	if ( ext[0] == '.' ) {
+		if ( nameLen < extLen ) {
 			return false;
 		}
-	} while( s1 > name && s2 > ext );
-
-	return ( s1 >= name );
+		return Icmp( name + nameLen - extLen, ext ) == 0;
+	}
+	if ( nameLen < extLen + 1 || name[nameLen - extLen - 1] != '.' ) {
+		return false;
+	}
+	return Icmp( name + nameLen - extLen, ext ) == 0;
 }
 
 /*
@@ -677,14 +666,14 @@ idStr::FloatArrayToString
 =============
 */
 const char *idStr::FloatArrayToString( const float *array, const int length, const int precision ) {
-	static int index = 0;
+	// openQ4: an atomic slot counter, as in va() below
+	static std::atomic<unsigned int> index( 0 );
 	static char str[4][16384];	// in case called by nested functions
 	int i, n;
 	char format[16], *s;
 
 	// use an array of string so that multiple calls won't collide
-	s = str[ index ];
-	index = (index + 1) & 3;
+	s = str[ index.fetch_add( 1, std::memory_order_relaxed ) & 3 ];
 
 	idStr::snPrintf( format, sizeof( format ), "%%.%df", precision );
 	n = idStr::snPrintf( s, sizeof( str[0] ), format, array[0] );
@@ -728,6 +717,9 @@ idStr::StripLeading
 ============
 */
 void idStr::StripLeading( const char c ) {
+	if ( c == '\0' ) {
+		return;
+	}
 	while( data[ 0 ] == c ) {
 		memmove( &data[ 0 ], &data[ 1 ], len );
 		len--;
@@ -900,11 +892,15 @@ const char *idStr::Mid( int start, int len, idStr &result ) const {
 	result.Empty();
 
 	i = Length();
+	if ( start < 0 ) {
+		len += start;
+		start = 0;
+	}
 	if ( i == 0 || len <= 0 || start >= i ) {
 		return NULL;
 	}
 
-	if ( start + len >= i ) {
+	if ( len > i - start ) {
 		len = i - start;
 	}
 
@@ -922,11 +918,15 @@ idStr idStr::Mid( int start, int len ) const {
 	idStr result;
 
 	i = Length();
+	if ( start < 0 ) {
+		len += start;
+		start = 0;
+	}
 	if ( i == 0 || len <= 0 || start >= i ) {
 		return result;
 	}
 
-	if ( start + len >= i ) {
+	if ( len > i - start ) {
 		len = i - start;
 	}
 
@@ -1361,6 +1361,11 @@ void idStr::ExtractFileBase( idStr &dest ) const {
 	int pos;
 	int start;
 
+	if ( Length() <= 0 ) {
+		dest.Empty();
+		return;
+	}
+
 	//
 	// back up until a \ or the start
 	//
@@ -1439,6 +1444,7 @@ void idStr::EnsurePrintable( void ) {
 
 			memmove( &data[i], &data[i + 1], len - i );
 			len--;
+			i--;
 		}
 	}
 }
@@ -2092,14 +2098,18 @@ NOTE: not thread safe
 */
 char *va( const char *fmt, ... ) {
 	va_list argptr;
-	static int index = 0;
+	// openQ4: the render thread, loader jobs and the main thread all format
+	// through here. A plain read-and-increment of the slot let two threads
+	// take the same buffer at once and print over each other's text; an
+	// atomic counter gives concurrent callers different slots. A result
+	// still lives only until VA_NUM_BUFS later calls, as before.
+	static std::atomic<unsigned int> index( 0 );
 // RAVEN BEGIN
 // scork: tweaked from 4 to 8, since one of my funcs uses it twice. Better safe than sorry
 	static char string[VA_NUM_BUFS][VA_BUF_LEN];	// in case called by nested functions
 	char *buf;
 
-	buf = string[index];
-	index = (index + 1) & 7;
+	buf = string[index.fetch_add( 1, std::memory_order_relaxed ) & 7];
 // RAVEN END
 
 	va_start( argptr, fmt );
@@ -2329,14 +2339,13 @@ void idStr::Split( const char* source, idList<idStr>& list, const char delimiter
 			if( endIndex == -1 ) {
 				common->Error( "Couldn't find expected char %c in idStr::Split\n", groupDelimiter );
 			}
-			element = localSource.Mid( startIndex, endIndex );
+			element = localSource.Mid( startIndex, endIndex - startIndex );
 			element.Strip( groupDelimiter );
 			list.Append( element );
 			element.Clear();
 			startIndex = endIndex + 1;
 			continue;
 		} else if( currentChar == delimiter ) {
-			element += '\0';
 			list.Append( element );
 			element.Clear();
 			endIndex = ++startIndex;
@@ -2348,7 +2357,6 @@ void idStr::Split( const char* source, idList<idStr>& list, const char delimiter
 	}
 
 	if( element.Length() ) {
-		element += '\0';
 		list.Append( element );
 	}
 }

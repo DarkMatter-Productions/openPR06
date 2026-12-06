@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_local.h"
 #include "draw_pbr.h"
+#include "PBRNativeContract.h"
 
 /*
 
@@ -292,60 +293,8 @@ void RB_T_RenderTriangleSurface( const drawSurf_t *surf ) {
 	RB_RenderTriangleSurface( surf->geo );
 }
 
-static float RB_CalcFovForAspect( float fovX, float width, float height ) {
-	const float clampedFovX = idMath::ClampFloat( 0.75f, 179.0f, fovX );
-	const float safeWidth = Max( width, 1.0f );
-	const float safeHeight = Max( height, 1.0f );
-	const float x = safeWidth / idMath::Tan( DEG2RAD( clampedFovX ) * 0.5f );
-	return RAD2DEG( idMath::ATan( safeHeight / Max( x, idMath::FLOAT_EPSILON ) ) ) * 2.0f;
-}
-
-/*
-===============
-R_GetDepthHackProjectionMatrix
-
-Copies the view projection and applies the depth-hack transforms
-(modelDepthHack takes precedence; the weapon hack applies the optional
-cl_gunfov override before squashing depth). Single home for this math: the
-fixed-function depth-hack loads and the packed-MD5R env-param path both
-delegate here so the variants cannot diverge.
-===============
-*/
-void R_GetDepthHackProjectionMatrix( const viewDef_t *viewDef, bool weaponDepthHack, float modelDepthHack, float matrix[16] ) {
-	memcpy( matrix, viewDef->projectionMatrix, sizeof( float ) * 16 );
-
-	if ( modelDepthHack != 0.0f ) {
-		matrix[14] -= modelDepthHack;
-		return;
-	}
-	if ( !weaponDepthHack ) {
-		return;
-	}
-
-	// a VR eye's off-axis projection is the eye's; a symmetric gun FOV would tear it
-	const float weaponFovOverride = cl_gunfov.GetFloat();
-	if ( weaponFovOverride > 0.0f && !viewDef->renderView.asymmetricFov ) {
-		const float viewportWidth = static_cast<float>( Max( 1, viewDef->viewport.x2 - viewDef->viewport.x1 + 1 ) );
-		const float viewportHeight = static_cast<float>( Max( 1, viewDef->viewport.y2 - viewDef->viewport.y1 + 1 ) );
-
-		float weaponFovX = idMath::ClampFloat( 30.0f, 160.0f, weaponFovOverride );
-		float weaponFovY = 0.0f;
-		if ( cl_gunfov_adjust.GetBool() ) {
-			weaponFovY = RB_CalcFovForAspect( weaponFovX, 4.0f, 3.0f );
-			weaponFovX = RB_CalcFovForAspect( weaponFovY, viewportHeight, viewportWidth );
-		} else {
-			weaponFovY = RB_CalcFovForAspect( weaponFovX, viewportWidth, viewportHeight );
-		}
-
-		weaponFovX = idMath::ClampFloat( 1.0f, 179.0f, weaponFovX );
-		weaponFovY = idMath::ClampFloat( 1.0f, 179.0f, weaponFovY );
-
-		matrix[0] = 1.0f / idMath::Tan( DEG2RAD( weaponFovX ) * 0.5f );
-		matrix[5] = 1.0f / idMath::Tan( DEG2RAD( weaponFovY ) * 0.5f );
-	}
-
-	matrix[14] *= 0.25f;
-}
+// R_GetDepthHackProjectionMatrix, the math the depth hacks below load, lives
+// in tr_backend.cpp: the OpenGL ES module shares it and does not build this file.
 
 /*
 ===============
@@ -954,20 +903,47 @@ void RB_CreateSingleDrawInteractionsFiltered( const drawSurf_t *surf, void (*Dra
 	inter.lightFalloffImage = vLight->falloffImage;
 	inter.alphaTestThreshold = -1.0f;
 
-	R_GlobalPointToLocal( surf->space->modelMatrix, vLight->globalLightOrigin, inter.localLightOrigin.ToVec3() );
-	R_GlobalPointToLocal( surf->space->modelMatrix, backEnd.viewDef->renderView.vieworg, inter.localViewOrigin.ToVec3() );
-	inter.localLightOrigin[3] = 0;
-	inter.localViewOrigin[3] = 1;
+	// Most surfaces in a light's interaction chain share worldSpace (or an
+	// entity's space), so cache the localized light/view origins and base
+	// projection planes across consecutive surfaces of the same light and space.
+	static int cachedFrameCount = -1;
+	static const viewDef_t *cachedViewDef = NULL;
+	static const viewLight_t *cachedLight = NULL;
+	static const viewEntity_t *cachedSpace = NULL;
+	static idVec4 cachedLocalLightOrigin;
+	static idVec4 cachedLocalViewOrigin;
+	static idPlane cachedLightProject[4];
+
+	if ( cachedFrameCount != backEnd.frameCount
+		|| cachedViewDef != backEnd.viewDef
+		|| cachedLight != vLight
+		|| cachedSpace != surf->space ) {
+		cachedFrameCount = backEnd.frameCount;
+		cachedViewDef = backEnd.viewDef;
+		cachedLight = vLight;
+		cachedSpace = surf->space;
+		R_GlobalPointToLocal( surf->space->modelMatrix, vLight->globalLightOrigin, cachedLocalLightOrigin.ToVec3() );
+		R_GlobalPointToLocal( surf->space->modelMatrix, backEnd.viewDef->renderView.vieworg, cachedLocalViewOrigin.ToVec3() );
+		cachedLocalLightOrigin[3] = 0;
+		cachedLocalViewOrigin[3] = 1;
+		for ( int i = 0 ; i < 4 ; i++ ) {
+			R_GlobalPlaneToLocal( surf->space->modelMatrix, backEnd.vLight->lightProject[i], cachedLightProject[i] );
+		}
+	}
+
+	inter.localLightOrigin = cachedLocalLightOrigin;
+	inter.localViewOrigin = cachedLocalViewOrigin;
 	inter.ambientLight = lightShader->IsAmbientLight();
 
 	// the base projections may be modified by texture matrix on light stages
-	idPlane lightProject[4];
-	for ( int i = 0 ; i < 4 ; i++ ) {
-		R_GlobalPlaneToLocal( surf->space->modelMatrix, backEnd.vLight->lightProject[i], lightProject[i] );
-	}
+	const idPlane *lightProject = cachedLightProject;
 
 	const int lightStageCount = lightShader->GetNumStages();
 	const int surfaceStageCount = surfaceShader->GetNumStages();
+	bool pbrBlendInverted = false;
+	const bool pbrBlendSingleSubmit = RB_GLPBR_NativePassActive()
+		&& surfaceShader->HasPBR() && surfaceShader->GetPBRInfo().blendLayer.enabled
+		&& R_PBRNative_HasBlendedClassicInteractionTopology( surf, &pbrBlendInverted );
 	for ( int lightStageNum = 0 ; lightStageNum < lightStageCount ; lightStageNum++ ) {
 		const shaderStage_t	*lightStage = lightShader->GetStage( lightStageNum );
 
@@ -1002,6 +978,25 @@ void RB_CreateSingleDrawInteractionsFiltered( const drawSurf_t *surf, void (*Dra
 		lightColor[1] = backEnd.lightScale * lightRegs[ lightStage->color.registers[1] ];
 		lightColor[2] = backEnd.lightScale * lightRegs[ lightStage->color.registers[2] ];
 		lightColor[3] = lightRegs[ lightStage->color.registers[3] ];
+
+		if ( pbrBlendSingleSubmit ) {
+			// Two-layer vertex-color PBR blend evaluates both layers in one
+			// pass per light stage instead of flushing two classic groups.
+			inter.bumpImage = globalImages->flatNormalMap;
+			inter.diffuseImage = globalImages->whiteImage;
+			inter.specularImage = globalImages->whiteImage;
+			inter.bumpMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+			inter.bumpMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
+			inter.diffuseMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+			inter.diffuseMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
+			inter.specularMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+			inter.specularMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
+			inter.diffuseColor.Set( lightColor[0], lightColor[1], lightColor[2], lightColor[3] );
+			inter.specularColor.Set( lightColor[0], lightColor[1], lightColor[2], lightColor[3] );
+			inter.vertexColor = pbrBlendInverted ? SVC_INVERSE_MODULATE : SVC_MODULATE;
+			RB_SubmittInteraction( &inter, DrawInteraction );
+			continue;
+		}
 
 		// go through the individual stages
 		for ( int surfaceStageNum = 0 ; surfaceStageNum < surfaceStageCount ; surfaceStageNum++ ) {

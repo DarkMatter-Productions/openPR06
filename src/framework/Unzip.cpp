@@ -209,7 +209,10 @@ static uLong unzlocal_SearchCentralDir(FILE *fin)
 		return 0;
 
 
-	uSizeFile = ftell( fin );
+	long filePos = ftell( fin );
+	if ( filePos < 0 )
+		return 0;
+	uSizeFile = (uLong)filePos;
 	
 	if (uMaxBack>uSizeFile)
 		uMaxBack = uSizeFile;
@@ -432,8 +435,8 @@ extern unzFile unzOpen (const char* path)
 	if (unzlocal_getShort(fin,&us.gi.size_comment)!=UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if ((central_pos<us.offset_central_dir+us.size_central_dir) && 
-		(err==UNZ_OK))
+	if ((err==UNZ_OK) &&
+		(us.offset_central_dir > central_pos || us.size_central_dir > central_pos - us.offset_central_dir))
 		err=UNZ_BADZIPFILE;
 
 	if (err!=UNZ_OK)
@@ -614,18 +617,24 @@ static int unzlocal_GetCurrentFileInfoInternal (unzFile file,
 	lSeek+=file_info.size_filename;
 	if ((err==UNZ_OK) && (szFileName!=NULL))
 	{
-		uLong uSizeRead ;
-		if (file_info.size_filename<fileNameBufferSize)
+		uLong uSizeRead = 0;
+		if (fileNameBufferSize > 0)
 		{
-			*(szFileName+file_info.size_filename)='\0';
-			uSizeRead = file_info.size_filename;
+			if (file_info.size_filename < fileNameBufferSize)
+			{
+				uSizeRead = file_info.size_filename;
+			}
+			else
+			{
+				uSizeRead = fileNameBufferSize - 1;
+			}
+			if (uSizeRead > 0)
+			{
+				if (fread(szFileName,(uInt)uSizeRead,1,s->file)!=1)
+					err=UNZ_ERRNO;
+			}
+			szFileName[uSizeRead] = '\0';
 		}
-		else
-			uSizeRead = fileNameBufferSize;
-
-		if ((file_info.size_filename>0) && (fileNameBufferSize>0))
-			if (fread(szFileName,(uInt)uSizeRead,1,s->file)!=1)
-				err=UNZ_ERRNO;
 		lSeek -= uSizeRead;
 	}
 
@@ -822,9 +831,12 @@ extern int unzLocateFile (unzFile file, const char *szFileName, int iCaseSensiti
 	while (err == UNZ_OK)
 	{
 		char szCurrentFileName[UNZ_MAXFILENAMEINZIP+1];
-		unzGetCurrentFileInfo(file,NULL,
-								szCurrentFileName,sizeof(szCurrentFileName)-1,
-								NULL,0,NULL,0);
+		szCurrentFileName[0] = '\0';
+		if (unzGetCurrentFileInfo(file,NULL,
+								szCurrentFileName,sizeof(szCurrentFileName),
+								NULL,0,NULL,0) != UNZ_OK) {
+			break;
+		}
 		if (unzStringFileNameCompare(szCurrentFileName,
 										szFileName,iCaseSensitivity)==0)
 			return UNZ_OK;
@@ -973,7 +985,11 @@ extern int unzOpenCurrentFile (unzFile file)
 	
 	if ((s->cur_file_info.compression_method!=0) &&
         (s->cur_file_info.compression_method!=Z_DEFLATED))
-		err=UNZ_BADZIPFILE;
+	{
+		TRYFREE(pfile_in_zip_read_info->read_buffer);
+		TRYFREE(pfile_in_zip_read_info);
+		return UNZ_BADZIPFILE;
+	}
 	Store = s->cur_file_info.compression_method==0;
 
 	pfile_in_zip_read_info->crc32_wait=s->cur_file_info.crc;
@@ -992,8 +1008,13 @@ extern int unzOpenCurrentFile (unzFile file)
 	  pfile_in_zip_read_info->stream.opaque = (voidp)0; 
       
 	  err=zng_inflateInit2(&pfile_in_zip_read_info->stream, -MAX_WBITS);
-	  if (err == Z_OK)
+	  if (err == Z_OK) {
 	    pfile_in_zip_read_info->stream_initialised=1;
+	  } else {
+	    TRYFREE(pfile_in_zip_read_info->read_buffer);
+	    TRYFREE(pfile_in_zip_read_info);
+	    return UNZ_INTERNALERROR;
+	  }
         /* windowBits is passed < 0 to tell that there is no zlib header.
          * Note that in this case inflate *requires* an extra "dummy" byte
          * after the compressed stream in order to complete decompression and
@@ -1087,7 +1108,7 @@ extern int unzReadCurrentFile  (unzFile file, void *buf, unsigned len)
 
 		if (pfile_in_zip_read_info->compression_method==0)
 		{
-			uInt uDoCopy,i ;
+			uInt uDoCopy;
 
 			// openQ4: a stored entry whose headers claim more uncompressed than
 			// compressed bytes runs out of input with output still wanted, and
@@ -1102,9 +1123,11 @@ extern int unzReadCurrentFile  (unzFile file, void *buf, unsigned len)
 			else
 				uDoCopy = pfile_in_zip_read_info->stream.avail_in ;
 				
-			for (i=0;i<uDoCopy;i++)
-				*(pfile_in_zip_read_info->stream.next_out+i) =
-                        *(pfile_in_zip_read_info->stream.next_in+i);
+			if ( uDoCopy > 0 ) {
+				memcpy( pfile_in_zip_read_info->stream.next_out,
+						pfile_in_zip_read_info->stream.next_in,
+						uDoCopy );
+			}
 					
 			pfile_in_zip_read_info->crc32 = zng_crc32_z(pfile_in_zip_read_info->crc32,
 								pfile_in_zip_read_info->stream.next_out,
@@ -1248,9 +1271,10 @@ extern int unzGetLocalExtrafield (unzFile file,void *buf,unsigned len)
 			  pfile_in_zip_read_info->pos_local_extrafield,SEEK_SET)!=0)
 		return UNZ_ERRNO;
 
-	if (fread(buf,(uInt)size_to_read,1,pfile_in_zip_read_info->file)!=1)
+	if (fread(buf,read_now,1,pfile_in_zip_read_info->file)!=1)
 		return UNZ_ERRNO;
 
+	pfile_in_zip_read_info->pos_local_extrafield += read_now;
 	return (int)read_now;
 }
 

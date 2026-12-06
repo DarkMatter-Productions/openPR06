@@ -55,23 +55,39 @@ static idStr openQ4_FitBrowserCell( idDeviceContext *dc, const idStr &text, floa
 		return text;
 	}
 	const char *ellipsis = "...";
-	if ( dc->TextWidth( ellipsis, scale, -1, Q4_LIST_WINDOW_TEXT_SPACING ) > width ) {
+	const float ellipsisWidth = dc->TextWidth( ellipsis, scale, -1, Q4_LIST_WINDOW_TEXT_SPACING );
+	if ( ellipsisWidth > width ) {
 		return "";
 	}
-	idStr prefix = text;
-	while ( prefix.Length() > 0 ) {
-		int end = prefix.Length() - 1;
-		while ( end > 0 && ( static_cast<unsigned char>( prefix[end] ) & 0xc0 ) == 0x80 ) {
-			--end;
-		}
-		prefix.CapLength( end );
-		idStr fitted = prefix;
-		fitted += ellipsis;
-		if ( dc->TextWidth( fitted.c_str(), scale, -1, Q4_LIST_WINDOW_TEXT_SPACING ) <= width ) {
-			return fitted;
+	// Collect UTF-8 codepoint boundary offsets once, then binary-search the
+	// longest prefix + ellipsis that fits within width.
+	idList<int> boundaries;
+	boundaries.Append( 0 );
+	const int len = text.Length();
+	for ( int i = 1; i < len; ++i ) {
+		if ( ( static_cast<unsigned char>( text[i] ) & 0xc0 ) != 0x80 ) {
+			boundaries.Append( i );
 		}
 	}
-	return ellipsis;
+	int lo = 0;
+	int hi = boundaries.Num() - 1;
+	idStr best = ellipsis;
+	idStr candidate;
+	while ( lo <= hi ) {
+		const int mid = lo + ( ( hi - lo ) >> 1 );
+		candidate.Clear();
+		if ( boundaries[mid] > 0 ) {
+			candidate.Append( text.c_str(), boundaries[mid] );
+		}
+		candidate += ellipsis;
+		if ( dc->TextWidth( candidate.c_str(), scale, -1, Q4_LIST_WINDOW_TEXT_SPACING ) <= width ) {
+			best = candidate;
+			lo = mid + 1;
+		} else {
+			hi = mid - 1;
+		}
+	}
+	return best;
 }
 
 static const idMaterial *openQ4_ListMaterial( const char *name ) {
@@ -112,6 +128,20 @@ static int openQ4_EnsureSelectionVisible( int top, int fit, int selection, int i
 	return openQ4_ClampListTop( top, fit, itemCount );
 }
 
+static const idMaterial *openQ4_ListMaterialCached( const char *name, idStr &cachedName, const idMaterial *&cachedMat ) {
+	if ( name == NULL || name[ 0 ] == '\0' ) {
+		cachedName.Clear();
+		cachedMat = NULL;
+		return NULL;
+	}
+	if ( cachedMat != NULL && cachedName.Cmp( name ) == 0 ) {
+		return cachedMat;
+	}
+	cachedName = name;
+	cachedMat = openQ4_ListMaterial( name );
+	return cachedMat;
+}
+
 void idListWindow::CommonInit() {
 	maxItems = MAX_LIST_ITEMS;
 	typed = "";
@@ -124,6 +154,15 @@ void idListWindow::CommonInit() {
 	horizontal = false;
 	scroller = new idSliderWindow(dc, gui);
 	multipleSel = false;
+	cachedFocusMatName.Clear();
+	cachedLineMatName.Clear();
+	cachedHoverMatName.Clear();
+	cachedGreyedMatName.Clear();
+	cachedFocusMat = NULL;
+	cachedLineMat = NULL;
+	cachedHoverMat = NULL;
+	cachedGreyedMat = NULL;
+	lastHoverRow = -2;
 }
 
 idListWindow::idListWindow(idDeviceContext *d, idUserInterfaceLocal *g) : idWindow(d, g) {
@@ -135,6 +174,13 @@ idListWindow::idListWindow(idDeviceContext *d, idUserInterfaceLocal *g) : idWind
 idListWindow::idListWindow(idUserInterfaceLocal *g) : idWindow(g) {
 	gui = g;
 	CommonInit();
+}
+
+idListWindow::~idListWindow() {
+	if ( scroller != NULL && children.FindIndex( scroller ) < 0 ) {
+		delete scroller;
+	}
+	scroller = NULL;
 }
 
 void idListWindow::SetCurrentSel( int sel ) {
@@ -417,9 +463,11 @@ bool idListWindow::ParseInternalVar(const char *_name, idParser *src) {
 
 		ParseString(src, matName);
 		mat = declManager->FindMaterial(matName);
-		mat->SetImageClassifications( 1 );	// just for resource tracking
-		if ( mat && !mat->TestMaterialFlag( MF_DEFAULTED ) ) {
-			mat->SetSort(SS_GUI );
+		if ( mat ) {
+			mat->SetImageClassifications( 1 );	// just for resource tracking
+			if ( !mat->TestMaterialFlag( MF_DEFAULTED ) ) {
+				mat->SetSort(SS_GUI );
+			}
 		}
 		iconMaterials.Set(_name, mat);
 		return true;
@@ -504,8 +552,12 @@ void idListWindow::PostParse() {
 			idVec2 size;
 			size.x = atoi(tok);
 			
-			src.ReadToken(&tok);	//","
-			src.ReadToken(&tok);
+			if (!src.ReadToken(&tok)) {	//","
+				break;
+			}
+			if (!src.ReadToken(&tok)) {
+				break;
+			}
 
 			size.y = atoi(tok);
 			tabSizes.Append(size);
@@ -538,7 +590,7 @@ void idListWindow::PostParse() {
 		} else {
 			r.valign = 0;
 		}
-		if(tabTypes.Num() > 0) {
+		if(i < tabTypes.Num()) {
 			r.type = tabTypes[i];
 		} else {
 			r.type = TAB_TYPE_TEXT;
@@ -548,12 +600,12 @@ void idListWindow::PostParse() {
 		} else {
 			r.textScale = textScale;
 		}
-		if(tabSizes.Num() > 0) {
+		if(i < tabSizes.Num()) {
 			r.iconSize = tabSizes[i];
 		} else {
 			r.iconSize.Zero();
 		}
-		if(tabIconVOffsets.Num() > 0 ) {
+		if(i < tabIconVOffsets.Num()) {
 			r.iconVOffset = tabIconVOffsets[i];
 		} else {
 			r.iconVOffset = 0;
@@ -582,12 +634,15 @@ void idListWindow::InitScroller( bool horizontal )
 	}
 
 	const idMaterial *mat = declManager->FindMaterial( barImage );
-	mat->SetSort( SS_GUI );
-	sizeBias = mat->GetImageWidth();
+	if ( mat != NULL ) {
+		mat->SetSort( SS_GUI );
+		sizeBias = horizontal ? mat->GetImageHeight() : mat->GetImageWidth();
+	} else {
+		sizeBias = 0.0f;
+	}
 
 	idRectangle scrollRect;
 	if (horizontal) {
-		sizeBias = mat->GetImageHeight();
 		scrollRect.x = 0;
 		scrollRect.y = (clientRect.h - sizeBias);
 		scrollRect.w = clientRect.w;
@@ -599,9 +654,11 @@ void idListWindow::InitScroller( bool horizontal )
 		scrollRect.h = clientRect.h;
 	}
 
-	scroller->InitWithDefaults(scrollerName, scrollRect, foreColor, matColor, mat->GetName(), thumbImage, !horizontal, true);
-	InsertChild(scroller, NULL);
-	scroller->SetBuddy(this);
+	if ( scroller != NULL ) {
+		scroller->InitWithDefaults(scrollerName, scrollRect, foreColor, matColor, mat != NULL ? mat->GetName() : barImage, thumbImage, !horizontal, true);
+		InsertChild(scroller, NULL);
+		scroller->SetBuddy(this);
+	}
 }
 
 void idListWindow::Draw(int time, float x, float y) {
@@ -618,7 +675,7 @@ void idListWindow::Draw(int time, float x, float y) {
 	float bottom = textRect.Bottom();
 	float width = textRect.w;
 
-	if ( scroller->GetHigh() > 0.0f ) {
+	if ( scroller != NULL && scroller->GetHigh() > 0.0f ) {
 		if ( horizontal ) {
 			bottom -= sizeBias;
 		} else {
@@ -627,13 +684,13 @@ void idListWindow::Draw(int time, float x, float y) {
 		}
 	}
 
-	const idMaterial *matFocus = openQ4_ListMaterial( backgroundFocus.c_str() );
-	const idMaterial *matLine = openQ4_ListMaterial( backgroundLine.c_str() );
-	const idMaterial *matHover = openQ4_ListMaterial( backgroundHover.c_str() );
-	const idMaterial *matGreyed = openQ4_ListMaterial( backgroundGreyed.c_str() );
-	gui->SetStateInt( va( "%s_hover", listName.c_str() ), -1 );
+	const idMaterial *matFocus = openQ4_ListMaterialCached( backgroundFocus.c_str(), cachedFocusMatName, cachedFocusMat );
+	const idMaterial *matLine = openQ4_ListMaterialCached( backgroundLine.c_str(), cachedLineMatName, cachedLineMat );
+	const idMaterial *matHover = openQ4_ListMaterialCached( backgroundHover.c_str(), cachedHoverMatName, cachedHoverMat );
+	const idMaterial *matGreyed = openQ4_ListMaterialCached( backgroundGreyed.c_str(), cachedGreyedMatName, cachedGreyedMat );
 	const bool listContainsCursor = !noEvents && Contains( gui->CursorX(), gui->CursorY() );
 	hover = listContainsCursor;
+	int hoveredRow = -1;
 
 	for (int i = top; i < count; i++) {
 		idRectangle rowRect = rect;
@@ -644,7 +701,7 @@ void idListWindow::Draw(int time, float x, float y) {
 		const bool selected = IsSelected( i );
 		const bool rowHovered = listContainsCursor && Contains( hoverRect, gui->CursorX(), gui->CursorY() );
 		if ( rowHovered ) {
-			gui->SetStateInt( va( "%s_hover", listName.c_str() ), i );
+			hoveredRow = i;
 		}
 
 		// The retail order: selection, a greyed row, hover, a highlight fill
@@ -742,6 +799,8 @@ void idListWindow::Draw(int time, float x, float y) {
 						}
 
 						idRectangle iconRect;
+						iconRect.x = rect.x;
+						iconRect.y = rect.y;
 						iconRect.w = tabInfo[tab].iconSize.x;
 						iconRect.h = tabInfo[tab].iconSize.y;
 
@@ -789,6 +848,11 @@ void idListWindow::Draw(int time, float x, float y) {
 		if ( rect.y > bottom ) {
 			break;
 		}
+	}
+
+	if ( hoveredRow != lastHoverRow ) {
+		lastHoverRow = hoveredRow;
+		gui->SetStateInt( va( "%s_hover", listName.c_str() ), hoveredRow );
 	}
 }
 
@@ -861,6 +925,7 @@ void idListWindow::UpdateList() {
 	typedTime = 0;
 	clickTime = 0;
 	typed = "";
+	lastHoverRow = -2;
 }
 
 void idListWindow::StateChanged( bool redraw ) {

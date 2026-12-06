@@ -51,7 +51,6 @@ void R_RenderThread_Error( const char *message, bool fatal ) {
 }
 
 static frameData_t *rt_frame = NULL;
-static glconfig_t rt_config;
 static viewDef_t *rt_primaryView = NULL;
 static bool rt_takingScreenshot = false;
 static bool rt_frontEndOverlap = false;
@@ -103,7 +102,6 @@ static void R_RenderThread_Main( void ) {
 		bool fatal = false;
 		const int start = Sys_Milliseconds();
 		R_SetBackEndFrameData( rt_frame );
-		glConfig = rt_config;
 		try {
 			RB_ExecuteBackEndCommands( cmds );
 		} catch ( const renderThreadException_t &ex ) {
@@ -212,7 +210,6 @@ bool R_RenderThread_Begin( const emptyCommand_t *cmds ) {
 	R_CountFrameData();
 	R_TemporalPresentation_SubmitFrame();
 	rt_frame = frameData;
-	rt_config = glConfig;
 	rt_primaryView = tr.primaryView;
 	rt_takingScreenshot = tr.takingScreenshot;
 	rt_frontEndOverlap = R_RenderThread_OverlapRequested();
@@ -253,6 +250,11 @@ it. Resource mutations call this first; producer-only entries use the
 mode-aware SyncFrontEnd barrier. The render thread never waits on itself.
 ==================
 */
+static bool rt_deferErrorForShutdown = false;
+static bool rt_deferredFailed = false;
+static bool rt_deferredFatal = false;
+static char rt_deferredFailure[sizeof( rt_failure )] = "";
+
 void R_RenderThread_Sync( const char *reason ) {
 	if ( !rt_inFlight.load( std::memory_order_acquire ) || R_RenderThread_OnRenderThread() ) {
 		return;
@@ -284,13 +286,28 @@ void R_RenderThread_Sync( const char *reason ) {
 		R_RenderThread_CountReason( reason );
 	}
 
+	struct frameCleanupGuard_t {
+		~frameCleanupGuard_t() {
+			R_SetBackEndFrameData( NULL );
+			rt_frame = NULL;
+			rt_primaryView = NULL;
+			rt_frontEndOverlap = false;
+			VK_Backend_CompleteThreadedFrame();
+		}
+	};
 	R_SetBackEndFrameData( rt_frame );
 	R_RendererMetrics_RecordSubmitMsec( backEndMsec );
-	tr.CompleteBackEndFrame();
-	R_SetBackEndFrameData( NULL );
-	rt_frame = NULL;
-	rt_frontEndOverlap = false;
-	VK_Backend_CompleteThreadedFrame();
+	{
+		frameCleanupGuard_t guard;
+		tr.CompleteBackEndFrame();
+	}
+
+	if ( rt_deferErrorForShutdown ) {
+		rt_deferredFailed = failed;
+		rt_deferredFatal = fatal;
+		idStr::Copynz( rt_deferredFailure, failure, sizeof( rt_deferredFailure ) );
+		return;
+	}
 
 	if ( fatal ) {
 		common->FatalError( "render thread: %s", failure );
@@ -313,18 +330,43 @@ void R_RenderThread_Shutdown( void ) {
 		// Only the main thread owns thread lifetime; never join ourselves.
 		return;
 	}
-	R_RenderThread_Sync( "shutdown" );
-	if ( !rt_thread.joinable() ) {
-		return;
-	}
+	bool failed = false;
+	bool fatal = false;
+	char failure[sizeof( rt_failure )];
+	failure[ 0 ] = '\0';
 	{
-		std::lock_guard<std::mutex> lock( rt_mutex );
-		rt_quit = true;
+		struct deferErrorScope_t {
+			deferErrorScope_t() {
+				rt_deferErrorForShutdown = true;
+				rt_deferredFailed = false;
+				rt_deferredFatal = false;
+				rt_deferredFailure[ 0 ] = '\0';
+			}
+			~deferErrorScope_t() {
+				rt_deferErrorForShutdown = false;
+			}
+		} deferScope;
+		R_RenderThread_Sync( "shutdown" );
+		failed = rt_deferredFailed;
+		fatal = rt_deferredFatal;
+		idStr::Copynz( failure, rt_deferredFailure, sizeof( failure ) );
 	}
-	rt_wake.notify_all();
-	rt_thread.join();
-	rt_threadId = std::thread::id();
-	common->Printf( "Render thread stopped\n" );
+	if ( rt_thread.joinable() ) {
+		{
+			std::lock_guard<std::mutex> lock( rt_mutex );
+			rt_quit = true;
+		}
+		rt_wake.notify_all();
+		rt_thread.join();
+		rt_threadId = std::thread::id();
+		common->Printf( "Render thread stopped\n" );
+	}
+	if ( fatal ) {
+		common->FatalError( "render thread: %s", failure );
+	}
+	if ( failed ) {
+		common->Error( "render thread: %s", failure );
+	}
 }
 
 /*

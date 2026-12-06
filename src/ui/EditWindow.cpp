@@ -49,7 +49,7 @@ static int openQ4_EditWindowEscapeLength( const char *text ) {
 
 bool idEditWindow::ParseInternalVar( const char *_name, idParser *src ) {
 	if ( idStr::Icmp( _name, "maxchars" ) == 0) {
-		maxChars = src->ParseInt();
+		maxChars = Max( 0, src->ParseInt() );
 		return true;
 	}
 	if ( idStr::Icmp( _name, "numeric" ) == 0) {
@@ -139,7 +139,10 @@ idEditWindow::idEditWindow( idUserInterfaceLocal *g ) : idWindow(g) {
 }
 
 idEditWindow::~idEditWindow() {
-
+	if ( scroller != NULL && children.FindIndex( scroller ) < 0 ) {
+		delete scroller;
+		scroller = NULL;
+	}
 }
 
 void idEditWindow::GainFocus() {
@@ -302,7 +305,7 @@ const char *idEditWindow::HandleEvent(const sysEvent_t *event, bool *updateVisua
 		}
 
 		if ( key == 'h' - 'a' + 1 || key == K_BACKSPACE ) {	// ctrl-h is backspace
-   			if ( cursorPos > 0 ) {
+   			if ( cursorPos > 0 && len > 0 ) {
 				if ( cursorPos >= len ) {
 					buffer[len - 1] = 0;
 					cursorPos = len - 1;
@@ -335,9 +338,12 @@ const char *idEditWindow::HandleEvent(const sysEvent_t *event, bool *updateVisua
 		}
 
 		if ( dc->GetOverStrike() ) {
-			if ( maxChars && cursorPos >= maxChars ) {
+			if ( cursorPos >= MAX_EDITFIELD - 1 || ( maxChars && cursorPos >= maxChars ) ) {
 				RunScript( ON_MAXCHARS );
 	       		return "";
+			}
+			if ( cursorPos == len ) {
+				buffer[ cursorPos + 1 ] = '\0';
 			}
 		} else {
 			if ( ( len == MAX_EDITFIELD - 1 ) || ( maxChars && len >= maxChars ) ) {
@@ -442,10 +448,10 @@ const char *idEditWindow::HandleEvent(const sysEvent_t *event, bool *updateVisua
 		}
 
 		if ( key == K_END )  {
-			if ( idKeyInput::IsDown( K_CTRL ) || (cursorLine < -1) || ( cursorLine >= breaks.Num() - 1 ) ) {
+			if ( idKeyInput::IsDown( K_CTRL ) || ( cursorLine < -1 ) || ( cursorLine >= breaks.Num() - 1 ) ) {
 				cursorPos = len;
 			} else {
-				cursorPos = breaks[cursorLine + 1] - 1;
+				cursorPos = idMath::ClampInt( 0, len, breaks[cursorLine + 1] - 1 );
 			}
 			EnsureCursorVisible();
 			return ret;
@@ -462,9 +468,9 @@ const char *idEditWindow::HandleEvent(const sysEvent_t *event, bool *updateVisua
 			if ( idKeyInput::IsDown( K_CTRL ) ) {
 				scroller->SetValue( scroller->GetValue() + 1.0f );
 			} else {
-				if ( cursorLine < breaks.Num() - 1 ) {
+				if ( cursorLine >= 0 && cursorLine < breaks.Num() - 1 ) {
 					int offset = cursorPos - breaks[cursorLine];
-					cursorPos = breaks[cursorLine + 1] + offset;
+					cursorPos = idMath::ClampInt( 0, len, breaks[cursorLine + 1] + offset );
 					EnsureCursorVisible();
 				}
 			}
@@ -474,9 +480,9 @@ const char *idEditWindow::HandleEvent(const sysEvent_t *event, bool *updateVisua
 			if ( idKeyInput::IsDown( K_CTRL ) ) {
 				scroller->SetValue( scroller->GetValue() - 1.0f );
 			} else {
-				if ( cursorLine > 0 ) {
+				if ( cursorLine > 0 && cursorLine < breaks.Num() ) {
 					int offset = cursorPos - breaks[cursorLine];
-					cursorPos = breaks[cursorLine - 1] + offset;
+					cursorPos = idMath::ClampInt( 0, len, breaks[cursorLine - 1] + offset );
 					EnsureCursorVisible();
 				}
 			}
@@ -512,10 +518,14 @@ void idEditWindow::PostParse() {
 		maxChars = 10;
 	}
 	if ( sourceFile.Length() ) {
-		void *buffer;
-		fileSystem->ReadFile( sourceFile, &buffer );
-		text = (char *) buffer;
-		fileSystem->FreeFile( buffer );
+		void *buffer = NULL;
+		const int fileLen = fileSystem->ReadFile( sourceFile, &buffer );
+		if ( fileLen >= 0 && buffer != NULL ) {
+			text = (char *) buffer;
+			fileSystem->FreeFile( buffer );
+		} else {
+			text = "";
+		}
 	}
 
 	InitCvar();

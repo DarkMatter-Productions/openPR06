@@ -141,6 +141,12 @@ static void ServerBrowserMatchLimit( const char *type, const char *&label, const
 	static const char *rounds[] = { "Clan Arena", "Freeze Tag", "Red Rover" };
 	label = "#str_107660";
 	key = "si_fragLimit";
+	// openQ4 MP-26: a Horde run ends on its wave count
+	if ( !idStr::Icmp( type, "Horde" ) ) {
+		label = "#str_41404";
+		key = "si_hordeWaves";
+		return;
+	}
 	for ( int i = 0; i < static_cast<int>( sizeof( capture ) / sizeof( capture[0] ) ); ++i ) {
 		if ( !idStr::Icmp( type, capture[i] ) ) {
 			label = "#str_107661";
@@ -157,6 +163,27 @@ static void ServerBrowserMatchLimit( const char *type, const char *&label, const
 		label = "#str_122051";
 		key = "si_controlTime";
 	}
+}
+
+/*
+================
+ServerBrowserNeedsAwakening
+
+openQ4 MP-26: a Horde server with si_hordeAwakening runs over The Awakening's
+content, which every client must have installed to join.
+================
+*/
+static bool ServerBrowserNeedsAwakening( const idDict &info ) {
+	return !idStr::Icmp( info.GetString( "si_gameType" ), "Horde" ) && info.GetBool( "si_hordeAwakening" );
+}
+
+// whether The Awakening is installed here; asked once, since it reads its packs
+static bool ServerBrowserHaveAwakening( void ) {
+	static int have = -1;
+	if ( have < 0 ) {
+		have = fileSystem->GetAwakeningContentInfo().ready ? 1 : 0;
+	}
+	return have != 0;
 }
 
 static const char *ServerBrowserGameType( const char *type ) {
@@ -238,6 +265,10 @@ static const char *ServerBrowserWeaponArena( const char *tokens ) {
 // qualify it, the way the match names itself (rvMPModifiers::Title).
 static idStr ServerBrowserMatchType( const idDict &info ) {
 	idStr title = ServerBrowserGameType( info.GetString( "si_gameType" ) );
+	// openQ4 MP-26: Horde over The Awakening says so, since it needs it installed
+	if ( ServerBrowserNeedsAwakening( info ) ) {
+		title = common->GetLanguageDict()->GetString( "#str_41425" );
+	}
 	const char *tokens = info.GetString( "si_modifiers" );
 	for ( int i = 0; i < SERVER_BROWSER_MODIFIER_COUNT; ++i ) {
 		if ( ServerBrowserHasToken( tokens, SERVER_BROWSER_MODIFIERS[i].name ) ) {
@@ -296,6 +327,9 @@ const char* l_gameTypes[] = {
 
 static idServerScan *l_serverScan = NULL;
 
+static const int SERVER_SCAN_FILTER_INTERVAL_MSEC = 100;
+static const int SERVER_SCAN_IMMEDIATE_FILTER_SERVERS = 64;
+
 /*
 ================
 idServerScan::idServerScan
@@ -314,6 +348,10 @@ idServerScan::idServerScan( ) {
 	hoverOverride = -1;
 	tooltipServer = -2;
 	tooltipRevision = -1;
+	m_visibleRevision = -1;
+	lastHoverRow = -2;
+	m_filterPending = false;
+	m_lastFilterTime = 0;
 	LocalClear();
 }
 
@@ -337,6 +375,9 @@ void idServerScan::LocalClear( ) {
 	}
 	incoming_useTimeout = false;
 	m_sortedServers.Clear();
+	m_visibleServers.Clear();
+	m_visibleRevision = -1;
+	lastHoverRow = -2;
 	lastResponder.Clear();
 	scanned = -1;
 	SetLoadProgress( "", 0.0f );
@@ -427,17 +468,20 @@ int idServerScan::InfoResponse( networkServer_t &server ) {
 
 	if ( server.challenge != challenge ) {
 		common->DPrintf( "idServerScan::InfoResponse - ignoring response from %s, wrong challenge %d.", serv.c_str(), server.challenge );
-		return false;
+		return -1;
 	}
 
 	if ( scan_state == NET_SCAN ) {	
 		const idKeyValue *info = net_info.FindKey( serv.c_str() );
 		if ( !info ) {
 			common->DPrintf( "idServerScan::InfoResponse NET_SCAN: reply from unknown %s\n", serv.c_str() );
-			return false;
+			return -1;
 		}
 		int id = atoi( info->GetValue() );
 		net_info.Delete( serv.c_str() );
+		if ( id < 0 || id >= net_servers.Num() ) {
+			return -1;
+		}
 		inServer_t iserv = net_servers[ id ];
 		server.ping = Sys_Milliseconds() - iserv.time;
 		server.id = iserv.id;
@@ -449,7 +493,7 @@ int idServerScan::InfoResponse( networkServer_t &server ) {
 		for ( int i = 0; i < Num() ; i++ ) {
 			if ( Sys_CompareNetAdrBase( (*this)[ i ].adr, server.adr ) && (*this)[ i ].adr.port == server.adr.port ) {
 				common->DPrintf( "idServerScan::InfoResponse LAN_SCAN: duplicate server %s\n", serv.c_str() );
-				return true;
+				return i;
 			}
 		}
 		for ( int i = 0; i < Num() ; i++ ) {
@@ -482,10 +526,19 @@ int idServerScan::InfoResponse( networkServer_t &server ) {
 	}
 
 	int index = Append( server );
-	m_sortedServers.Append( Num()-1 );
 	l_serverScan = this;
-	m_sortedServers.Sort( idServerScan::Cmp );
-	ApplyFilter();
+	int lo = 0;
+	int hi = m_sortedServers.Num();
+	while ( lo < hi ) {
+		const int mid = lo + ( hi - lo ) / 2;
+		if ( idServerScan::Cmp( &m_sortedServers[ mid ], &index ) <= 0 ) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	m_sortedServers.Insert( index, lo );
+	RequestFilter();
 
 	return index;
 }
@@ -595,6 +648,9 @@ void idServerScan::NetScan( ) {
 
 	idList<networkServer_t>::Clear();
 	m_sortedServers.Clear();
+	m_visibleServers.Clear();
+	m_visibleRevision = -1;
+	lastHoverRow = -2;
 	cur_info = 0;
 	net_info.Clear();
 	if ( listGUI && listGUI->IsConfigured() ) {
@@ -622,6 +678,10 @@ idServerScan::ServerScanFrame
 ===============
 */
 void idServerScan::RunFrame( ) {
+	if ( m_filterPending && Sys_Milliseconds() - m_lastFilterTime >= SERVER_SCAN_FILTER_INTERVAL_MSEC ) {
+		ApplyFilter();
+	}
+
 	if ( scan_state == IDLE ) {
 		return;
 	} 
@@ -925,8 +985,12 @@ void idServerScan::UpdateBrowserStatus() {
 		return;
 	}
 	int visible = 0;
-	for ( int i = 0; i < Num(); ++i ) {
-		visible += !IsFiltered( (*this)[i] );
+	if ( m_visibleRevision == revision ) {
+		visible = m_visibleServers.Num();
+	} else {
+		for ( int i = 0; i < Num(); ++i ) {
+			visible += !IsFiltered( (*this)[i] );
+		}
 	}
 	idStr status;
 	if ( scan_state == LAN_SCAN ) {
@@ -1068,9 +1132,15 @@ void idServerScan::GUIUpdateHover() {
 		return;
 	}
 	const int row = hoverOverride >= 0 ? hoverOverride : m_pGUI->State().GetInt( va( "%s_hover", listName.c_str() ), "-1" );
-	idList<int> visible;
-	VisibleServers( visible );
-	const int index = row >= 0 && row < visible.Num() ? visible[ row ] : -1;
+	if ( row == lastHoverRow && tooltipServer != -2 && ( tooltipServer < 0 || tooltipRevision == revision ) ) {
+		return;
+	}
+	if ( m_visibleRevision != revision ) {
+		VisibleServers( m_visibleServers );
+		m_visibleRevision = revision;
+	}
+	lastHoverRow = row;
+	const int index = row >= 0 && row < m_visibleServers.Num() ? m_visibleServers[ row ] : -1;
 	if ( index == tooltipServer && ( index < 0 || tooltipRevision == revision ) ) {
 		return;
 	}
@@ -1182,9 +1252,36 @@ void idServerScan::GUIAdd( int id, const networkServer_t &server ) {
 idServerScan::ApplyFilter
 ================
 */
+/*
+================
+idServerScan::RequestFilter
+
+openQ4: every reply used to filter the whole list again, clearing the list
+widget and adding back every visible server, so a scan of N servers cost
+O(N^2) row adds (stock Doom 3 appended the one new row). A master list of a few
+thousand servers stalled the browser for seconds. Once the list is long enough
+for that to cost anything, replies that arrive within the interval of the last
+filter share one pass, at most 100 ms late; a short list still shows each
+reply at once.
+================
+*/
+void idServerScan::RequestFilter( ) {
+	if ( m_sortedServers.Num() < SERVER_SCAN_IMMEDIATE_FILTER_SERVERS ||
+			Sys_Milliseconds() - m_lastFilterTime >= SERVER_SCAN_FILTER_INTERVAL_MSEC ) {
+		ApplyFilter();
+	} else {
+		m_filterPending = true;
+	}
+}
+
 void idServerScan::ApplyFilter( ) {
 	++revision;
+	m_filterPending = false;
+	m_lastFilterTime = Sys_Milliseconds();
+	lastHoverRow = -2;
+	m_visibleServers.SetNum( 0, false );
 	if ( !listGUI || !listGUI->IsConfigured() || !m_pGUI ) {
+		m_visibleRevision = -1;
 		return;
 	}
 	const int oldSelection = m_pGUI->State().GetInt( "serverList_sel_0", "-1" ) >= 0 ? listGUI->GetSelection( NULL, 0 ) : -1;
@@ -1195,15 +1292,18 @@ void idServerScan::ApplyFilter( ) {
 	for ( int i = m_sortAscending ? 0 : m_sortedServers.Num() - 1;
 			m_sortAscending ? i < m_sortedServers.Num() : i >= 0;
 			m_sortAscending ? i++ : i-- ) {
-		const networkServer_t &serv = (*this)[ m_sortedServers[ i ] ];
+		const int serverIdx = m_sortedServers[ i ];
+		const networkServer_t &serv = (*this)[ serverIdx ];
 		if ( !IsFiltered( serv ) ) {
-			GUIAdd( m_sortedServers[ i ], serv );
-			if ( m_sortedServers[i] == oldSelection ) {
+			m_visibleServers.Append( serverIdx );
+			GUIAdd( serverIdx, serv );
+			if ( serverIdx == oldSelection ) {
 				newSelection = row;
 			}
 			++row;
 		}
 	}
+	m_visibleRevision = revision;
 	listGUI->SetSelection( newSelection );
 	m_pGUI->SetStateInt( "serverList_selid_0", -1 );
 	listGUI->SetStateChanges( true );
@@ -1272,6 +1372,11 @@ bool idServerScan::IsFiltered( const networkServer_t &server ) {
 			return true;
 		}
 	}
+	// openQ4 MP-26: a server this client would be refused by is not listed
+	if ( ServerBrowserNeedsAwakening( server.serverInfo ) && !ServerBrowserHaveAwakening() ) {
+		return true;
+	}
+
 	// idle server filter
 	keyval = server.serverInfo.FindKey( "si_idleServer" );
 	if ( keyval && !gui_filter_idle.GetInteger() ) {

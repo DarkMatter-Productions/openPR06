@@ -2179,7 +2179,9 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 	// the modeling programs can save out multiple surfaces with a common
 	// material, but we would like to mege them together where possible
 	// meaning that this->NumSurfaces() <= ase->objects.currentElements
-	mergeTo = (int *)_alloca( ase->objects.Num() * sizeof( *mergeTo ) ); 
+	idList<int> mergeToStorage;
+	mergeToStorage.SetNum( ase->objects.Num() );
+	mergeTo = mergeToStorage.Ptr(); 
 	surf.geometry = NULL;
 	if ( ase->materials.Num() == 0 ) {
 		// if we don't have any materials, dump everything into a single surface
@@ -2512,7 +2514,9 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 
 	// the modeling programs can save out multiple surfaces with a common
 	// material, but we would like to merge them together where possible
-	mergeTo = (int *)_alloca( i * sizeof( mergeTo[0] ) ); 
+	idList<int> mergeToStorage;
+	mergeToStorage.SetNum( i );
+	mergeTo = mergeToStorage.Ptr();
 	memset( &surf, 0, sizeof( surf ) );
 
 	if ( !r_mergeModelSurfaces.GetBool() ) {
@@ -2558,7 +2562,7 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 	lwLayer *layer = lwo->layer;
 
 	// vertex positions
-	if ( layer->point.count <= 0 ) {
+	if ( !layer || layer->point.count <= 0 ) {
 		common->Warning( "ConvertLWOToModelSurfaces: model \'%s\' has bad or missing vertex data", name.c_str() );
 		return false;
 	}
@@ -2575,7 +2579,7 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 
 	if ( layer->nvmaps ) {
 		for( lwVMap *vm = layer->vmap; vm; vm = vm->next ) {
-			if ( vm->type == LWID_('T','X','U','V') ) {
+			if ( vm->type == LWID_('T','X','U','V') && vm->val != NULL && vm->dim >= 2 ) {
 				numTVertexes += vm->nverts;
 			}
 		}
@@ -2585,7 +2589,7 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		tvList = (idVec2 *)Mem_Alloc( numTVertexes * sizeof( tvList[0] ) );
 		int offset = 0;
 		for( lwVMap *vm = layer->vmap; vm; vm = vm->next ) {
-			if ( vm->type == LWID_('T','X','U','V') ) {
+			if ( vm->type == LWID_('T','X','U','V') && vm->val != NULL && vm->dim >= 2 ) {
 	  			vm->offset = offset;
 		  		for ( k = 0; k < vm->nverts; k++ ) {
 		  		   	tvList[k + offset].x = vm->val[k][0];
@@ -2786,10 +2790,12 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 				for ( nvm = 0; nvm < pt->nvmaps; nvm++ ) {
 					lwVMapPt *vm = &pt->vm[nvm];
 
-					if ( vm->vmap->type == LWID_('T','X','U','V') ) {
+					if ( vm->vmap->type == LWID_('T','X','U','V') && vm->vmap->val != NULL && vm->vmap->dim >= 2
+							&& vm->index >= 0 && vm->index + vm->vmap->offset < numTVertexes ) {
 						tv = tvRemap[vm->index + vm->vmap->offset];
 					}
-					if ( vm->vmap->type == LWID_('R','G','B','A') ) {
+					if ( vm->vmap->type == LWID_('R','G','B','A') && vm->vmap->val != NULL && vm->vmap->dim >= 4
+							&& vm->index >= 0 && vm->index < vm->vmap->nverts ) {
 						for ( int chan = 0; chan < 4; chan++ ) {
 							color[chan] = 255 * vm->vmap->val[vm->index][chan];
 						}
@@ -2800,10 +2806,12 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 				for ( nvm = 0; nvm < poly->v[k].nvmaps; nvm++ ) {
 					lwVMapPt *vm = &poly->v[k].vm[nvm];
 
-					if ( vm->vmap->type == LWID_('T','X','U','V') ) {
+					if ( vm->vmap->type == LWID_('T','X','U','V') && vm->vmap->val != NULL && vm->vmap->dim >= 2
+							&& vm->index >= 0 && vm->index + vm->vmap->offset < numTVertexes ) {
 						tv = tvRemap[vm->index + vm->vmap->offset];
 					}
-					if ( vm->vmap->type == LWID_('R','G','B','A') ) {
+					if ( vm->vmap->type == LWID_('R','G','B','A') && vm->vmap->val != NULL && vm->vmap->dim >= 4
+							&& vm->index >= 0 && vm->index < vm->vmap->nverts ) {
 						for ( int chan = 0; chan < 4; chan++ ) {
 							color[chan] = 255 * vm->vmap->val[vm->index][chan];
 						}
@@ -2950,7 +2958,7 @@ struct aseModel_s *idRenderModelStatic::ConvertLWOToASE( const struct st_lwObjec
 
 		if ( layer->nvmaps ) {
 		  	for( lwVMap *vm = layer->vmap; vm; vm = vm->next ) {
-				if ( vm->type == LWID_('T','X','U','V') ) {
+				if ( vm->type == LWID_('T','X','U','V') && vm->val != NULL && vm->dim >= 2 ) {
 					mesh->numTVertexes += vm->nverts;
 				}
 			}
@@ -2960,7 +2968,7 @@ struct aseModel_s *idRenderModelStatic::ConvertLWOToASE( const struct st_lwObjec
 		  	mesh->tvertexes = (idVec2 *)Mem_Alloc( mesh->numTVertexes * sizeof( mesh->tvertexes[0] ) );
 		  	int offset = 0;
 		  	for( lwVMap *vm = layer->vmap; vm; vm = vm->next ) {
-				if ( vm->type == LWID_('T','X','U','V') ) {
+				if ( vm->type == LWID_('T','X','U','V') && vm->val != NULL && vm->dim >= 2 ) {
 	  				vm->offset = offset;
 		  			for ( k = 0; k < vm->nverts; k++ ) {
 		  		   		mesh->tvertexes[k + offset].x = vm->val[k][0];
@@ -3106,7 +3114,9 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 	// the modeling programs can save out multiple surfaces with a common
 	// material, but we would like to mege them together where possible
 	// meaning that this->NumSurfaces() <= ma->objects.currentElements
-	mergeTo = (int *)_alloca( ma->objects.Num() * sizeof( *mergeTo ) ); 
+	idList<int> mergeToStorage;
+	mergeToStorage.SetNum( ma->objects.Num() );
+	mergeTo = mergeToStorage.Ptr(); 
 
 	surf.geometry = NULL;
 	if ( ma->materials.Num() == 0 ) {
@@ -3287,9 +3297,11 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 
 				//BSM: Todo: Fix the vertex colors
 				// we may or may not have colors to compare
-				if ( mesh->faces[j].vertexColors[k] != -1 && mesh->faces[j].vertexColors[k] != -999 ) {
-
-					color = &mesh->colors[mesh->faces[j].vertexColors[k]*4];
+				const int colorIdx = mesh->faces[j].vertexColors[k];
+				if ( colorIdx != -1 && colorIdx != -999 && mesh->colors != NULL && colorIdx >= 0 && colorIdx < mesh->numColors ) {
+					color = &mesh->colors[colorIdx * 4];
+				} else {
+					color = identityColor;
 				}
 
 				// find a matching vert

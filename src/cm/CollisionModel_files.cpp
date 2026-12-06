@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <cstring>
 #include <limits>
 #include <unordered_map>
@@ -113,7 +114,7 @@ int idCollisionModelManagerLocal::CountPolygonMemory( cm_node_t *node ) const {
 		}
 		p->checkcount = checkCount;
 
-		memory += sizeof( cm_polygon_t ) + ( p->numEdges - 1 ) * sizeof( p->edges[0] );
+		memory += CM_AlignedPolygonSize( p->numEdges );
 	}
 	if ( node->planeType != -1 ) {
 		memory += CountPolygonMemory( node->children[0] );
@@ -175,7 +176,7 @@ int idCollisionModelManagerLocal::CountBrushMemory( cm_node_t *node ) const {
 		}
 		b->checkcount = checkCount;
 
-		memory += sizeof( cm_brush_t ) + ( b->numPlanes - 1 ) * sizeof( b->planes[0] );
+		memory += CM_AlignedBrushSize( b->numPlanes );
 	}
 	if ( node->planeType != -1 ) {
 		memory += CountBrushMemory( node->children[0] );
@@ -380,11 +381,12 @@ void idCollisionModelManagerLocal::ParseVertices( Lexer *src, idCollisionModelLo
 
 	src->ExpectTokenString( "{" );
 	model->numVertices = src->ParseInt();
-	if ( model->numVertices < 0 ) {
+	const int maxCmVertices = static_cast<int>( ( 256u * 1024u * 1024u ) / sizeof( cm_vertex_t ) );
+	if ( model->numVertices < 0 || model->numVertices > maxCmVertices ) {
 		src->Error( "ParseVertices: bad vertex count %d", model->numVertices );
 	}
 	model->maxVertices = model->numVertices;
-	model->vertices = (cm_vertex_t *) Mem_Alloc( model->maxVertices * sizeof( cm_vertex_t ) );
+	model->vertices = (cm_vertex_t *) Mem_Alloc( static_cast<size_t>( model->maxVertices ) * sizeof( cm_vertex_t ) );
 	for ( i = 0; i < model->numVertices; i++ ) {
 		if ( ( i & 255 ) == 0 ) {
 			common->LoadingCheckpoint();
@@ -412,11 +414,12 @@ void idCollisionModelManagerLocal::ParseEdges( Lexer *src, idCollisionModelLocal
 	// polygon's edge numbers as the model loads, so a map's collision file
 	// could write twelve bytes at an offset of its choosing. The generated
 	// cache already holds what it reads and writes to these ranges.
-	if ( model->numEdges < 0 ) {
+	const int maxCmEdges = static_cast<int>( ( 256u * 1024u * 1024u ) / sizeof( cm_edge_t ) );
+	if ( model->numEdges < 0 || model->numEdges > maxCmEdges ) {
 		src->Error( "ParseEdges: bad edge count %d", model->numEdges );
 	}
 	model->maxEdges = model->numEdges;
-	model->edges = (cm_edge_t *) Mem_Alloc( model->maxEdges * sizeof( cm_edge_t ) );
+	model->edges = (cm_edge_t *) Mem_Alloc( static_cast<size_t>( model->maxEdges ) * sizeof( cm_edge_t ) );
 	for ( i = 0; i < model->numEdges; i++ ) {
 		if ( ( i & 255 ) == 0 ) {
 			common->LoadingCheckpoint();
@@ -448,6 +451,12 @@ idCollisionModelManagerLocal::ParseNodes
 */
 cm_node_t *idCollisionModelManagerLocal::ParseNodes( Lexer *src, idCollisionModelLocal *model, cm_node_t *parent ) {
 	cm_node_t *node;
+	int depth = 0;
+	for ( cm_node_t *anc = parent; anc != NULL; anc = anc->parent ) {
+		if ( ++depth > 1024 ) {
+			src->Error( "ParseNodes: BSP depth limit exceeded" );
+		}
+	}
 
 	model->numNodes++;
 	node = AllocNode( model, model->numNodes < NODE_BLOCK_SIZE_SMALL ? NODE_BLOCK_SIZE_SMALL : NODE_BLOCK_SIZE_LARGE );
@@ -456,6 +465,9 @@ cm_node_t *idCollisionModelManagerLocal::ParseNodes( Lexer *src, idCollisionMode
 	node->parent = parent;
 	src->ExpectTokenString( "(" );
 	node->planeType = src->ParseInt();
+	if ( node->planeType < -1 || node->planeType > 2 ) {
+		src->Error( "ParseNodes: bad plane type %d", node->planeType );
+	}
 	node->planeDist = src->ParseFloat();
 	src->ExpectTokenString( ")" );
 	if ( node->planeType != -1 ) {
@@ -488,12 +500,23 @@ void idCollisionModelManagerLocal::ParsePolygons( Lexer *src, idCollisionModelLo
 		}
 		if ( token == "{" ) {
 			// legacy block size preamble
-			model->polygonBlock = (cm_polygonBlock_t *) Mem_Alloc( sizeof( cm_polygonBlock_t ) + first );
-			model->polygonBlock->bytesRemaining = first;
-			model->polygonBlock->next = ( (byte *) model->polygonBlock ) + sizeof( cm_polygonBlock_t );
+			if ( first < 0 || first > 64 * 1024 * 1024 ) {
+				src->Error( "ParsePolygons: bad block size preamble %d", first );
+			}
+			AllocPolygonBlock( model, first );
 		} else if ( token.type == TT_NUMBER ) {
 			// Quake 4 .cm format: numPolygons numPolygonEdges
+			const int numPolygons = first;
+			const int numPolygonEdges = token.GetIntValue();
 			src->ExpectTokenString( "{" );
+			if ( numPolygons > 0 && numPolygonEdges >= numPolygons ) {
+				const int64_t worstCaseBytes =
+					static_cast<int64_t>( numPolygons ) * static_cast<int64_t>( sizeof( cm_polygon_t ) + alignof( cm_polygon_t ) ) +
+					static_cast<int64_t>( numPolygonEdges - numPolygons ) * static_cast<int64_t>( sizeof( int ) );
+				if ( worstCaseBytes > 0 && worstCaseBytes <= 64 * 1024 * 1024 ) {
+					AllocPolygonBlock( model, static_cast<int>( worstCaseBytes ) );
+				}
+			}
 		} else {
 			src->Error( "ParsePolygons: expected '{' but found '%s'", token.c_str() );
 		}
@@ -505,7 +528,7 @@ void idCollisionModelManagerLocal::ParsePolygons( Lexer *src, idCollisionModelLo
 		common->LoadingCheckpoint();
 		// parse polygon
 		numEdges = src->ParseInt();
-		if ( numEdges < 1 || numEdges > 65536 ) {
+		if ( numEdges < 1 || numEdges > CM_MAX_POLYGON_EDGES ) {
 			src->Error( "ParsePolygons: bad edge count %d", numEdges );
 		}
 		p = AllocPolygon( model, numEdges );
@@ -513,7 +536,7 @@ void idCollisionModelManagerLocal::ParsePolygons( Lexer *src, idCollisionModelLo
 		src->ExpectTokenString( "(" );
 		for ( i = 0; i < p->numEdges; i++ ) {
 			p->edges[i] = src->ParseInt();
-			if ( p->edges[i] <= -model->numEdges || p->edges[i] >= model->numEdges ) {
+			if ( p->edges[i] == 0 || p->edges[i] <= -model->numEdges || p->edges[i] >= model->numEdges ) {
 				src->Error( "ParsePolygons: edge %d is outside the model's %d", p->edges[i], model->numEdges );
 			}
 		}
@@ -578,12 +601,23 @@ void idCollisionModelManagerLocal::ParseBrushes( Lexer *src, idCollisionModelLoc
 		}
 		if ( token == "{" ) {
 			// legacy block size preamble
-			model->brushBlock = (cm_brushBlock_t *) Mem_Alloc( sizeof( cm_brushBlock_t ) + first );
-			model->brushBlock->bytesRemaining = first;
-			model->brushBlock->next = ( (byte *) model->brushBlock ) + sizeof( cm_brushBlock_t );
+			if ( first < 0 || first > 64 * 1024 * 1024 ) {
+				src->Error( "ParseBrushes: bad block size preamble %d", first );
+			}
+			AllocBrushBlock( model, first );
 		} else if ( token.type == TT_NUMBER ) {
 			// Quake 4 .cm format: numBrushes numBrushPlanes
+			const int numBrushes = first;
+			const int numBrushPlanes = token.GetIntValue();
 			src->ExpectTokenString( "{" );
+			if ( numBrushes > 0 && numBrushPlanes >= numBrushes ) {
+				const int64_t worstCaseBytes =
+					static_cast<int64_t>( numBrushes ) * static_cast<int64_t>( sizeof( cm_brush_t ) + alignof( cm_brush_t ) ) +
+					static_cast<int64_t>( numBrushPlanes - numBrushes ) * static_cast<int64_t>( sizeof( idPlane ) );
+				if ( worstCaseBytes > 0 && worstCaseBytes <= 64 * 1024 * 1024 ) {
+					AllocBrushBlock( model, static_cast<int>( worstCaseBytes ) );
+				}
+			}
 		} else {
 			src->Error( "ParseBrushes: expected '{' but found '%s'", token.c_str() );
 		}
@@ -616,8 +650,13 @@ void idCollisionModelManagerLocal::ParseBrushes( Lexer *src, idCollisionModelLoc
 			b->contents = ContentsFromString( token, retailContentsNames );
 			// Quake 4 .cm brush entries may optionally include a primitive number on the same line.
 			// Only consume a token if it appears before a line break to avoid eating the next brush count.
-			if ( src->ReadTokenOnLine( &token ) && token.type == TT_NUMBER ) {
-				b->primitiveNum = token.GetIntValue();
+			if ( src->ReadTokenOnLine( &token ) ) {
+				if ( token.type == TT_NUMBER ) {
+					b->primitiveNum = token.GetIntValue();
+				} else {
+					src->UnreadToken( &token );
+					b->primitiveNum = 0;
+				}
 			} else {
 				b->primitiveNum = 0;
 			}
@@ -654,17 +693,31 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( Lexer *src, const char *
 	} else {
 		model = AllocModel();
 		model->name = fullModelName;
-		StoreModel( model );
 		newModel = true;
 	}
+	// Ensure a newly allocated model is cleaned up rather than leaked or stored half-parsed if src->Error throws,
+	// and an overwritten model still has a valid empty leaf node on failure.
+	struct ScopedParsedModelGuard {
+		idCollisionModelManagerLocal *mgr;
+		idCollisionModelLocal *model;
+		bool isNew;
+		bool committed;
+		~ScopedParsedModelGuard() {
+			if ( !committed && model != NULL ) {
+				if ( isNew ) {
+					mgr->FreeModel( model );
+				} else if ( model->node == NULL ) {
+					mgr->FreeModelMemory( model );
+					model->node = mgr->AllocNode( model, NODE_BLOCK_SIZE_SMALL );
+					model->node->planeType = -1;
+				}
+			}
+		}
+	} modelGuard = { this, model, newModel, false };
 	model->name = fullModelName;
 	model->fileTime = mapFileCRC;
 	model->refCount = 0;
 	
-	if ( newModel && model->name.Cmpn( PROC_CLIPMODEL_STRING_PRFX,
-		 static_cast<int>( sizeof( PROC_CLIPMODEL_STRING_PRFX ) - 1 ) ) == 0 ) {
-		numInlinedProcClipModels++;
-	}
 	model->numPrimitives = 0;
 	if ( !src->ReadToken( &token ) ) {
 		src->Error( "ParseCollisionModel: unexpected end of file after model name" );
@@ -677,21 +730,38 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( Lexer *src, const char *
 			src->Error( "ParseCollisionModel: expected '{' but found '%s'", token.c_str() );
 		}
 	}
+	bool parsedVertices = false;
+	bool parsedEdges = false;
+	bool parsedNodes = false;
 	while ( !src->CheckTokenString( "}" ) ) {
 
-		src->ReadToken( &token );
+		if ( !src->ReadToken( &token ) ) {
+			src->Error( "ParseCollisionModel: unexpected end of file" );
+		}
 
 		if ( token == "vertices" ) {
+			if ( parsedVertices ) {
+				src->Error( "ParseCollisionModel: duplicate 'vertices' section" );
+			}
+			parsedVertices = true;
 			ParseVertices( src, model );
 			continue;
 		}
 
 		if ( token == "edges" ) {
+			if ( parsedEdges ) {
+				src->Error( "ParseCollisionModel: duplicate 'edges' section" );
+			}
+			parsedEdges = true;
 			ParseEdges( src, model );
 			continue;
 		}
 
 		if ( token == "nodes" ) {
+			if ( parsedNodes ) {
+				src->Error( "ParseCollisionModel: duplicate 'nodes' section" );
+			}
+			parsedNodes = true;
 			src->ExpectTokenString( "{" );
 			model->node = ParseNodes( src, model, NULL );
 			src->ExpectTokenString( "}" );
@@ -699,16 +769,25 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( Lexer *src, const char *
 		}
 
 		if ( token == "polygons" ) {
+			if ( model->node == NULL ) {
+				src->Error( "ParseCollisionModel: 'polygons' section before 'nodes'" );
+			}
 			ParsePolygons( src, model );
 			continue;
 		}
 
 		if ( token == "brushes" ) {
+			if ( model->node == NULL ) {
+				src->Error( "ParseCollisionModel: 'brushes' section before 'nodes'" );
+			}
 			ParseBrushes( src, model, retailContentsNames );
 			continue;
 		}
 
 		src->Error( "ParseCollisionModel: bad token \"%s\"", token.c_str() );
+	}
+	if ( model->node == NULL ) {
+		src->Error( "ParseCollisionModel: missing 'nodes' section" );
 	}
 	// calculate edge normals
 	checkCount++;
@@ -730,6 +809,15 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( Lexer *src, const char *
 						model->numPolygonRefs * sizeof(cm_polygonRef_t) +
 						model->numBrushRefs * sizeof(cm_brushRef_t);
 
+	if ( newModel ) {
+		StoreModel( model );
+		if ( model->name.Cmpn( PROC_CLIPMODEL_STRING_PRFX,
+			 static_cast<int>( sizeof( PROC_CLIPMODEL_STRING_PRFX ) - 1 ) ) == 0 ) {
+			numInlinedProcClipModels++;
+		}
+	}
+	modelGuard.committed = true;
+
 	return true;
 }
 
@@ -741,21 +829,18 @@ idCollisionModelManagerLocal::LoadCollisionModelFile
 bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, unsigned int mapFileCRC ) {
 	idStr fileName;
 	idToken token;
-	Lexer *src;
 	unsigned int crc;
 
 	// load it
 	fileName = name;
 	fileName.SetFileExtension( CM_FILE_EXT );
-	src = LexerFactory::MakeLexer( fileName.c_str(), LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE, false );
-	if ( !src->IsLoaded() ) {
-		delete src;
+	std::unique_ptr<Lexer> src( LexerFactory::MakeLexer( fileName.c_str(), LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE, false ) );
+	if ( !src || !src->IsLoaded() ) {
 		return false;
 	}
 
 	if ( !src->ExpectTokenString( CM_FILEID ) ) {
 		common->Warning( "%s is not an CM file.", fileName.c_str() );
-		delete src;
 		return false;
 	}
 
@@ -764,7 +849,6 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 	if ( !src->ReadToken( &token ) || ( token != CM_FILEVERSION && token.Icmp( "3" ) != 0 && token.Icmp( "3.00" ) != 0 &&
 		 token.Icmp( "2" ) != 0 && token.Icmp( "2.00" ) != 0 ) ) {
 		common->Warning( "%s has version %s instead of %s", fileName.c_str(), token.c_str(), CM_FILEVERSION );
-		delete src;
 		return false;
 	}
 	// Quake 4's own versions name contents through its shifted table
@@ -772,14 +856,12 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 
 	if ( !src->ExpectTokenType( TT_NUMBER, TT_INTEGER, &token ) ) {
 		common->Warning( "%s has no map file CRC", fileName.c_str() );
-		delete src;
 		return false;
 	}
 
 	crc = token.GetUnsignedLongValue();
 	if ( mapFileCRC && crc != mapFileCRC ) {
 		common->Printf( "%s is out of date (file CRC %u, map CRC %u)\n", fileName.c_str(), crc, mapFileCRC );
-		delete src;
 		return false;
 	}
 
@@ -790,8 +872,7 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 		}
 
 		if ( token == "collisionModel" ) {
-			if ( !ParseCollisionModel( src, name, mapFileCRC, retailContentsNames ) ) {
-				delete src;
+			if ( !ParseCollisionModel( src.get(), name, mapFileCRC, retailContentsNames ) ) {
 				return false;
 			}
 			continue;
@@ -800,7 +881,6 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 		src->Error( "idCollisionModelManagerLocal::LoadCollisionModelFile: bad token \"%s\"", token.c_str() );
 	}
 
-	delete src;
 	return true;
 }
 
@@ -1877,6 +1957,14 @@ bool idCollisionModelManagerLocal::LoadGeneratedCollisionCache( const char *sour
 			}
 		}
 
+		int64_t polygonBlockBytes = 0;
+		for ( size_t i = 0; i < stage.polygons.size(); ++i ) {
+			polygonBlockBytes += CM_AlignedPolygonSize( static_cast<int>( stage.polygons[i].edges.size() ) );
+		}
+		if ( polygonBlockBytes > 0 && polygonBlockBytes <= 64 * 1024 * 1024 ) {
+			AllocPolygonBlock( model, static_cast<int>( polygonBlockBytes ) );
+		}
+
 		std::vector<cm_polygon_t *> polygons( stage.polygons.size(), NULL );
 		for ( size_t i = 0; i < stage.polygons.size(); ++i ) {
 			const cmCachePolygonStage_t &source = stage.polygons[i];
@@ -1895,6 +1983,14 @@ bool idCollisionModelManagerLocal::LoadGeneratedCollisionCache( const char *sour
 			for ( int texBound = 0; texBound < 3; ++texBound ) {
 				polygon->texBounds[texBound] = source.texBounds[texBound];
 			}
+		}
+
+		int64_t brushBlockBytes = 0;
+		for ( size_t i = 0; i < stage.brushes.size(); ++i ) {
+			brushBlockBytes += CM_AlignedBrushSize( static_cast<int>( stage.brushes[i].planes.size() ) );
+		}
+		if ( brushBlockBytes > 0 && brushBlockBytes <= 64 * 1024 * 1024 ) {
+			AllocBrushBlock( model, static_cast<int>( brushBlockBytes ) );
 		}
 
 		std::vector<cm_brush_t *> brushes( stage.brushes.size(), NULL );
@@ -2002,5 +2098,6 @@ bool idCollisionModelManagerLocal::LoadGeneratedCollisionCache( const char *sour
 	}
 	numModels = highestSlot + 1;
 	numInlinedProcClipModels = procClipCount;
+	RebuildModelHashes();
 	return true;
 }

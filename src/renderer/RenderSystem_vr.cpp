@@ -139,6 +139,13 @@ void idRenderSystemLocal::SetVRFrame( const renderVRFrame_t *frame ) {
 	// the backend reads the frame's images and waits on its queue; a Vulkan
 	// render thread must be done with the previous frame first
 	R_RenderThread_Sync( "vr frame" );
+	if ( vrFrameBegun ) {
+		// Unwind window extent, swap-interval bypass, and result if an exception
+		// interrupted a VR frame between BeginVRFrame and FinishVRFrame.
+		FinishVRFrame();
+		R_SetVRSwapIntervalBypass( false );
+		memset( &vrFrameResult, 0, sizeof( vrFrameResult ) );
+	}
 	memset( &vrFrame, 0, sizeof( vrFrame ) );
 	if ( frame != NULL && frame->releaseImages && glConfig.isInitialized ) {
 		// the engine is about to destroy swapchains this renderer drew into
@@ -289,7 +296,7 @@ static bool R_DesktopStereo_BeginFrame( int windowWidth, int windowHeight ) {
 	// reads the composite back; a tiled one needs its frames flat.
 	const bool singleTileScreenshot = tr.tiledViewport[0] == tr.tiledWindow[0] && tr.tiledViewport[1] == tr.tiledWindow[1]
 		&& tr.viewportOffset[0] == 0 && tr.viewportOffset[1] == 0;
-	if ( !glConfig.isInitialized || ( tr.tiledViewport[0] && !singleTileScreenshot ) ) {
+	if ( !glConfig.isInitialized || tr.suppressDesktopStereo || ( tr.tiledViewport[0] && !singleTileScreenshot ) ) {
 		return false;
 	}
 	if ( !R_VR_BackendCanPresent() || !R_VR_BackendCanPresentDesktopStereo() ) {
@@ -353,6 +360,7 @@ bool idRenderSystemLocal::BeginVRFrame( int &windowWidth, int &windowHeight ) {
 		memset( &vrFrame, 0, sizeof( vrFrame ) );
 		desktopStereoLayout = STEREO3D_OFF;
 		vrFrontEndTarget = -1;
+		R_SetVRSwapIntervalBypass( false );
 		return false;
 	}
 	// a headset paces its own frames; a stereo display is the window, which keeps vsync
@@ -372,6 +380,7 @@ bool idRenderSystemLocal::BeginVRFrame( int &windowWidth, int &windowHeight ) {
 	glConfig.uiViewportWidth = windowWidth;
 	glConfig.uiViewportHeight = windowHeight;
 
+	vrFrameBegun = true;
 	vrFrameResult.presented = true;
 	return true;
 }
@@ -576,7 +585,12 @@ void idRenderSystemLocal::FinishVRFrame( void ) {
 	renderCrops[0].y = 0;
 	renderCrops[0].width = vrWindowWidth;
 	renderCrops[0].height = vrWindowHeight;
+	if ( vrWindowWidth > 0 && vrWindowHeight > 0 ) {
+		postProcessTexelSize.Set( 1.0f / static_cast<float>( vrWindowWidth ), 1.0f / static_cast<float>( vrWindowHeight ),
+			static_cast<float>( vrWindowWidth ), static_cast<float>( vrWindowHeight ) );
+	}
 	memset( &vrFrame, 0, sizeof( vrFrame ) );
+	vrFrameBegun = false;
 	desktopStereoLayout = STEREO3D_OFF;
 	vrFrontEndTarget = -1;
 }

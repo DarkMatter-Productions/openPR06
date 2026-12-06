@@ -23,7 +23,7 @@ def main() -> None:
     java_home = os.environ.get("JAVA_HOME", "")
     parser.add_argument("--javac", default=shutil.which("javac") or
                         (str(Path(java_home) / "bin/javac") if java_home else None))
-    parser.add_argument("--package-source", type=Path, help="also verify and repair actual staged pak0/pak1/pak2/mod data")
+    parser.add_argument("--package-source", type=Path, help="also verify and repair actual staged packs and mod data")
     args = parser.parse_args()
     if not args.javac:
         parser.error("a JDK is required (--javac or JAVA_HOME)")
@@ -731,11 +731,11 @@ public final class StoragePackageProbe {
         subprocess.run([str(java), "-cp", str(classes), "com.darkmatter.openq4.StorageTest", str(scratch / "fixture")], check=True)
         if args.package_source:
             sys.path.insert(0, str(root / "tools/build"))
-            from android_package import package_manifest
+            from android_package import package_manifest, required_package_files
             assets = scratch / "full-package/assets"
             base = assets / "basepr"
             base.mkdir(parents=True)
-            for name in ("pak0.pk4", "pak1.pk4", "pak2.pk4", "mod.json"):
+            for name in sorted(required_package_files()):
                 shutil.copyfile(args.package_source.resolve() / name, base / name)
             manifest = package_manifest(base)
             (assets / "openq4-package-manifest.txt").write_bytes(manifest)

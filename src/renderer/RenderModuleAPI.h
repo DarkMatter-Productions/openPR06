@@ -130,7 +130,10 @@
 //      exact bounds and the distance the joints travelled (a stale module
 //      would run the next virtual in its place). Upstream openQ4 numbers this
 //      39.
-#define RENDER_API_VERSION			40
+// 41 - renderWindowServices_t gains QueryDisplayHDRState at its end: the HDR
+//      state, SDR white level and headroom of the window's display, for HDR
+//      display output (VK-08). Upstream openQ4 numbers this 40.
+#define RENDER_API_VERSION			41
 #define RENDER_API_ENTRY_POINT		"GetRenderAPI"
 
 class idSys;
@@ -324,6 +327,16 @@ typedef struct renderWindowState_s {
 	int uiViewportX, uiViewportY, uiViewportWidth, uiViewportHeight;
 } renderWindowState_t;
 
+// What the window's display presents (VK-08). Refreshed on the main thread
+// when the window is created, moves to another display or its HDR state
+// changes; generation advances with every change, so a reader polls it.
+typedef struct renderDisplayHDRState_s {
+	unsigned int	generation;
+	bool			hdrEnabled;		// the display is in HDR mode for this window
+	float			sdrWhiteLevel;	// SDR white in scRGB units: 1.0 = 80 nits
+	float			hdrHeadroom;	// display peak over SDR white; 1.0 = none
+} renderDisplayHDRState_t;
+
 typedef struct renderWindowServices_s {
 	// idempotent window-system bring-up: video subsystem, hints, lifecycle
 	// watch, display enumeration/diagnostics
@@ -398,6 +411,10 @@ typedef struct renderWindowServices_s {
 	// identities survive context/window teardown, including failed attempts.
 	bool			( *RetainVideoSystem )( void );
 	void			( *ReleaseVideoSystem )( void );
+
+	// --- version 40: a snapshot kept by the engine, readable from any thread;
+	// false when the backend does not know (the output then stays SDR) ---
+	bool			( *QueryDisplayHDRState )( renderDisplayHDRState_t *outState );
 } renderWindowServices_t;
 
 // attribute selectors for renderWindowServices_t::GetGLAttribute; the

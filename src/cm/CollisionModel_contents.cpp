@@ -275,8 +275,9 @@ bool idCollisionModelManagerLocal::TestTrmInPolygon( cm_traceWork_t *tw, cm_poly
 			edgeNum = p->edges[j];
 			edge = tw->model->edges + abs(edgeNum);
 #if 1
-			CM_SetTrmEdgeSidedness( edge, tw->edges[i].pl, tw->polygonEdgePlueckerCache[j], i );
-			if ( INTSIGNBITSET(edgeNum) ^ ((edge->side >> i) & 1) ^ flip ) {
+			bitNum = i - 1;
+			CM_SetTrmEdgeSidedness( edge, tw->edges[i].pl, tw->polygonEdgePlueckerCache[j], bitNum );
+			if ( INTSIGNBITSET(edgeNum) ^ ((edge->side >> bitNum) & 1) ^ flip ) {
 				break;
 			}
 #else
@@ -352,7 +353,7 @@ bool idCollisionModelManagerLocal::TestTrmInPolygon( cm_traceWork_t *tw, cm_poly
 				trmEdgeNum = tw->polys[j].edges[k];
 				trmEdge = tw->edges + abs(trmEdgeNum);
 #if 1
-				bitNum = abs(trmEdgeNum);
+				bitNum = abs(trmEdgeNum) - 1;
 				CM_SetTrmEdgeSidedness( edge, trmEdge->pl, tw->polygonEdgePlueckerCache[i], bitNum );
 				if ( INTSIGNBITSET(trmEdgeNum) ^ ((edge->side >> bitNum) & 1) ^ flip ) {
 					break;
@@ -416,17 +417,73 @@ cm_node_t *idCollisionModelManagerLocal::PointNode( const idVec3 &p, idCollision
 
 /*
 ================
+CM_PointContentsInternal
+
+Walks from the root down to the leaf so brushes stored on internal nodes
+(via CM_R_InsideAllChildren) are tested, filters by contentMask when non-zero,
+and accumulates all matching brush contents.
+================
+*/
+static int CM_PointContentsInternal( const idVec3 &p, const idCollisionModelLocal *model, int contentMask, const idMaterial **materialOut ) {
+	int contents = 0;
+	if ( materialOut != NULL ) {
+		*materialOut = NULL;
+	}
+	if ( model == NULL || model->node == NULL ) {
+		return 0;
+	}
+
+	const cm_node_t *node = model->node;
+	while ( node != NULL ) {
+		for ( const cm_brushRef_t *bref = node->brushes; bref != NULL; bref = bref->next ) {
+			const cm_brush_t *b = bref->b;
+			if ( contentMask != 0 && !( b->contents & contentMask ) ) {
+				continue;
+			}
+			// test if the point is within the brush bounds
+			int i;
+			for ( i = 0; i < 3; i++ ) {
+				if ( p[i] < b->bounds[0][i] || p[i] > b->bounds[1][i] ) {
+					break;
+				}
+			}
+			if ( i < 3 ) {
+				continue;
+			}
+			// test if the point is inside the brush
+			const idPlane *plane = b->planes;
+			for ( i = 0; i < b->numPlanes; i++, plane++ ) {
+				if ( plane->Distance( p ) >= 0.0f ) {
+					break;
+				}
+			}
+			if ( i >= b->numPlanes ) {
+				if ( materialOut != NULL && *materialOut == NULL ) {
+					*materialOut = b->material;
+				}
+				contents |= b->contents;
+			}
+		}
+
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		if ( p[node->planeType] > node->planeDist ) {
+			node = node->children[0];
+		} else {
+			node = node->children[1];
+		}
+	}
+
+	return contents;
+}
+
+/*
+================
 idCollisionModelManagerLocal::PointContents
 ================
 */
 int idCollisionModelManagerLocal::PointContents( const idVec3 p, idCollisionModel* model ) {
-	int i;
-	float d;
-	cm_node_t *node;
-	cm_brushRef_t *bref;
-	cm_brush_t *b;
-	idPlane *plane;
-
 	// Legacy game code may pass NULL to indicate the current map's world model.
 	if ( model == NULL ) {
 		model = GetWorldModel();
@@ -440,34 +497,7 @@ int idCollisionModelManagerLocal::PointContents( const idVec3 p, idCollisionMode
 		return 0;
 	}
 
-	node = idCollisionModelManagerLocal::PointNode( p, (idCollisionModelLocal *)model );
-	for ( bref = node->brushes; bref; bref = bref->next ) {
-		b = bref->b;
-		// test if the point is within the brush bounds
-		for ( i = 0; i < 3; i++ ) {
-			if ( p[i] < b->bounds[0][i] ) {
-				break;
-			}
-			if ( p[i] > b->bounds[1][i] ) {
-				break;
-			}
-		}
-		if ( i < 3 ) {
-			continue;
-		}
-		// test if the point is inside the brush
-		plane = b->planes;
-		for ( i = 0; i < b->numPlanes; i++, plane++ ) {
-			d = plane->Distance( p );
-			if ( d >= 0 ) {
-				break;
-			}
-		}
-		if ( i >= b->numPlanes ) {
-			return b->contents;
-		}
-	}
-	return 0;
+	return CM_PointContentsInternal( p, static_cast<const idCollisionModelLocal *>( model ), 0, NULL );
 }
 
 /*
@@ -481,7 +511,7 @@ int	idCollisionModelManagerLocal::TransformedPointContents( const idVec3 &p, idC
 	// subtract origin offset
 	p_l = p - origin;
 	if ( modelAxis.IsRotated() ) {
-		p_l *= modelAxis;
+		p_l *= modelAxis.Transpose();
 	}
 	return idCollisionModelManagerLocal::PointContents( p_l, model );
 }
@@ -510,9 +540,18 @@ int idCollisionModelManagerLocal::ContentsTrm( trace_t *results, const idVec3 &s
 					trm->bounds[1][1] - trm->bounds[0][1] <= 0.0f &&
 					trm->bounds[1][2] - trm->bounds[0][2] <= 0.0f ) ) {
 
-		results->c.contents = idCollisionModelManagerLocal::TransformedPointContents( start, model, modelOrigin, modelAxis );
-		results->c.material = NULL;
-		results->c.materialType = NULL;
+		const idMaterial *hitMaterial = NULL;
+		if ( contentMask == 0 ) {
+			results->c.contents = 0;
+		} else {
+			idVec3 p_l = start - modelOrigin;
+			if ( modelAxis.IsRotated() ) {
+				p_l *= modelAxis.Transpose();
+			}
+			results->c.contents = CM_PointContentsInternal( p_l, model, contentMask, &hitMaterial );
+		}
+		results->c.material = hitMaterial;
+		results->c.materialType = ( hitMaterial != NULL ) ? hitMaterial->GetMaterialType() : NULL;
 		results->fraction = ( results->c.contents == 0 );
 		results->endpos = start;
 		results->endAxis = trmAxis;
@@ -639,6 +678,14 @@ int idCollisionModelManagerLocal::ContentsTrm( trace_t *results, const idVec3 &s
 	results->fraction = ( results->c.contents == 0 );
 	results->endpos = start;
 	results->endAxis = trmAxis;
+	if ( results->c.contents != 0 ) {
+		if ( model_rotated ) {
+			results->c.normal *= modelAxis;
+			results->c.point *= modelAxis;
+		}
+		results->c.point += modelOrigin;
+		results->c.dist = results->c.normal * results->c.point;
+	}
 
 	return results->c.contents;
 }

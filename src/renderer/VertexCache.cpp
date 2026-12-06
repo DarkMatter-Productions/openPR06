@@ -382,17 +382,15 @@ void idVertexCache::Init() {
 	staticAllocTotal = 0;
 	staticCountTotal = 0;
 
-	byte	*junk = (byte *)Mem_Alloc( frameBytes );
 	for ( int i = 0 ; i < NUM_VERTEX_FRAMES ; i++ ) {
 		allocatingTempBuffer = true;	// force the alloc to use GL_STREAM_DRAW_ARB
-		Alloc( junk, frameBytes, &tempBuffers[i] );
+		Alloc( NULL, frameBytes, &tempBuffers[i] );
 		allocatingTempBuffer = false;
 		tempBuffers[i]->tag = TAG_FIXED;
 		// unlink these from the static list, so they won't ever get purged
 		tempBuffers[i]->next->prev = tempBuffers[i]->prev;
 		tempBuffers[i]->prev->next = tempBuffers[i]->next;
 	}
-	Mem_Free( junk );
 
 	if ( R_RendererUpload_DynamicFrameBridgeAvailable() ) {
 		common->Printf(
@@ -531,9 +529,9 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 
 	block->indexBuffer = indexBuffer;
 
-	// copy the data
+	// copy the data (NULL reserves storage without an upload, e.g. compute-written GPU skinning outputs)
 	if ( !virtualMemory ) {
-		if ( !R_RendererUpload_AllocStaticBuffer( data, size, indexBuffer, allocatingTempBuffer, block->vbo ) ) {
+		if ( data == NULL || !R_RendererUpload_AllocStaticBuffer( data, size, indexBuffer, allocatingTempBuffer, block->vbo ) ) {
 			if ( block->vbo == 0 ) {
 				glGenBuffersARB( 1, &block->vbo );
 			}
@@ -548,13 +546,17 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 					glBufferDataARB( GL_ARRAY_BUFFER_ARB, (GLsizeiptrARB)size, data, GL_STATIC_DRAW_ARB );
 				}
 			}
-			R_RendererUpload_RecordLegacyUpload( size );
+			if ( data != NULL ) {
+				R_RendererUpload_RecordLegacyUpload( size );
+			}
 		}
 		block->virtMem = NULL;
 	} else {
 		block->virtMem = Mem_Alloc( size );
-		SIMDProcessor->Memcpy( block->virtMem, data, size );
-		R_RendererUpload_RecordLegacyUpload( size );
+		if ( data != NULL ) {
+			SIMDProcessor->Memcpy( block->virtMem, data, size );
+			R_RendererUpload_RecordLegacyUpload( size );
+		}
 	}
 }
 

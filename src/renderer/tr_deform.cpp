@@ -154,9 +154,9 @@ static void R_SpriteDeform( drawSurf_t *surf, bool radiusDimension ) {
 	tri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
 	if ( tri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
-		glIndex_t *tempIndexes = (glIndex_t *)_alloca16( tri->numIndexes * sizeof( tempIndexes[0] ) );
 		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
 		tri = &tempTri;
 	}
@@ -348,9 +348,9 @@ static int edgeVerts[6][2] = {
 	tri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
 	if ( tri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
-		glIndex_t *tempIndexes = (glIndex_t *)_alloca16( tri->numIndexes * sizeof( tempIndexes[0] ) );
 		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
 		tri = &tempTri;
 	}
@@ -396,8 +396,8 @@ static int edgeVerts[6][2] = {
 		for ( j = 0 ; j < 6 ; j++ ) {
 			float	l;
 
-			v1 = &tri->verts[tri->indexes[i+edgeVerts[j][0]]];
-			v2 = &tri->verts[tri->indexes[i+edgeVerts[j][1]]];
+			v1 = &tri->verts[tri->indexes[indexes+edgeVerts[j][0]]];
+			v2 = &tri->verts[tri->indexes[indexes+edgeVerts[j][1]]];
 
 			l = ( v1->xyz - v2->xyz ).Length();
 			if ( l < lengths[0] ) {
@@ -414,8 +414,8 @@ static int edgeVerts[6][2] = {
 		// find the midpoints of the two short edges, which
 		// will give us the major axis in object coordinates
 		for ( j = 0 ; j < 2 ; j++ ) {
-			v1 = &tri->verts[tri->indexes[i+edgeVerts[nums[j]][0]]];
-			v2 = &tri->verts[tri->indexes[i+edgeVerts[nums[j]][1]]];
+			v1 = &tri->verts[tri->indexes[indexes+edgeVerts[nums[j]][0]]];
+			v2 = &tri->verts[tri->indexes[indexes+edgeVerts[nums[j]][1]]];
 
 			mid[j][0] = 0.5 * (v1->xyz[0] + v2->xyz[0]);
 			mid[j][1] = 0.5 * (v1->xyz[1] + v2->xyz[1]);
@@ -428,8 +428,8 @@ static int edgeVerts[6][2] = {
 		// re-project the points
 		for ( j = 0 ; j < 2 ; j++ ) {
 			float	l;
-			int	i1 = tri->indexes[i+edgeVerts[nums[j]][0]];
-			int	i2 = tri->indexes[i+edgeVerts[nums[j]][1]];
+			int	i1 = tri->indexes[indexes+edgeVerts[nums[j]][0]];
+			int	i2 = tri->indexes[indexes+edgeVerts[nums[j]][1]];
 
 			idDrawVert *av1 = &ac[i1];
 			idDrawVert *av2 = &ac[i2];
@@ -466,6 +466,10 @@ R_WindingFromTriangles
 #define	MAX_TRI_WINDING_INDEXES		16
 int	R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[MAX_TRI_WINDING_INDEXES] ) {
 	int			i, j, k, l;
+
+	if ( tri == NULL || tri->indexes == NULL || tri->numIndexes < 3 ) {
+		return 0;
+	}
 
 	indexes[0] = tri->indexes[0];
 	int numIndexes = 1;
@@ -526,6 +530,9 @@ int	R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[MAX_TRI
 				}
 
 				// add this to the list
+				if ( numIndexes >= MAX_TRI_WINDING_INDEXES ) {
+					return numIndexes;
+				}
 				indexes[numIndexes] = next;
 				numIndexes++;
 				break;
@@ -560,9 +567,9 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 	tri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
 	if ( tri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
-		glIndex_t *tempIndexes = (glIndex_t *)_alloca16( tri->numIndexes * sizeof( tempIndexes[0] ) );
 		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
 		tri = &tempTri;
 	}
@@ -608,10 +615,7 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 	dot = dir * plane.Normal();
 
 	// set vertex colors based on plane angle
-	int	color = (int)(dot * 8 * 256);
-	if ( color > 255 ) {
-		color = 255;
-	}
+	int	color = idMath::ClampInt( 0, 255, idMath::Ftoi( dot * 8.0f * 256.0f ) );
 	for ( j = 0 ; j < newTri->numVerts ; j++ ) {
 		ac[j].color[0] =
 		ac[j].color[1] =
@@ -628,6 +632,9 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 
 	// only deal with quads
 	if ( numIndexes != 4 ) {
+		newTri->numVerts = 0;
+		newTri->numIndexes = 0;
+		surf->geo = newTri;
 		return;
 	}
 
@@ -707,9 +714,9 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 	tri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
 	if ( tri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
-		glIndex_t *tempIndexes = (glIndex_t *)_alloca16( tri->numIndexes * sizeof( tempIndexes[0] ) );
 		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
 		tri = &tempTri;
 	}
@@ -766,10 +773,7 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 	dot = dir * plane.Normal();
 
 	// set vertex colors based on plane angle
-	int	color = (int)(dot * 8 * 256);
-	if ( color > 255 ) {
-		color = 255;
-	}
+	int	color = idMath::ClampInt( 0, 255, idMath::Ftoi( dot * 8.0f * 256.0f ) );
 	for ( j = 0 ; j < newTri->numVerts ; j++ ) {
 		ac[j].color[0] =
 		ac[j].color[1] =
@@ -785,6 +789,9 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 
 	// only deal with quads
 	if ( numIndexes != 4 ) {
+		newTri->numVerts = 0;
+		newTri->numIndexes = 0;
+		surf->geo = newTri;
 		return;
 	}
 	int i;
@@ -871,10 +878,12 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 		float ang = dir * plane.Normal();
 
 //		ac[i].xyz -= dir * spread * 2;
-		float newLen = -( distFromPlane / ang );
+		if ( idMath::Fabs( ang ) > 1e-6f ) {
+			float newLen = -( distFromPlane / ang );
 
-		if ( newLen > 0 && newLen < len ) {
-			ac[i].xyz = localViewer + dir * newLen;
+			if ( newLen > 0 && newLen < len ) {
+				ac[i].xyz = localViewer + dir * newLen;
+			}
 		}
 
 		ac[i].st[0] = 0;
@@ -915,12 +924,16 @@ static void R_ExpandDeform( drawSurf_t *surf ) {
 	idDrawVert *ac;
 
 	tri = surf->geo;
+	if ( tri == NULL || tri->numVerts <= 0 ) {
+		return;
+	}
 
 	// this srfTriangles_t and all its indexes and caches are in frame
 	// memory, and will be automatically disposed of
 	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, acScratch, tri->numVerts );
+	ac = acScratch;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
-	ac = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
 	R_CopyDeformSourceTriangles( tri, newTri, ac );
 	if ( tri->primBatchMesh != NULL ) {
 		// Packed MD5R materialization reconstructs XYZ/ST/color data, so expand
@@ -941,7 +954,6 @@ static void R_ExpandDeform( drawSurf_t *surf ) {
 	newTri->numVerts = tri->numVerts;
 	newTri->numIndexes = tri->numIndexes;
 	newTri->indexes = tri->indexes;
-	ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 #endif
 
 	float dist = surf->shaderRegisters[ surf->material->GetDeformRegister(0) ];
@@ -1138,6 +1150,10 @@ static void  R_TurbulentDeform( drawSurf_t *surf ) {
 #endif
 
 	idDeclTable	*table = (idDeclTable *)surf->material->GetDeformDecl();
+	if ( table == NULL ) {
+		R_FinishDeform( surf, newTri, ac );
+		return;
+	}
 	float range = surf->shaderRegisters[ surf->material->GetDeformRegister(0) ];
 	float timeOfs = surf->shaderRegisters[ surf->material->GetDeformRegister(1) ];
 	float domain = surf->shaderRegisters[ surf->material->GetDeformRegister(2) ];
@@ -1233,9 +1249,9 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 	tri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
 	if ( tri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
-		glIndex_t *tempIndexes = (glIndex_t *)_alloca16( tri->numIndexes * sizeof( tempIndexes[0] ) );
 		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
 		tri = &tempTri;
 	}
@@ -1279,6 +1295,7 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 	newTri->numIndexes = tri->numIndexes;
 	newTri->indexes = (glIndex_t *)R_FrameAlloc( tri->numIndexes * sizeof( newTri->indexes[0] ) );
 	OPENQ4_ALLOC16_SCRATCH( idDrawVert, ac, tri->numVerts );
+	SIMDProcessor->Memcpy( ac, tri->verts, tri->numVerts * sizeof( idDrawVert ) );
 
 	newTri->numIndexes = 0;
 
@@ -1399,9 +1416,10 @@ static void R_ParticleDeform( drawSurf_t *surf, bool useArea ) {
 	const srfTriangles_t *srcTri = surf->geo;
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
 	srfTriangles_t tempTri;
+	// the copies are read after this block, so they live outside it
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, srcTri->primBatchMesh != NULL ? srcTri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, srcTri->primBatchMesh != NULL ? srcTri->numIndexes : 0 );
 	if ( srcTri->primBatchMesh != NULL ) {
-		idDrawVert *tempVerts = static_cast<idDrawVert *>( _alloca16( srcTri->numVerts * sizeof( idDrawVert ) ) );
-		glIndex_t *tempIndexes = static_cast<glIndex_t *>( _alloca16( srcTri->numIndexes * sizeof( tempIndexes[0] ) ) );
 		R_MaterializePrimBatchTriangles( srcTri, &tempTri, tempVerts, tempIndexes );
 		srcTri = &tempTri;
 	}

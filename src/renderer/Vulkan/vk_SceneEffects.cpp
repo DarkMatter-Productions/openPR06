@@ -145,6 +145,9 @@ static VkDescriptorSet VK_Scene_ImageSet( idImage *image ) {
 		return VK_NULL_HANDLE;
 	}
 	if ( !image->IsLoaded() ) {
+		if ( R_RenderThread_OnRenderThread() && R_RenderThread_FrontEndMayOverlap() ) {
+			return VK_NULL_HANDLE;
+		}
 		image->ActuallyLoadImage( true );
 	}
 	return VK_Exec_ImageDescriptor( image->GetDeviceHandle(), true );
@@ -234,6 +237,8 @@ typedef struct vkLightGridPassState_s {
 	int					depthHeight;
 	VkPipeline			pipeline;
 	bool				weaponRange;
+	VkDescriptorSet		lastSets[ 6 ];
+	bool				setsBound;
 } vkLightGridPassState_t;
 
 static void VK_LightGrid_ModelRows( const float modelMatrix[ 16 ], float row0[ 4 ], float row1[ 4 ], float row2[ 4 ] ) {
@@ -380,7 +385,10 @@ static bool VK_LightGrid_PortalBlend( const viewDef_t *viewDef, const drawSurf_t
 			continue;
 		}
 		portalArea_t &neighborArea = world->portalAreas[ portal->intoArea ];
-		if ( neighborArea.viewCount != tr.viewCount ) {
+		const bool neighborVisible = viewDef->visibleAreas != NULL
+			? viewDef->visibleAreas[ portal->intoArea ]
+			: ( neighborArea.viewCount == tr.viewCount );
+		if ( !neighborVisible ) {
 			continue;
 		}
 		if ( viewDef->connectedAreas != NULL && !viewDef->connectedAreas[ portal->intoArea ] ) {
@@ -422,12 +430,18 @@ static const viewDef_t *vkLightGridPreparedResidencyView;
 static int vkLightGridPreparedResidencyFrame = -1;
 
 static void VK_LightGrid_LoadImage( idImage *image ) {
+	if ( R_RenderThread_OnRenderThread() && R_RenderThread_FrontEndMayOverlap() ) {
+		return;
+	}
 	if ( image != NULL && !image->IsLoaded() ) {
 		image->ActuallyLoadImage( true );
 	}
 }
 
 static void VK_LightGrid_PurgeImage( idImage *image ) {
+	if ( R_RenderThread_OnRenderThread() && R_RenderThread_FrontEndMayOverlap() ) {
+		return;
+	}
 	if ( image != NULL && image->IsLoaded() ) {
 		image->PurgeImage();
 	}
@@ -472,6 +486,9 @@ static void VK_LightGrid_TouchAreaAndNeighbors( const viewDef_t *viewDef, idRend
 }
 
 static void VK_LightGrid_UpdateResidency( const viewDef_t *viewDef ) {
+	if ( R_RenderThread_OnRenderThread() && R_RenderThread_FrontEndMayOverlap() ) {
+		return;
+	}
 	idRenderWorldLocal *world = viewDef->renderWorld;
 	if ( world == NULL || world->portalAreas == NULL ) {
 		return;
@@ -486,7 +503,10 @@ static void VK_LightGrid_UpdateResidency( const viewDef_t *viewDef ) {
 
 	const int frameIndex = ++vkLightGridResidencyFrame;
 	for ( int areaIndex = 0; areaIndex < world->numPortalAreas; areaIndex++ ) {
-		if ( world->portalAreas[ areaIndex ].viewCount == tr.viewCount ) {
+		const bool areaVisible = viewDef->visibleAreas != NULL
+			? viewDef->visibleAreas[ areaIndex ]
+			: ( world->portalAreas[ areaIndex ].viewCount == tr.viewCount );
+		if ( areaVisible ) {
 			VK_LightGrid_TouchAreaAndNeighbors( viewDef, world, areaIndex, frameIndex );
 		}
 	}
@@ -689,19 +709,23 @@ static void VK_LightGrid_FindRepresentativeAlbedo( const drawSurf_t *surf, vkLig
 	}
 }
 
-static bool VK_LightGrid_Draw( const vkLightGridPassState_t &pass, const drawSurf_t *surf, const float mvp[ 16 ],
+static bool VK_LightGrid_Draw( vkLightGridPassState_t &pass, const drawSurf_t *surf, const float mvp[ 16 ],
 		idImage *bumpImage, const idVec4 bumpMatrix[ 2 ], idImage *diffuseImage, const idVec4 diffuseMatrix[ 2 ],
 		vkLightGridBlock_t &block, const VkDescriptorSet gridSets[ 4 ] ) {
-	VkDescriptorSet sets[ 6 ];
-	sets[ 0 ] = VK_Scene_ImageSet( bumpImage );
-	sets[ 1 ] = VK_Scene_ImageSet( diffuseImage );
+	VkDescriptorSet allSets[ 7 ];
+	allSets[ 0 ] = VK_Scene_ImageSet( bumpImage );
+	allSets[ 1 ] = VK_Scene_ImageSet( diffuseImage );
 	for ( int i = 0; i < 4; i++ ) {
-		sets[ 2 + i ] = gridSets[ i ];
+		allSets[ 2 + i ] = gridSets[ i ];
 	}
 	for ( int i = 0; i < 6; i++ ) {
-		if ( sets[ i ] == VK_NULL_HANDLE ) {
+		if ( allSets[ i ] == VK_NULL_HANDLE ) {
 			return false;
 		}
+	}
+	allSets[ 6 ] = VK_Exec_InteractionUniformSet();
+	if ( allSets[ 6 ] == VK_NULL_HANDLE ) {
+		return false;
 	}
 	const int uniformOffset = VK_Exec_InteractionUniformAlloc( &block, sizeof( block ) );
 	if ( uniformOffset < 0 ) {
@@ -716,8 +740,20 @@ static bool VK_LightGrid_Draw( const vkLightGridPassState_t &pass, const drawSur
 	memcpy( push.diffuseMatrixT, diffuseMatrix[ 1 ].ToFloatPtr(), sizeof( push.diffuseMatrixT ) );
 
 	const VkPipelineLayout layout = VK_Exec_InteractionPipelineLayout();
-	vkCmdBindDescriptorSets( pass.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 6, sets, 0, NULL );
-	VK_Scene_BindUniform( pass.cmd, uniformOffset );
+	vkSurfaceWinding_t winding( pass.cmd, surf );
+	uint32_t firstSet = 0;
+	if ( pass.setsBound ) {
+		while ( firstSet < 6 && pass.lastSets[ firstSet ] == allSets[ firstSet ] ) {
+			++firstSet;
+		}
+	}
+	const uint32_t dynamicOffset = (uint32_t)uniformOffset;
+	vkCmdBindDescriptorSets( pass.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+			firstSet, 7u - firstSet, &allSets[ firstSet ], 1, &dynamicOffset );
+	for ( uint32_t i = firstSet; i < 6; ++i ) {
+		pass.lastSets[ i ] = allSets[ i ];
+	}
+	pass.setsBound = true;
 	vkCmdPushConstants( pass.cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 			0, sizeof( push ), &push );
 	vkCmdDrawIndexed( pass.cmd, VK_Device_DrawIndexCount( surf->geo->numIndexes ), 1, 0, 0, 0 );
@@ -1257,6 +1293,7 @@ static void VK_Scene_MaskSurface( const vkSceneOverlayPass_t &pass, const drawSu
 	VK_Exec_SetViewScissor( pass.cmd, pass.viewDef, pass.fbHeight );
 	VK_Scene_SetDepth( pass.cmd, true, seeThrough ? VK_COMPARE_OP_ALWAYS : VK_COMPARE_OP_EQUAL );
 	VK_Scene_SetCull( pass.cmd, pass.viewDef, surf->material->GetCullType() );
+	vkSurfaceWinding_t winding( pass.cmd, surf );
 	const float noColor[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	VK_Scene_DrawOutlinePush( pass, surf, mvp, noColor, 0.0f );
 }
@@ -1285,6 +1322,7 @@ static bool VK_Scene_DrawShell( const vkSceneOverlayPass_t &pass, const drawSurf
 	VK_Exec_SetViewScissor( pass.cmd, pass.viewDef, pass.fbHeight );
 	VK_Scene_SetDepth( pass.cmd, true, ignoreDepth ? VK_COMPARE_OP_ALWAYS : VK_COMPARE_OP_LESS_OR_EQUAL );
 	VK_Scene_SetCull( pass.cmd, pass.viewDef, CT_BACK_SIDED );
+	vkSurfaceWinding_t winding( pass.cmd, surf );
 	VK_Scene_DrawOutlinePush( pass, surf, mvp, color, width );
 	return true;
 }
@@ -1423,6 +1461,7 @@ static bool VK_SceneEffects_DrawPlayerVisibility( const viewDef_t *viewDef, draw
 				const float color[ 4 ] = { c[ 0 ] * c[ 3 ], c[ 1 ] * c[ 3 ], c[ 2 ] * c[ 3 ], c[ 3 ] };
 				VK_Exec_SetSurfScissor( pass.cmd, viewDef, surf, pass.fbHeight );
 				VK_Scene_SetCull( pass.cmd, viewDef, surf->material->GetCullType() );
+				vkSurfaceWinding_t winding( pass.cmd, surf );
 				VK_Scene_DrawOutlinePush( pass, surf, mvp, color, 0.0f );
 				submitted = true;
 			}
@@ -1467,6 +1506,7 @@ static bool VK_SceneEffects_DrawPlayerVisibility( const viewDef_t *viewDef, draw
 				VK_Scene_BindUniform( pass.cmd, uniformOffset );
 				VK_Exec_SetSurfScissor( pass.cmd, viewDef, surf, pass.fbHeight );
 				VK_Scene_SetCull( pass.cmd, viewDef, surf->material->GetCullType() );
+				vkSurfaceWinding_t winding( pass.cmd, surf );
 				vkCmdPushConstants( pass.cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 						0, sizeof( float ) * 16, mvp );
 				vkCmdDrawIndexed( pass.cmd, VK_Device_DrawIndexCount( surf->geo->numIndexes ), 1, 0, 0, 0 );
@@ -1621,6 +1661,25 @@ bool VK_SceneEffects_DrawPreFog( const viewDef_t *viewDef, int processed ) {
 		drew = true;
 	}
 	return drew;
+}
+
+/*
+====================
+VK_SceneEffects_DrawPathTracedPreFog
+
+A Path Traced view keeps the shipped light grid of a display-referred frame:
+classic adds it as baked bounce light, and the path tracer's own bounce,
+calibrated for maps without a grid, cannot stand in for it (RT-07, Rule 6).
+The floor and the readability overlays keep their Path Traced exclusion. A
+linear HDR view composes the grid through its prepared baked receivers
+instead, so the grid pass declines there as it does for classic.
+====================
+*/
+bool VK_SceneEffects_DrawPathTracedPreFog( const viewDef_t *viewDef ) {
+	if ( viewDef == NULL || viewDef->viewEntitys == NULL || !VK_GuiExecutor_FrameIsOpen() ) {
+		return false;
+	}
+	return VK_SceneEffects_DrawLightGrid( viewDef );
 }
 
 void VK_SceneEffects_Shutdown( void ) {

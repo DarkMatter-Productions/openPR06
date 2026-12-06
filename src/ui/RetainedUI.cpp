@@ -504,8 +504,8 @@ public:
 		return true;
 	}
 	std::uintptr_t MultiplyMaterial() override {
-		const idMaterial* material = declManager->FindMaterial("_retainedMultiply");
-		return material != NULL && material->GetState() != DS_DEFAULTED ? reinterpret_cast<std::uintptr_t>(material) : 0;
+		const idMaterial* material = MultiplyMaterialDecl();
+		return material != NULL ? reinterpret_cast<std::uintptr_t>(material) : 0;
 	}
 	void Draw(const std::vector<openq4::ui::Vertex>& vertices, const std::vector<int>& indices, std::uintptr_t handle) override {
 		const idMaterial* material = Material(handle);
@@ -532,7 +532,7 @@ public:
 		// together, and a page that is never shown takes no atlas space.
 		cached.warmed=warming;
 		cached.lastFrame=frame;
-		if (RetainedAtlasActive() && rasterNewMeshes && (!handle || idStr::Icmp(material->GetName(),"_retainedMultiply")==0) &&
+		if (RetainedAtlasActive() && rasterNewMeshes && (!handle || material == MultiplyMaterialDecl()) &&
 			!cached.rasterTried && cached.stableFrames>=2 && vertices.size()>=64) {
 			cached.rasterTried=true;
 			QueueRaster(mesh,cached,vertices,indices);
@@ -625,13 +625,16 @@ public:
 	bool CanCompositeMaskedLayer() const override { return ui_retainedSourceCache.GetBool() && !RetainedRecordingRenderDemo(); }
 	void CompositeMaskedLayer(std::uint32_t source, const std::vector<openq4::ui::Vertex>& mask,
 		const std::vector<int>& indices, float opacity) override {
-		std::vector<openq4::ui::Vertex> vertices; vertices.reserve(mask.size());
+		if (!source || source > layers.size() || viewportWidth <= 0 || viewportHeight <= 0) return;
+		scratchLayerVertices.clear();
+		scratchLayerVertices.reserve(mask.size());
+		const float invWidth = 1.f / viewportWidth, invHeight = 1.f / viewportHeight;
 		for (const auto& v:mask) {
 			const float alpha=v.a*opacity;
-			vertices.push_back({v.x,v.y,v.x/viewportWidth,1-v.y/viewportHeight,alpha,alpha,alpha,alpha});
+			scratchLayerVertices.push_back({v.x,v.y,v.x*invWidth,1.f-v.y*invHeight,alpha,alpha,alpha,alpha});
 		}
 		BindTarget(nullptr);
-		Draw(vertices,indices,reinterpret_cast<std::uintptr_t>(layers[source-1].material));
+		Draw(scratchLayerVertices,indices,reinterpret_cast<std::uintptr_t>(layers[source-1].material));
 	}
 	bool CanDrawLinearMask() const override {
 		if (!ui_retainedLinearMasks.GetBool()) return false;
@@ -674,17 +677,20 @@ public:
 		DrawLayer(layers[mask-1].maskMaterial,destination,1,clip);
 	}
 	void DrawLayer(const idMaterial* material, std::uint32_t destination, float opacity, const openq4::ui::Bounds& clip) {
+		if (viewportWidth <= 0 || viewportHeight <= 0) return;
 		BindTarget(destination ? layers[destination-1].target : nullptr);
 		const float x0 = clip.x, y0 = clip.y, x1 = x0+clip.width, y1 = y0+clip.height;
+		const float invWidth = 1.f / viewportWidth, invHeight = 1.f / viewportHeight;
 		// Render textures keep GL row order on every backend: the Vulkan
 		// executor records them lower-origin and marks those writes canonical,
 		// and flips any image written the other way when a GUI stage samples it.
 		// Sampling a layer as top-origin there mirrors it onto empty rows.
 		auto vertex = [&](float x, float y) -> openq4::ui::Vertex {
-			return {x,y,x/viewportWidth,1-y/viewportHeight,opacity,opacity,opacity,opacity};
+			return {x,y,x*invWidth,1.f-y*invHeight,opacity,opacity,opacity,opacity};
 		};
-		Draw({vertex(x0,y0),vertex(x1,y0),vertex(x1,y1),vertex(x0,y1)}, {0,1,2,0,2,3},
-			reinterpret_cast<std::uintptr_t>(material));
+		scratchLayerVertices.assign({vertex(x0,y0),vertex(x1,y0),vertex(x1,y1),vertex(x0,y1)});
+		static const std::vector<int> quadIndices{0,1,2,0,2,3};
+		Draw(scratchLayerVertices, quadIndices, reinterpret_cast<std::uintptr_t>(material));
 	}
 	void EndLayer(std::uint32_t restore) override {
 		BindTarget(restore ? layers[restore-1].target : nullptr);
@@ -954,6 +960,7 @@ public:
 		if (renderSystem) renderSystem->ResetRetainedFontCache();
 		scalableFaces.clear(); fontFallbackReported = false;
 		fonts.clear();
+		solidMaterial = multiplyMaterial = nullptr;
 		ClearLayers();
 	}
 	void ClearLayers() {
@@ -1370,11 +1377,28 @@ private:
 	}
 	HostMesh scratchMesh;
 	std::unordered_map<std::uint64_t,HostMesh> meshes;
+	mutable const idMaterial* solidMaterial = nullptr;
+	mutable const idMaterial* multiplyMaterial = nullptr;
+	const idMaterial* SolidMaterialDecl() const {
+		if (!solidMaterial && declManager) solidMaterial = declManager->FindMaterial("_retainedSolid");
+		return solidMaterial;
+	}
+	const idMaterial* MultiplyMaterialDecl() const {
+		if (!multiplyMaterial && declManager) {
+			const idMaterial* material = declManager->FindMaterial("_retainedMultiply");
+			if (material != NULL && material->GetState() != DS_DEFAULTED) multiplyMaterial = material;
+		}
+		return multiplyMaterial;
+	}
 	const idMaterial* Material(std::uintptr_t handle) const {
-		return handle ? reinterpret_cast<const idMaterial*>(handle) : declManager->FindMaterial("_retainedSolid");
+		return handle ? reinterpret_cast<const idMaterial*>(handle) : SolidMaterialDecl();
 	}
 	void Convert(const std::vector<openq4::ui::Vertex>& vertices, const std::vector<int>& indices, const idMaterial* material,
 		std::uintptr_t handle, HostMesh& mesh) const {
+		if (!material || viewportWidth <= 0 || viewportHeight <= 0) {
+			mesh.vertices.clear(); mesh.indices.clear(); mesh.chunks.clear();
+			return;
+		}
 		// Untextured vectors use premultiplied blending all the way to
 		// the target. Current engine font images store straight coverage;
 		// their uniform text tint is unpremultiplied at this boundary.
@@ -1386,7 +1410,7 @@ private:
 		const bool additiveImage = handle && idStr::Icmpn(material->GetName(),"_retainedAdd/",13) == 0;
 		const bool straightImage = handle && idStr::Icmpn(material->GetName(),"_retainedLayer/",15) != 0 &&
 			idStr::Icmpn(material->GetName(),"_retainedGenerated/",19) != 0 &&
-			idStr::Icmp(material->GetName(),"_retainedMultiply") != 0 && !additiveImage;
+			material != MultiplyMaterialDecl() && !additiveImage;
 		const float sx = 640.f / viewportWidth, sy = 480.f / viewportHeight;
 		mesh.vertices.resize(vertices.size());
 		for (size_t i = 0; i < vertices.size(); ++i) {
@@ -1517,13 +1541,17 @@ private:
 			idStr path = va("fonts/%s/%s", cvarSystem->GetCVarString("sys_lang"),key.c_str());
 			if (!renderSystem->RegisterFont(path.c_str(),*font)) {
 				path = va("fonts/english/%s",key.c_str());
-				if (!renderSystem->RegisterFont(path.c_str(),*font)) return NULL;
+				if (!renderSystem->RegisterFont(path.c_str(),*font)) {
+					fonts.emplace(key,nullptr);
+					return NULL;
+				}
 			}
 			found = fonts.emplace(key,std::move(font)).first;
 		}
-		return &found->second->fontInfoLarge;
+		return found->second ? &found->second->fontInfoLarge : NULL;
 	}
 	std::map<std::string,std::unique_ptr<fontInfoEx_t>> fonts;
+	std::vector<openq4::ui::Vertex> scratchLayerVertices;
 };
 
 EngineHost host;
@@ -1547,6 +1575,10 @@ std::string savedCheckpoint;
 int restartGeneration = -1, languageGeneration = -1;
 retainedUIView_t* initializationView = nullptr;
 bool initializationEntered = false; // onEnter ran: the first frame is on screen.
+// A game start already shows the view: one built again (a game-module reload
+// tore the interface down) comes back as it was, not through its entrance
+// from black. Survives RetainedUI_Shutdown; the session sets and clears it.
+bool initializationContinues = false;
 std::uint64_t languageRevision = 0, loadedLanguageRevision = (std::numeric_limits<std::uint64_t>::max)();
 const std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
 struct ProfileSample { openq4::ui::RuntimeStatistics statistics; double engineMilliseconds; };
@@ -2145,6 +2177,7 @@ bool RetainedUI_LoadView(retainedUIView_t* view, const std::string& source, cons
 }
 bool RetainedUI_LoadParsedView(retainedUIView_t* view, const openq4::ui::Document& document, const std::string& path,
 	std::vector<openq4::ui::Diagnostic>& diagnostics) {
+	EditCall call;
 	diagnostics.clear();
 	if (!RegisteredView(view) || !RefreshResources() || !RegisteredView(view) || view->edit->destroyPending) {
 		diagnostics.push_back({"","Retained view is unavailable during resource lifecycle changes"}); return false;
@@ -2155,6 +2188,7 @@ bool RetainedUI_LoadParsedView(retainedUIView_t* view, const openq4::ui::Documen
 	return true;
 }
 bool RetainedUI_PrepareView(retainedUIView_t* view) {
+	EditCall call;
 	return RegisteredView(view) && RefreshResources() && RegisteredView(view) && !view->edit->destroyPending && !view->failed && view->runtime->IsLoaded();
 }
 
@@ -2291,6 +2325,7 @@ void RetainedUI_EndInitialization() {
 bool RetainedUI_HasInitializationView() {
 	return initializationView != nullptr && !initializationView->failed;
 }
+void RetainedUI_SetInitializationContinues(bool continues) { initializationContinues = continues; }
 bool RetainedUI_CanUpdateInitialization() {
 	return std::this_thread::get_id() == editThread && !editCallDepth && !editWorkDepth &&
 		!resourcesRefreshing && !editDraining && initializationView && !initializationView->failed &&
@@ -2320,10 +2355,13 @@ bool RetainedUI_DrawInitialization(const char* message) {
 		fileSystem->FreeFile(bytes);
 		if (!loaded) { ReportViewDiagnostics(path,diagnostics); RetainedUI_EndInitialization(); failedGeneration = generation; return false; }
 		openq4::ui::Runtime::EventEffects effects; std::string error;
-		if (!initializationView->runtime->RunEvent("onInit",PresentationTime(),effects,error)) {
+		// Continuing, its timelines start two seconds back, past the 1.3 s
+		// entrance and its veil, and onEnter does not replay it.
+		const double enterAt = initializationContinues ? (std::max)(0.0,PresentationTime()-2.0) : PresentationTime();
+		if (!initializationView->runtime->RunEvent("onInit",enterAt,effects,error)) {
 			RetainedUI_EndInitialization(); return false;
 		}
-		initializationEntered = false;
+		initializationEntered = initializationContinues;
 	} else if (!initializationEntered) {
 		// The first frame pays document and geometry creation behind the
 		// entrance's veiled opening pose. Restart the entrance once that frame
@@ -2662,6 +2700,7 @@ void RetainedUI_PrecacheModelWorlds() {}
 bool RetainedUI_DrawInitialization(const char*) { return false; }
 bool RetainedUI_CanUpdateInitialization() { return false; }
 bool RetainedUI_HasInitializationView() { return false; }
+void RetainedUI_SetInitializationContinues(bool) {}
 void RetainedUI_EndInitialization() {}
 void RetainedUI_Init() {}
 void RetainedUI_Shutdown() {}

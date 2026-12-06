@@ -820,6 +820,8 @@ void idSoundWorldLocal::Update()
 	int activeHardwareChannels = 0;
 	int	totalHardwareChannels = 0;
 	int	totalEmitterChannels = 0;
+	const bool computeShake = ( s_constantAmplitude.GetFloat() < 0.0f );
+	float accumulatedShakeAmp = 0.0f;
 
 	int currentTime = GetSoundTime();
 	for( int e = emitters.Num() - 1; e >= 0; e-- )
@@ -832,6 +834,10 @@ void idSoundWorldLocal::Update()
 		}
 
 		emitters[e]->Update( currentTime );
+		if( computeShake && emitters[e]->channels.Num() > 0 )
+		{
+			accumulatedShakeAmp += emitters[e]->ShakeAmplitudeForPosition( currentTime, listener.pos );
+		}
 
 		totalEmitterChannels += emitters[e]->channels.Num();
 
@@ -853,6 +859,16 @@ void idSoundWorldLocal::Update()
 					// Skipping it left the line playing at its last audible gain: on through
 					// alt-tab with s_muteUnfocused, and through a door that had just closed.
 					silentUnmutableChannels.Append( channel );
+					activeHardwareChannels += SoundChannelHardwareWidth( channel );
+					const int availableEmitterChannels = Max( 0, maxEmitterChannels - silentUnmutableChannels.Num() );
+					while( activeEmitterChannels.Num() > 0 && ( activeEmitterChannels.Num() > availableEmitterChannels || activeHardwareChannels > MAX_HARDWARE_CHANNELS ) )
+					{
+						const int indexToRemove = activeEmitterChannels.Num() - 1;
+						idSoundChannel* const channelToMute = activeEmitterChannels[ indexToRemove ].channel;
+						channelToMute->Mute();
+						activeHardwareChannels -= SoundChannelHardwareWidth( channelToMute );
+						activeEmitterChannels.RemoveIndex( indexToRemove );
+					}
 				}
 				continue;
 			}
@@ -865,6 +881,7 @@ void idSoundWorldLocal::Update()
 			const int sampleChannels = SoundChannelHardwareWidth( channel );
 			totalHardwareChannels += sampleChannels;
 
+			const int availableEmitterChannels = Max( 0, maxEmitterChannels - silentUnmutableChannels.Num() );
 			// Find the location to insert this channel based on the sort key.
 			int insertIndex = 0;
 			for( insertIndex = 0; insertIndex < activeEmitterChannels.Num(); insertIndex++ )
@@ -879,7 +896,7 @@ void idSoundWorldLocal::Update()
 			if( insertIndex == activeEmitterChannels.Num() )
 			{
 				// Always leave one spot free in activeEmitterChannels so a louder later sound can insert before sorting.
-				if( activeEmitterChannels.Num() >= maxEmitterChannels || activeHardwareChannels + sampleChannels > MAX_HARDWARE_CHANNELS )
+				if( activeEmitterChannels.Num() >= availableEmitterChannels || activeHardwareChannels + sampleChannels > MAX_HARDWARE_CHANNELS )
 				{
 					// We don't have enough voices to play this, so mute it if it was playing.
 					channel->Mute();
@@ -893,7 +910,7 @@ void idSoundWorldLocal::Update()
 
 			// If we are over our voice limit or at our channel limit, mute sounds until it fits.
 			// Drop the tail when the temporary sort candidate pushes us past the real voice budget.
-			while( activeEmitterChannels.Num() > maxEmitterChannels || activeHardwareChannels > MAX_HARDWARE_CHANNELS )
+			while( activeEmitterChannels.Num() > availableEmitterChannels || ( activeEmitterChannels.Num() > 0 && activeHardwareChannels > MAX_HARDWARE_CHANNELS ) )
 			{
 				const int indexToRemove = activeEmitterChannels.Num() - 1;
 				idSoundChannel* const channelToMute = activeEmitterChannels[ indexToRemove ].channel;
@@ -919,14 +936,15 @@ void idSoundWorldLocal::Update()
 	// it smoothly change frame to frame.
 	// ------------------
 	const int cushionFadeChannels = Max( 0, s_cushionFadeChannels.GetInteger() );
-	const int uncushionedChannels = idMath::ClampInt( 0, maxEmitterChannels, maxEmitterChannels - cushionFadeChannels );
+	const int availableEmitterChannels = Max( 0, maxEmitterChannels - silentUnmutableChannels.Num() );
+	const int uncushionedChannels = idMath::ClampInt( 0, availableEmitterChannels, availableEmitterChannels - cushionFadeChannels );
 	currentCushionDB = AdjustForCushionChannels( activeEmitterChannels, uncushionedChannels,
 					   currentCushionDB, s_cushionFadeRate.GetFloat() * secondsPerFrame );
 
 	// ------------------
 	// Update Hardware
 	// ------------------
-	shakeAmp = CurrentShakeAmplitude();
+	shakeAmp = accumulatedShakeAmp;
 	rumbleAmp = 0.0f;
 
 	idStr showVoiceTable;
@@ -1145,9 +1163,9 @@ void idSoundWorldLocal::StopAllSounds()
 	ForgetSubtitleTails( -1 );
 	for( int i = 0; i < emitters.Num(); i++ )
 	{
-		const bool wasReusable = emitters[i]->canFree && emitters[i]->channels.Num() == 0;
+		const bool wasCanFree = emitters[i]->canFree;
 		emitters[i]->Reset();
-		if( wasReusable )
+		if( wasCanFree )
 		{
 			emitters[i]->canFree = true;
 		}
@@ -1311,6 +1329,18 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		return;
 	}
 
+	// Triangle-inequality branch-and-bound: when closed-door penalties are
+	// non-negative, any remaining path to the listener adds at least the
+	// straight-line distance from soundOrigin to listener.pos (scaled slightly
+	// below 1.0 to cover LengthFast's reciprocal-sqrt approximation error).
+	const float doorDistanceAdd = s_doorDistanceAdd.GetFloat();
+	const idVec3 dirToListener = listener.pos - soundOrigin;
+	const float minRemaining = ( doorDistanceAdd >= 0.0f ) ? ( dirToListener.LengthFast() * 0.999f ) : 0.0f;
+	if( doorDistanceAdd >= 0.0f && dist + minRemaining >= def->spatializedDistance )
+	{
+		return;
+	}
+
 	soundPortalTrace_t newStack;
 	newStack.portalArea = soundArea;
 	newStack.prevStack = prevStack;
@@ -1333,7 +1363,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 			continue;
 		}
 
-		float occlusionDistance = 0;
+		float occlusionDistance = 0.0f;
 		int portalOcclusion = 0;
 
 		// air blocking windows will block sound like closed doors
@@ -1342,8 +1372,12 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		{
 			// we could just completely cut sound off, but reducing the volume works better
 			// continue;
-			occlusionDistance = s_doorDistanceAdd.GetFloat();
+			occlusionDistance = doorDistanceAdd;
 			portalOcclusion = 1;
+			if( doorDistanceAdd >= 0.0f && dist + occlusionDistance + minRemaining >= def->spatializedDistance )
+			{
+				continue;
+			}
 		}
 
 		// what area are we about to go look at
@@ -1389,40 +1423,46 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		}
 
 		// pick a point on the portal to serve as our virtual sound origin
+		if( re.w == NULL )
+		{
+			continue;
+		}
 		idVec3	source;
 
 		idPlane	pl;
 		re.w->GetPlane( pl );
 
-		float	scale;
-		idVec3	dir = listener.pos - soundOrigin;
-		if( !pl.RayIntersection( soundOrigin, dir, scale ) )
+		float	scale = 0.0f;
+		if( !pl.RayIntersection( soundOrigin, dirToListener, scale ) || !std::isfinite( scale ) || idMath::Fabs( scale ) > 1e6f )
 		{
 			source = re.w->GetCenter();
 		}
 		else
 		{
-			source = soundOrigin + scale * dir;
+			source = soundOrigin + scale * dirToListener;
 
 			// if this point isn't inside the portal edges, slide it in
-			for( int i = 0 ; i < re.w->GetNumPoints() ; i++ )
+			const int numPoints = re.w->GetNumPoints();
+			for( int i = 0; i < numPoints; i++ )
 			{
-				int j = ( i + 1 ) % re.w->GetNumPoints();
-				idVec3	edgeDir = ( *( re.w ) )[j].ToVec3() - ( *( re.w ) )[i].ToVec3();
+				const int j = ( i + 1 < numPoints ) ? ( i + 1 ) : 0;
+				const idVec3& vj = ( *( re.w ) )[j].ToVec3();
+				idVec3	edgeDir = vj - ( *( re.w ) )[i].ToVec3();
 				idVec3	edgeNormal;
 
 				edgeNormal.Cross( pl.Normal(), edgeDir );
 
-				idVec3	fromVert = source - ( *( re.w ) )[j].ToVec3();
+				idVec3	fromVert = source - vj;
 
-				float d = edgeNormal * fromVert;
-				if( d > 0 )
+				const float d = edgeNormal * fromVert;
+				if( d > 0.0f )
 				{
-					// move it in
-					float div = edgeNormal.Normalize();
-					d /= div;
-
-					source -= d * edgeNormal;
+					// move it in along the edge normal without a square root
+					const float lenSqr = edgeNormal.LengthSqr();
+					if( lenSqr > 1e-12f )
+					{
+						source -= ( d / lenSqr ) * edgeNormal;
+					}
 				}
 			}
 		}
@@ -2332,13 +2372,6 @@ bool idSoundWorldLocal::ReadSoundState( idFile* savefile, idDemoFile* demoFile )
 	{
 		return AbortRead();
 	}
-	const int64 timeDelta64 = static_cast<int64>( GetSoundTime() ) - static_cast<int64>( oldSoundTime );
-	if( timeDelta64 < idMath::INT_MIN || timeDelta64 > idMath::INT_MAX )
-	{
-		reader.Fail( "contains an overflowing sound time delta" );
-		return AbortRead();
-	}
-	const int timeDelta = static_cast<int>( timeDelta64 );
 	if( demoFile == NULL )
 	{
 		// Restored sounds keep their place relative to this moment, but the level is
@@ -2347,6 +2380,13 @@ bool idSoundWorldLocal::ReadSoundState( idFile* savefile, idDemoFile* demoFile )
 		// the rest of the load took, ahead of the lip sync the game clock drives.
 		Pause();
 	}
+	const int64 timeDelta64 = static_cast<int64>( GetSoundTime() ) - static_cast<int64>( oldSoundTime );
+	if( timeDelta64 < idMath::INT_MIN || timeDelta64 > idMath::INT_MAX )
+	{
+		reader.Fail( "contains an overflowing sound time delta" );
+		return AbortRead();
+	}
+	const int timeDelta = static_cast<int>( timeDelta64 );
 
 	idSoundFade restoredVolumeFade;
 	idSoundFade restoredSoundClassFade[SOUND_MAX_CLASSES];
@@ -2529,15 +2569,15 @@ bool idSoundWorldLocal::ReadSoundState( idFile* savefile, idDemoFile* demoFile )
 			{
 				channel->lastFrequencyShiftTime = 0;
 			}
-			if( FLOAT_IS_NAN( channel->lastFrequencyShift ) || channel->lastFrequencyShift <= 0.0f )
+			if( !std::isfinite( channel->lastFrequencyShift ) || channel->lastFrequencyShift <= 0.0f )
 			{
 				channel->lastFrequencyShift = 1.0f;
 			}
 			else
 			{
-				channel->lastFrequencyShift = idMath::ClampFloat( 0.25f, 4.0f, channel->lastFrequencyShift );
+				channel->lastFrequencyShift = idMath::ClampFloat( 0.005f, 64.0f, channel->lastFrequencyShift );
 			}
-			if( FLOAT_IS_NAN( channel->elapsedFrequencyShiftTime ) || channel->elapsedFrequencyShiftTime < 0.0f )
+			if( !std::isfinite( channel->elapsedFrequencyShiftTime ) || channel->elapsedFrequencyShiftTime < 0.0f )
 			{
 				channel->elapsedFrequencyShiftTime = 0.0f;
 			}
@@ -2549,7 +2589,7 @@ bool idSoundWorldLocal::ReadSoundState( idFile* savefile, idDemoFile* demoFile )
 			{
 				// Do nothing, endTime == 0 means loop forever
 			}
-			else if( channel->endTime <= oldSoundTime )
+			else if( channel->endTime == 1 || ( channel->lastFrequencyShiftTime == 0 && channel->endTime <= oldSoundTime ) )
 			{
 				// Channel already stopped
 				channel->endTime = 1;
@@ -2559,6 +2599,10 @@ bool idSoundWorldLocal::ReadSoundState( idFile* savefile, idDemoFile* demoFile )
 				if( !reader.AddTimeDelta( channel->endTime, timeDelta, "channel end time" ) )
 				{
 					return AbortRead();
+				}
+				if( channel->endTime == 1 )
+				{
+					channel->endTime = 2;
 				}
 			}
 		}

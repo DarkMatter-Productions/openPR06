@@ -50,8 +50,10 @@ struct MyArray
 	}
 
 	void push_back(const T & i) {
-		v[s] = i;
-		s++;
+		if ( s < N ) {
+			v[s] = i;
+			s++;
+		}
 		//if(s > max_size)
 		//	max_size = int(s);
 	}
@@ -123,7 +125,7 @@ idVec3 homogeneous_difference(idVec4 a, idVec4 b)
 // handles positive w only
 idVec4 compute_homogeneous_plane(idVec4 a, idVec4 b, idVec4 c)
 {
-    idVec4 v, t;
+    idVec4 v(0.0f, 0.0f, 0.0f, 0.0f), t;
 
     if(a[3] == 0)
     { t = a; a = b; b = c; c = t; }
@@ -396,7 +398,7 @@ polyhedron make_sv(const polyhedron & oc, idVec4 light)
     return ph2;
 }
 
-typedef MyArray<idVec4, 36> MySegments;
+typedef MyArray<idVec4, 64> MySegments;
 //int MySegments::max_size = 0;
 
 void polyhedron_edges(polyhedron & a, MySegments & e)
@@ -430,7 +432,6 @@ void clip_segments(const polyhedron & ph, MySegments & is, MySegments & os)
         {
             float da = a * p[j].plane;
             float db = b * p[j].plane;
-            float rdw = 1/(da - db);
 
             int code = 0;
             if( da > 0 )
@@ -445,15 +446,19 @@ void clip_segments(const polyhedron & ph, MySegments & is, MySegments & os)
                 discard = true;
                 break;
 
-            case 2:
+            case 2: {
+                float rdw = 1.0f / (da - db);
                 c = -db * rdw * a + da * rdw * b;
                 a = c;
                 break;
+            }
 
-            case 1:
+            case 1: {
+                float rdw = 1.0f / (da - db);
                 c = -db * rdw * a + da * rdw * b;
                 b = c;
                 break;
+            }
 
             case 0:
                 break;
@@ -584,6 +589,12 @@ idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal * lightDef,
 		draw_segments( viewDef, out_segs, colorGreen );
 	}
 
+	if ( out_segs.size() == 0 ) {
+		idScreenRect empty;
+		empty.Clear();
+		return empty;
+	}
+
 	idBounds outbounds;
 	outbounds.Clear();
 	for( unsigned int i = 0; i < out_segs.size(); i++ ) {
@@ -601,19 +612,18 @@ idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal * lightDef,
 		outbounds.AddPoint( rv );
 	}
 
-	// limit the bounds to avoid an inside out scissor rectangle due to floating point to short conversion
-	if ( outbounds[0].x < -1.0f ) {
-		outbounds[0].x = -1.0f;
+	// If the projected intersection lies completely outside NDC [-1, 1], return an empty scissor.
+	if ( outbounds[0].x > 1.0f || outbounds[1].x < -1.0f || outbounds[0].y > 1.0f || outbounds[1].y < -1.0f ) {
+		idScreenRect emptyRect;
+		emptyRect.Clear();
+		return emptyRect;
 	}
-	if ( outbounds[1].x > 1.0f ) {
-		outbounds[1].x = 1.0f;
-	}
-	if ( outbounds[0].y < -1.0f ) {
-		outbounds[0].y = -1.0f;
-	}
-	if ( outbounds[1].y > 1.0f ) {
-		outbounds[1].y = 1.0f;
-	}
+
+	// Clamp both min and max NDC coordinates to [-1, 1] before converting to short pixel coordinates.
+	outbounds[0].x = idMath::ClampFloat( -1.0f, 1.0f, outbounds[0].x );
+	outbounds[1].x = idMath::ClampFloat( -1.0f, 1.0f, outbounds[1].x );
+	outbounds[0].y = idMath::ClampFloat( -1.0f, 1.0f, outbounds[0].y );
+	outbounds[1].y = idMath::ClampFloat( -1.0f, 1.0f, outbounds[1].y );
 
 	float w2 = ( viewDef->viewport.x2 - viewDef->viewport.x1 + 1 ) / 2.0f;
 	float x = viewDef->viewport.x1;
@@ -621,10 +631,10 @@ idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal * lightDef,
 	float y = viewDef->viewport.y1;
 
 	idScreenRect rect;
-	rect.x1 = outbounds[0].x * w2 + w2 + x;
-	rect.x2 = outbounds[1].x * w2 + w2 + x;
-	rect.y1 = outbounds[0].y * h2 + h2 + y;
-	rect.y2 = outbounds[1].y * h2 + h2 + y;
+	rect.x1 = static_cast<short>( idMath::ClampInt( SHRT_MIN, SHRT_MAX, idMath::FtoiFast( outbounds[0].x * w2 + w2 + x ) ) );
+	rect.x2 = static_cast<short>( idMath::ClampInt( SHRT_MIN, SHRT_MAX, idMath::FtoiFast( outbounds[1].x * w2 + w2 + x ) ) );
+	rect.y1 = static_cast<short>( idMath::ClampInt( SHRT_MIN, SHRT_MAX, idMath::FtoiFast( outbounds[0].y * h2 + h2 + y ) ) );
+	rect.y2 = static_cast<short>( idMath::ClampInt( SHRT_MIN, SHRT_MAX, idMath::FtoiFast( outbounds[1].y * h2 + h2 + y ) ) );
 	rect.Expand();
 
 	rect.Intersect( lightDef->viewLight->scissorRect );

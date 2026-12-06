@@ -66,6 +66,8 @@ void idSliderWindow::CommonInit() {
 
 	verticalFlip = false;
 	volumeSlider = false;
+	thumbWidth = 0.0f;
+	thumbHeight = 0.0f;
 	lastValue = 0.0f;
 }
 

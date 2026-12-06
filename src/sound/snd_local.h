@@ -139,6 +139,16 @@ ID_INLINE_EXTERN ALenum CheckALErrors_( const char* filename, int line )
 }
 #define CheckALErrors() CheckALErrors_(__FILE__, __LINE__)
 
+// AL errors latch until they are read. Drain one an earlier unchecked call left
+// behind before an operation whose own error decides what happens next, so that
+// operation is not blamed for it.
+ID_INLINE_EXTERN void DrainALErrors()
+{
+	for( int i = 0; i < 4 && alGetError() != AL_NO_ERROR; i++ )
+	{
+	}
+}
+
 ID_INLINE_EXTERN ALCenum CheckALCErrors_( ALCdevice* device, const char* filename, int linenum )
 {
 	ALCenum err = alcGetError( device );
@@ -607,6 +617,10 @@ private:
 	int					primarySlot;
 	unsigned int		slotGeneration;
 	idList<soundReverbPortal_t>	portals;		// scratch, the listener area's portals
+	const idRenderWorld*		cachedPortalWorld;
+	int							cachedPortalArea;
+	idList<int>					canonicalEffectIndex;
+	int							defaultEffectIndex;
 	idStr				lastShownState;			// s_showReverb
 
 	bool				LoadEffectFile( const char* fileName );
@@ -866,6 +880,7 @@ public:
 		focusMuted( false ),
 		musicMuted( false ),
 		needsRestart( false ),
+		insideLevelLoad( false ),
 		subtitleQueueChanged( false )
 	{}
 };

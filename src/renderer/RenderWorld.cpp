@@ -140,10 +140,13 @@ idRenderWorldLocal::idRenderWorldLocal() {
 
 	portalAreas = NULL;
 	numPortalAreas = 0;
+	connectedAreaNum = 0;
 
 	lightGridAvailabilityFrame = -1;
 	anyLightGridAvailable = false;
 	lightGridPackFile = NULL;
+
+	areaScreenRect = NULL;
 
 	doublePortals = NULL;
 	numInterAreaPortals = 0;
@@ -311,11 +314,41 @@ ResizeInteractionTable
 ===================
 */
 void idRenderWorldLocal::ResizeInteractionTable() {
-	// we overflowed the interaction table, so dump it
-	// we may want to resize this in the future if it turns out to be common
-	common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+	// openQ4: the table is sized once, with 100 spare entity and light slots,
+	// and id dumped it on overflow ("we may want to resize this in the future
+	// if it turns out to be common"). It is common: The Awakening's maps spawn
+	// past the spare slots, and without the table every visible light walked
+	// each entity's interaction list, every view, for the rest of the map.
+	// Grow it by half instead and refill it from the lights' interaction
+	// chains, which hold exactly what the table held (a light awaiting its
+	// frame's end has already left both lightDefs and the table).
+	const int newWidth = Max( entityDefs.Num() + 100, interactionTableWidth + interactionTableWidth / 2 );
+	const int newHeight = Max( lightDefs.Num() + 100, interactionTableHeight + interactionTableHeight / 2 );
+	const size_t newBytes = static_cast<size_t>( newWidth ) * static_cast<size_t>( newHeight ) * sizeof( *interactionTable );
+	static const size_t MAX_INTERACTION_TABLE_BYTES = 256u * 1024u * 1024u;
+	if ( newBytes > MAX_INTERACTION_TABLE_BYTES ) {
+		common->Printf( "idRenderWorldLocal::ResizeInteractionTable: %d x %d would take %zu bytes; dropping the table\n",
+			newWidth, newHeight, newBytes );
+		R_StaticFree( interactionTable );
+		interactionTable = NULL;
+		return;
+	}
+	idInteraction **newTable = static_cast<idInteraction **>( R_ClearedStaticAlloc( newBytes ) );
+	for ( int i = 0; i < lightDefs.Num(); i++ ) {
+		const idRenderLightLocal *ldef = lightDefs[i];
+		if ( ldef == NULL || ldef->interactionTableDetached ) {
+			continue;
+		}
+		for ( idInteraction *inter = ldef->firstInteraction; inter != NULL; inter = inter->lightNext ) {
+			newTable[ ldef->index * newWidth + inter->entityDef->index ] = inter;
+		}
+	}
 	R_StaticFree( interactionTable );
-	interactionTable = NULL;
+	interactionTable = newTable;
+	common->DPrintf( "idRenderWorldLocal::ResizeInteractionTable: grown to %d entities x %d lights (%zu bytes)\n",
+		newWidth, newHeight, newBytes );
+	interactionTableWidth = newWidth;
+	interactionTableHeight = newHeight;
 }
 
 /*
@@ -360,6 +393,10 @@ bool idRenderWorldLocal::UpdateEffectDef(qhandle_t effectHandle, const renderEff
 		def->dynamicModelFrameCount = 0;
 		def->cullOriginValid = false;
 		def->cullAreasValid = false;
+		def->cachedRenderBoundsModel = NULL;
+		def->cachedRenderBoundsFrame = -1;
+		def->cachedRenderBoundsHasBounds = false;
+		def->cachedRenderBounds.Clear();
 		def->updateFramenum = -1;
 		def->newEffect = false;
 		def->expired = true;
@@ -580,7 +617,6 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			&& re->hModel == def->parms.hModel
 			&& re->hModel->IsDynamicModel() == DM_CACHED
 			&& re->callback == NULL
-			&& def->parms.callback == NULL
 			&& re->callbackData == def->parms.callbackData
 			&& re->customShader == def->parms.customShader
 			&& re->customSkin == def->parms.customSkin
@@ -588,10 +624,10 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			&& re->suppressSurfaceMask == def->parms.suppressSurfaceMask
 			&& re->suppressLOD == def->parms.suppressLOD
 			&& re->numJoints == def->parms.numJoints
-			&& re->joints == def->parms.joints
+			&& ( ( re->joints == NULL ) == ( def->parms.joints == NULL ) )
 			&& memcmp( re->shaderParms, def->parms.shaderParms, sizeof( re->shaderParms ) ) == 0 ) {
 			if ( re->joints == NULL ) {
-				keepDynamicModel = true;
+				keepDynamicModel = ( def->parms.callback == NULL );
 			} else if ( def->dynamicModelJointsHashValid
 				&& R_HashJointMatrices( re->joints, re->numJoints ) == def->dynamicModelJointsHash ) {
 				keepDynamicModel = true;
@@ -611,6 +647,53 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 					&& !session->writeDemo
 					&& memcmp( re, &def->parms, sizeof( *re ) ) == 0 ) {
 					tr.pc.c_entityUpdatesElided++;
+					def->lastModifiedFrameNum = tr.frameCount;
+					return;
+				}
+			}
+		}
+
+		// Non-callback entities (including presentation-posed skeletons and static
+		// models whose shaderParms update) keep their area references and
+		// interaction links when placement, reference bounds, model, and
+		// interaction-routing flags are unchanged.
+		if ( r_useRepeatedStateReuse.GetBool()
+			&& !re->forceUpdate
+			&& !session->readDemo
+			&& !session->writeDemo
+			&& re->callback == NULL
+			&& re->hModel != NULL
+			&& re->hModel == def->parms.hModel
+			&& def->entityRefs != NULL
+			&& re->axis == def->parms.axis
+			&& re->origin == def->parms.origin
+			&& re->callbackData == def->parms.callbackData
+			&& re->customShader == def->parms.customShader
+			&& re->customSkin == def->parms.customSkin
+			&& re->referenceShader == def->parms.referenceShader
+			&& re->suppressSurfaceMask == def->parms.suppressSurfaceMask
+			&& re->suppressLOD == def->parms.suppressLOD
+			&& re->noShadow == def->parms.noShadow
+			&& re->noSelfShadow == def->parms.noSelfShadow
+			&& re->noDynamicInteractions == def->parms.noDynamicInteractions
+			&& re->suppressSurfaceInViewID == def->parms.suppressSurfaceInViewID
+			&& re->suppressShadowInViewID == def->parms.suppressShadowInViewID
+			&& re->suppressShadowInLightID == def->parms.suppressShadowInLightID
+			&& re->allowSurfaceInViewID == def->parms.allowSurfaceInViewID
+			&& re->weaponDepthHackInViewID == def->parms.weaponDepthHackInViewID
+			&& re->modelDepthHack == def->parms.modelDepthHack ) {
+			const dynamicModel_t dynType = re->hModel->IsDynamicModel();
+			if ( dynType == DM_STATIC || dynType == DM_CACHED ) {
+				const idBounds newBounds = re->hModel->Bounds( re );
+				if ( !newBounds.IsCleared() && newBounds == def->referenceBounds ) {
+					if ( dynType == DM_STATIC || keepDynamicModel ) {
+						tr.pc.c_entityUpdatesElided++;
+						def->parms = *re;
+						def->lastModifiedFrameNum = tr.frameCount;
+						return;
+					}
+					R_ClearEntityDefDynamicModel( def );
+					def->parms = *re;
 					def->lastModifiedFrameNum = tr.frameCount;
 					return;
 				}
@@ -2390,9 +2473,11 @@ void idRenderWorldLocal::PushPolytopeIntoTree_r( idRenderEntityLocal *def, idRen
 		areaNode_t *node = areaNodes + nodeNum;
 
 		if ( r_useNodeCommonChildren.GetBool() &&
-			node->commonChildrenArea != CHILDREN_HAVE_MULTIPLE_AREAS &&
-			portalAreas[ node->commonChildrenArea ].refCount == tr.areaRefCount ) {
-			return;
+			node->commonChildrenArea != CHILDREN_HAVE_MULTIPLE_AREAS ) {
+			if ( node->commonChildrenArea == AREANUM_SOLID ||
+				portalAreas[ node->commonChildrenArea ].refCount == tr.areaRefCount ) {
+				return;
+			}
 		}
 
 		const idVec3 normal = node->plane.Normal();
@@ -2536,6 +2621,9 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 	// we have already marked, we can early out
 	if ( r_useNodeCommonChildren.GetBool() &&
 		node->commonChildrenArea != CHILDREN_HAVE_MULTIPLE_AREAS ) {
+		if ( node->commonChildrenArea == AREANUM_SOLID ) {
+			return;
+		}
 		// note that we do NOT try to set a reference in this area
 		// yet, because the test volume may yet wind up being in the
 		// solid part, which would cause bounds slightly poked into
@@ -2565,70 +2653,19 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 
 	// exact check all the points against the node plane
 	front = back = false;
-#ifdef MACOS_X	//loop unrolling & pre-fetching for performance
 	const idVec3 norm = node->plane.Normal();
 	const float plane3 = node->plane[3];
-	float D0, D1, D2, D3;
-
-	for ( i = 0 ; i < numPoints - 4; i+=4 ) {
-		D0 = points[i+0] * norm + plane3;
-		D1 = points[i+1] * norm + plane3;
-		if ( !front && D0 >= 0.0f ) {
-		    front = true;
-		} else if ( !back && D0 <= 0.0f ) {
-		    back = true;
-		}
-		D2 = points[i+1] * norm + plane3;
-		if ( !front && D1 >= 0.0f ) {
-		    front = true;
-		} else if ( !back && D1 <= 0.0f ) {
-		    back = true;
-		}
-		D3 = points[i+1] * norm + plane3;
-		if ( !front && D2 >= 0.0f ) {
-		    front = true;
-		} else if ( !back && D2 <= 0.0f ) {
-		    back = true;
-		}
-		
-		if ( !front && D3 >= 0.0f ) {
-		    front = true;
-		} else if ( !back && D3 <= 0.0f ) {
-		    back = true;
-		}
-		if ( back && front ) {
-		    break;
-		}
-	}
-	if(!(back && front)) {
-		for (; i < numPoints ; i++ ) {
-			float d;
-			d = points[i] * node->plane.Normal() + node->plane[3];
-			if ( d >= 0.0f ) {
-				front = true;
-			} else if ( d <= 0.0f ) {
-				back = true;
-			}
-			if ( back && front ) {
-				break;
-			}
-		}	
-	}
-#else
 	for ( i = 0 ; i < numPoints ; i++ ) {
-		float d;
-
-		d = points[i] * node->plane.Normal() + node->plane[3];
+		const float d = points[i] * norm + plane3;
 		if ( d >= 0.0f ) {
-		    front = true;
+			front = true;
 		} else if ( d <= 0.0f ) {
-		    back = true;
+			back = true;
 		}
 		if ( back && front ) {
-		    break;
+			break;
 		}
 	}
-#endif
 	if ( front ) {
 		nodeNum = node->children[0];
 		if ( nodeNum ) {	// 0 = solid

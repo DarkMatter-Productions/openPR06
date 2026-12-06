@@ -658,6 +658,8 @@ static bool Common_IsGameWindowShown( void ) {
 #endif
 }
 
+static idCVar com_hiddenWindowCap( "com_hiddenWindowCap", "1", CVAR_SYSTEM | CVAR_BOOL, "1 = a hidden or minimized window presents at 60 Hz at most, whatever com_maxfps says; 0 = it follows com_maxfps, for headless frame-time measurements that need the GPU kept busy" );
+
 static int Common_GetRequestedPresentationCap( void ) {
 	// a headset session paces every frame through xrWaitFrame
 	if ( vrSystem != NULL && vrSystem->IsPacing() ) {
@@ -670,7 +672,10 @@ static int Common_GetRequestedPresentationCap( void ) {
 
 	// A window that shows nothing never presents faster than 60 Hz, uncapped
 	// included, so a hidden or minimized client does not spin (HF-07).
-	return openq4::PresentationCapForWindow( com_maxfps.GetInteger(), Common_IsGameWindowShown() );
+	// com_hiddenWindowCap 0 lifts that for a headless measurement: under the cap
+	// a GPU with time to spare lowers its clock, an integrated one by a lot, and
+	// every pass then times longer the less work the frame holds (FPS-10).
+	return openq4::PresentationCapForWindow( com_maxfps.GetInteger(), Common_IsGameWindowShown() || !com_hiddenWindowCap.GetBool() );
 }
 
 // Whether the limiter waits on the high-resolution timer (PresentationPacing.h).
@@ -1442,7 +1447,6 @@ static idStr Common_BuildPlatformProfileConfigName( const char *profileName ) {
 }
 	void						CheckToolMode( void );
 	void						CloseLogFile( void );
-	void						WriteConfiguration( void );
 	void						DumpWarnings( void );
 	void						SingleAsyncTic( void );
 	void						AttachBSE( void );
@@ -1450,6 +1454,7 @@ static idStr Common_BuildPlatformProfileConfigName( const char *profileName ) {
 	void						LoadGameDLL( void );
 	void						UnloadGameDLL( void );
 public:
+	void						WriteConfiguration( void );
 	bool						RemountCampaign( const char *gameDir, const char *gameBase );
 private:
 	void						FilterLangList( idStrList* list, idStr lang );
@@ -1623,6 +1628,8 @@ static std::mutex							com_offMainThreadMutex;
 static std::vector<comOffMainThreadPrint_t>	com_offMainThreadPrints;
 static std::atomic<bool>					com_offMainThreadPending( false );
 static const size_t							COM_MAX_OFF_MAIN_THREAD_PRINTS = 1024;
+// a fatal error raised off the main thread, raised again by the main thread
+static std::string							com_offMainThreadFatal;
 
 static bool Common_OnMainThread( void ) {
 	// before Init records the main thread, everything runs on it
@@ -1641,14 +1648,24 @@ static bool Common_QueueOffMainThread( bool warning, const char *text ) {
 	return true;
 }
 
+static void Common_QueueOffMainThreadFatal( const char *text ) {
+	std::lock_guard<std::mutex> lock( com_offMainThreadMutex );
+	if ( com_offMainThreadFatal.empty() ) {
+		com_offMainThreadFatal = ( text != NULL && text[0] != '\0' ) ? text : "fatal error off the main thread";
+	}
+	com_offMainThreadPending.store( true, std::memory_order_release );
+}
+
 static void Common_FlushOffMainThreadPrints( void ) {
 	if ( !com_offMainThreadPending.load( std::memory_order_acquire ) || !Common_OnMainThread() ) {
 		return;
 	}
 	std::vector<comOffMainThreadPrint_t> prints;
+	std::string fatal;
 	{
 		std::lock_guard<std::mutex> lock( com_offMainThreadMutex );
 		prints.swap( com_offMainThreadPrints );
+		fatal.swap( com_offMainThreadFatal );
 		com_offMainThreadPending.store( false, std::memory_order_release );
 	}
 	for ( const comOffMainThreadPrint_t &print : prints ) {
@@ -1657,6 +1674,9 @@ static void Common_FlushOffMainThreadPrints( void ) {
 		} else {
 			common->Printf( "%s", print.text.c_str() );
 		}
+	}
+	if ( !fatal.empty() ) {
+		common->FatalError( "%s", fatal.c_str() );
 	}
 }
 
@@ -1773,7 +1793,19 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 			time( &aclock );
 			newtime = localtime( &aclock );
 			if ( newtime && fileName.Find( '%' ) != -1 ) {
-				if ( strftime( resolvedFileName, sizeof( resolvedFileName ), fileName.c_str(), newtime ) > 0 ) {
+				// Validate strftime specifiers before calling UCRT strftime, which aborts on invalid % tokens.
+				bool formatValid = true;
+				for ( const char *p = fileName.c_str(); *p; ++p ) {
+					if ( *p != '%' ) {
+						continue;
+					}
+					const char spec = *( ++p );
+					if ( !spec || !strchr( "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%", spec ) ) {
+						formatValid = false;
+						break;
+					}
+				}
+				if ( formatValid && strftime( resolvedFileName, sizeof( resolvedFileName ), fileName.c_str(), newtime ) > 0 ) {
 					fileNameToOpen = resolvedFileName;
 				}
 			}
@@ -1798,7 +1830,8 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 			}
 
 			Common_WriteLogIdentityBanner( logFile );
-			Printf( "log file '%s' opened on %s\n", fileNameToOpen, asctime( newtime ) );
+			const char *timeStr = newtime ? asctime( newtime ) : "<unknown time>\n";
+			Printf( "log file '%s' opened on %s\n", fileNameToOpen, timeStr ? timeStr : "<unknown time>\n" );
 		}
 		if ( logFile ) {
 			const int length = idLib::SizeToInt( strlen( msg ), "idCommonLocal::VPrintf log message" );
@@ -2252,6 +2285,23 @@ Dump out of the game to a system dialog
 void idCommonLocal::FatalError( const char *fmt, ... ) {
 	va_list		argptr;
 
+	if ( !Common_OnMainThread() ) {
+		// openQ4: Shutdown() below stops the job system and the render thread and
+		// waits for them, and one of them is running this call, so it waited for
+		// itself forever: out of memory in a loader job hung the process with no
+		// message. Record the error for the main thread, which raises it at its
+		// next print or frame with the normal teardown, and unwind this thread
+		// the way Error() does.
+		char msg[MAX_PRINT_MSG_SIZE];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( msg, sizeof( msg ), fmt, argptr );
+		va_end( argptr );
+		msg[sizeof( msg ) - 1] = '\0';
+		Sys_Printf( "FATAL (off the main thread): %s\n", msg );
+		Common_QueueOffMainThreadFatal( msg );
+		throw idException( msg );
+	}
+
 	// if we got a recursive error, make it fatal
 	if ( com_errorEntered ) {
 		// if we are recursively erroring while exiting
@@ -2334,16 +2384,18 @@ void idCommonLocal::Quit( void ) {
 			WriteConfiguration();
 		}
 #endif
-		// openQ4: a multiplayer map can carry its own settings (mapdb.txt). They go
-		// into archived cvars while the map runs and are taken back when the server
-		// stops, but the configuration is written from the frame loop, and a quit
-		// has no frame after the stop: the file kept the map's values, and the next
-		// launch read them as the operator's own on every map. Stop the server while
-		// the configuration can still be written.
-		if ( idAsyncNetwork::server.IsActive() ) {
-			idAsyncNetwork::server.Kill();
+		// openQ4: a multiplayer map can carry its own settings (mapdb.txt) and a
+		// connected client can receive CVAR_NETWORKSYNC overrides from a remote
+		// server. Both can touch archived cvars while connected and are restored
+		// when the session stops, but the configuration is written from the frame
+		// loop, and a quit has no frame after the stop: stop the active network
+		// session while the configuration can still be written.
+		if ( idAsyncNetwork::server.IsActive() || idAsyncNetwork::client.IsActive() ) {
+			Session_StopForShutdown();
 			WriteConfiguration();
 		}
+		// Flush any archived changes made on the final frame (e.g. menu edits right before quit).
+		WriteConfiguration();
 		Shutdown();
 	}
 
@@ -3247,6 +3299,62 @@ static bool Common_ControllerTipPlate( int keyNum, char *keyMaterial, char *key,
 	idStr::Copynz( key, labelled ? label.c_str() : "", PREY_TIP_BIND_BUFFER_SIZE );
 	return true;
 }
+}
+
+/*
+===============
+Common_ConfigWriteDue / Common_ConfigWriteFinished
+
+openQ4: a failed write keeps the archive flag set so a later attempt still
+saves the change, and the frame loop used to make that attempt at once, every
+frame: the whole serialisation, a write-through temporary file, a flush, a
+failed rename and a directory-cache clear at frame rate on the main thread,
+with no word to the player. After a failure the frame loop now waits
+CONFIG_WRITE_RETRY_MSEC and says once that settings are not being saved.
+Shutdown, quit and error paths call WriteConfiguration() directly and always
+try.
+===============
+*/
+static const int	CONFIG_WRITE_RETRY_MSEC = 5000;
+static int			configWriteRetryAtMsec = 0;		// 0 = no failed write pending
+static bool			configWriteAttempted = false;
+static bool			configWriteFailureReported = false;
+
+static bool Common_ConfigWriteDue( void ) {
+	configWriteAttempted = false;
+	if ( configWriteRetryAtMsec != 0 && Sys_Milliseconds() - configWriteRetryAtMsec < 0 ) {
+		return false;
+	}
+	// Only a write that will really be attempted can fail: the cases
+	// WriteConfiguration returns early for are not failures.
+	configWriteAttempted = common->IsInitialized() && ( cvarSystem->GetModifiedFlags() & CVAR_ARCHIVE ) != 0 &&
+		!UI_SettingsBlocksConfigWrite();
+#ifndef ID_DEDICATED
+	configWriteAttempted = configWriteAttempted && !arenaCampaign.NeedsCleanup();
+#endif
+	return true;
+}
+
+static void Common_ConfigWriteFinished( void ) {
+	if ( !configWriteAttempted ) {
+		return;
+	}
+	if ( cvarSystem->GetModifiedFlags() & CVAR_ARCHIVE ) {
+		configWriteRetryAtMsec = Sys_Milliseconds() + CONFIG_WRITE_RETRY_MSEC;
+		if ( configWriteRetryAtMsec == 0 ) {
+			configWriteRetryAtMsec = 1;
+		}
+		if ( !configWriteFailureReported ) {
+			configWriteFailureReported = true;
+			common->Warning( "could not save settings to %s; trying again every %d seconds", CONFIG_FILE, CONFIG_WRITE_RETRY_MSEC / 1000 );
+		}
+		return;
+	}
+	configWriteRetryAtMsec = 0;
+	if ( configWriteFailureReported ) {
+		configWriteFailureReported = false;
+		common->Printf( "settings saved to %s\n", CONFIG_FILE );
+	}
 }
 
 /*
@@ -5098,7 +5206,9 @@ static bool Common_ValidatePerformancePresetPlatformCeilings( void ) {
 		{ "Raspberry Pi", board, "lowpower", 30 },
 		{ "Apple Silicon on Asahi Linux", board, "balanced", 144 },
 		{ "Apple Silicon on macOS", board, "balanced", 144 },
-		{ "Windows on ARM", board, "balanced", 144 },
+		{ "Windows on ARM", board, "low", 144 },
+		{ "x86 integrated GPU", board, "low", 144 },
+		{ "Steam Deck", board, "performance", 60 },
 	};
 	cases[1].signals.raspberryPi = true;
 	cases[1].signals.systemRamMB = 8058;
@@ -5107,6 +5217,9 @@ static bool Common_ValidatePerformancePresetPlatformCeilings( void ) {
 	cases[3].signals.appleGpu = true;
 	cases[3].signals.linuxHost = false;
 	cases[4].signals.linuxHost = false;
+	cases[5].signals.arm64 = false;
+	cases[6].signals.arm64 = false;
+	cases[6].signals.steamDeck = true;
 	bool passed = true;
 	for ( const platformCase_t &entry : cases ) {
 		const openq4::PerformancePresetDetection detected = openq4::DetectPerformancePreset( entry.signals );
@@ -5792,6 +5905,8 @@ void Com_ReloadEngine_f( const idCmdArgs &args ) {
 		~preserveWindowScope_t() { GLimp_PreserveWindowOnShutdown( false ); }
 	};
 	{
+		// Flush pending archived edits (e.g. Create Server settings) before ShutdownGame/InitGame replays openQ4Config.cfg.
+		commonLocal.WriteConfiguration();
 		const bool preserveWindow = menu && idAsyncNetwork::serverDedicated.GetInteger() != 1 &&
 			renderSystem != NULL && renderSystem->IsOpenGLRunning() && !R_RendererModule_SelectionReloadPending();
 		preserveWindowScope_t preserveWindowScope( preserveWindow );
@@ -5976,6 +6091,8 @@ void Com_ReloadGameModule_f( const idCmdArgs &args ) {
 	bool oldShutdownComplete = false;
 	bool newInitStarted = false;
 	try {
+		// Flush pending archived edits (e.g. Create Server settings) before ShutdownGame/InitGame replays openQ4Config.cfg.
+		commonLocal.WriteConfiguration();
 		GLimp_PreserveWindowOnShutdown( true );
 		commonLocal.ShutdownGame( true );
 		oldShutdownComplete = true;
@@ -7298,6 +7415,9 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "runAASDir", RunAASDir_f, CMD_FL_TOOL, "compiles AAS files for all maps in a folder", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "runReach", RunReach_f, CMD_FL_TOOL, "calculates reachability for an AAS file", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "runAASTactical", RunAASTactical_f, CMD_FL_TOOL, "calculates tactical features for an AAS file", idCmdSystem::ArgCompletion_MapName );
+	// openQ4 MP-26: a Horde server compiles the monster navigation a multiplayer
+	// map lacks while the map loads, where tool commands are refused
+	cmdSystem->AddCommand( "aasEnsure", AASEnsure_f, CMD_FL_SYSTEM, "compiles the listed AAS types a map lacks into the save path", idCmdSystem::ArgCompletion_MapName );
 
 #ifdef ID_ALLOW_TOOLS
 	// compilers	
@@ -7809,8 +7929,11 @@ void idCommonLocal::Frame( void ) {
 		// Settings cleanup/confirmation is independent of GUI/input ownership and
 		// SP pause. Finish it before deciding which values may reach disk.
 		UI_SettingsFrame();
-		// write config file if anything changed
-		WriteConfiguration(); 
+		// write config file if anything changed (after a failed write, every few seconds)
+		if ( Common_ConfigWriteDue() ) {
+			WriteConfiguration();
+			Common_ConfigWriteFinished();
+		}
 
 		// change SIMD implementation if required
 		if ( com_forceGenericSIMD.IsModified() ) {
@@ -8169,6 +8292,8 @@ static const openQ4GameTypeRoute_t openQ4_multiplayerGameTypes[] = {
 	{ "Harvester", false },
 	{ "Domination", false },
 	{ "Attack Defend", false },
+	// openQ4 MP-26
+	{ "Horde", true },
 	{ NULL, false }
 };
 
@@ -8882,8 +9007,11 @@ void idCommonLocal::InitGame( void ) {
 	const idStr pendingGameType = cvarSystem->GetCVarString( "si_gameType" );
 
     // Multiplayer never mounts The Awakening: neither as the game nor as the
-    // base beneath a mod, which keeps its place on top.
-    if ( pendingGameModule == "game_mp" && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "q4xbase" ) ) {
+    // base beneath a mod, which keeps its place on top.  openQ4 MP-26: Horde
+    // over The Awakening keeps it.
+    if ( pendingGameModule == "game_mp" && FS_MultiplayerAwakeningAllowed() ) {
+        // kept
+    } else if ( pendingGameModule == "game_mp" && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "q4xbase" ) ) {
         cvarSystem->SetCVarString( "fs_game", OPENQ4_GAMEDIR );
         cvarSystem->SetCVarString( "fs_game_base", "" );
     } else if ( pendingGameModule == "game_mp" && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), "q4xbase" ) ) {
