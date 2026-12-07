@@ -125,8 +125,16 @@ void UI_DrawPointerCursor( pointerCursor_t shape, float x, float y, float frameW
 	renderSystem->DrawStretchPic( vertices, indices, 4, 6, picture->material, false );
 }
 
+void UI_ShutdownPointerCursor() {
+	for ( PointerPicture& picture : pictures ) {
+		picture = {};
+	}
+	pictureClock = 0;
+}
+
 #else
 
 void UI_DrawPointerCursor( pointerCursor_t, float, float, float, float, float ) {}
+void UI_ShutdownPointerCursor() {}
 
 #endif

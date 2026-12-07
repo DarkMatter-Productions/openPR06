@@ -17,3 +17,9 @@ enum pointerCursor_t {
 // cursor box (retail draws the box at 16 units of the 480-unit menu, half a
 // unit a texel). The caller owns the 2D viewport mode and flushes the GUI model.
 void UI_DrawPointerCursor( pointerCursor_t shape, float x, float y, float frameWidth, float frameHeight, float unit );
+
+// Forgets the pointer's pictures. The interfaces' shutdown calls it, before the
+// renderer and the decls go: an engine reload (reloadEngine) starts the
+// renderer's video restart count over, so a picture kept across it would match
+// again and draw a material the reload freed.
+void UI_ShutdownPointerCursor();
