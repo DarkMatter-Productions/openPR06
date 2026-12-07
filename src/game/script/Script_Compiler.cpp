@@ -666,6 +666,7 @@ void idCompiler::NextToken( void ) {
 	currentFileNumber = gameLocal.program.GetFilenum( parserPtr->GetFileName() );
 
 	if ( !parserPtr->ReadToken( &token ) ) {
+		token.Clear();
 		eof = true;
 		return;
 	}
@@ -826,6 +827,9 @@ For error recovery
 */
 void idCompiler::SkipToSemicolon( void ) {
 	do {
+		if ( eof ) {
+			Error( "Unexpected end of file while skipping to ';'." );
+		}
 		if ( CheckToken( ";" ) ) {
 			return;
 		}
@@ -1942,6 +1946,9 @@ void idCompiler::ParseStatement( void ) {
 
 	if ( CheckToken( "{" ) ) {
 		do {
+			if ( eof ) {
+				Error( "Unexpected end of file inside block. Missing closing '}'." );
+			}
 			ParseStatement();
 		} while( !CheckToken( "}" ) );
 
@@ -2051,6 +2058,9 @@ void idCompiler::ParseObjectDef( const char *objname ) {
 	ExpectToken( "{" );
 
 	do {
+		if ( eof ) {
+			Error( "Unexpected end of file inside object '%s'. Missing closing '}'.", objname );
+		}
 		if ( CheckToken( ";" ) ) {
 			// skip semicolons, which are harmless and ok syntax
 			continue;
@@ -2215,6 +2225,9 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 
 	// parse regular statements
 	while( !CheckToken( "}" ) ) {
+		if ( eof ) {
+			Error( "Unexpected end of file inside function '%s'. Missing closing '}'.", name );
+		}
 		ParseStatement();
 	}
 

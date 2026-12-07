@@ -161,6 +161,9 @@ idEventDef::GetEventCommand
 ================
 */
 const idEventDef *idEventDef::GetEventCommand( int eventnum ) {
+	if ( eventnum < 0 || eventnum >= numEventDefs ) {
+		return NULL;
+	}
 	return eventDefList[ eventnum ];
 }
 

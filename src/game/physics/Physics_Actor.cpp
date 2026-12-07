@@ -212,7 +212,7 @@ idPhysics_Actor::GetNumClipModels
 ================
 */
 int idPhysics_Actor::GetNumClipModels( void ) const {
-	return 1;
+	return clipModel != NULL ? 1 : 0;
 }
 
 /*
@@ -222,6 +222,9 @@ idPhysics_Actor::SetMass
 */
 void idPhysics_Actor::SetMass( float _mass, int id ) {
 	assert( _mass > 0.0f );
+	if ( _mass <= 0.0f || !( _mass < idMath::INFINITY ) ) {
+		return;
+	}
 	mass = _mass;
 	invMass = 1.0f / _mass;
 }
@@ -250,7 +253,7 @@ idPhysics_Actor::SetClipMask
 ================
 */
 int idPhysics_Actor::GetContents( int id ) const {
-	return clipModel->GetContents();
+	return clipModel != NULL ? clipModel->GetContents() : 0;
 }
 
 /*
