@@ -1500,7 +1500,7 @@ bool R_MD5R_CreateDecalTriangles( idRenderModelDecal *decalModel, const srfTrian
 
 		if ( primBatchVertCount <= 0 || primBatchIndexCount <= 0
 			|| primBatch.silTraceGeoSpec.indexStart < 0
-			|| primBatch.silTraceGeoSpec.indexStart + primBatchIndexCount > silTraceIndexBuffer.numIndices
+			|| static_cast<int64_t>( primBatch.silTraceGeoSpec.indexStart ) + primBatchIndexCount > silTraceIndexBuffer.numIndices
 			|| silTraceIndexBuffer.indices.Num() < silTraceIndexBuffer.numIndices ) {
 			return false;
 		}
@@ -1517,7 +1517,7 @@ bool R_MD5R_CreateDecalTriangles( idRenderModelDecal *decalModel, const srfTrian
 		if ( usePackedSkinning ) {
 			if ( transformBase + primBatchTransformCount > sourceTri.numSkinToModelTransforms
 				|| primBatch.silTraceGeoSpec.vertexStart < 0
-				|| primBatch.silTraceGeoSpec.vertexStart + primBatchVertCount > silTraceVertexBuffer->numVertices ) {
+				|| static_cast<int64_t>( primBatch.silTraceGeoSpec.vertexStart ) + primBatchVertCount > silTraceVertexBuffer->numVertices ) {
 				return false;
 			}
 
@@ -1543,7 +1543,7 @@ bool R_MD5R_CreateDecalTriangles( idRenderModelDecal *decalModel, const srfTrian
 			}
 		} else {
 			if ( primBatch.silTraceGeoSpec.vertexStart < 0
-				|| primBatch.silTraceGeoSpec.vertexStart + primBatchVertCount > silTraceVertexBuffer->numVertices ) {
+				|| static_cast<int64_t>( primBatch.silTraceGeoSpec.vertexStart ) + primBatchVertCount > silTraceVertexBuffer->numVertices ) {
 				return false;
 			}
 
@@ -1950,8 +1950,8 @@ bool R_MD5R_CreateLightTris(
 			|| primBatch.drawGeoSpec.vertexStart < 0
 			|| primBatch.silTraceGeoSpec.indexStart < 0
 			|| primBatch.drawGeoSpec.indexStart < 0
-			|| primBatch.silTraceGeoSpec.indexStart + batchSilTraceIndexCount > silTraceIndexBuffer->numIndices
-			|| primBatch.drawGeoSpec.indexStart + batchDrawIndexCount > drawIndexBuffer->numIndices ) {
+			|| static_cast<int64_t>( primBatch.silTraceGeoSpec.indexStart ) + batchSilTraceIndexCount > silTraceIndexBuffer->numIndices
+			|| static_cast<int64_t>( primBatch.drawGeoSpec.indexStart ) + batchDrawIndexCount > drawIndexBuffer->numIndices ) {
 			return false;
 		}
 	}
@@ -2020,7 +2020,7 @@ bool R_MD5R_CreateLightTris(
 			const int drawIndex0 = batchDrawSource[ triNum * 3 + 0 ];
 			const int drawIndex1 = batchDrawSource[ triNum * 3 + 1 ];
 			const int drawIndex2 = batchDrawSource[ triNum * 3 + 2 ];
-			const int drawVertexEnd = primBatch.drawGeoSpec.vertexStart + primBatch.drawGeoSpec.vertexCount;
+			const int64_t drawVertexEnd = static_cast<int64_t>( primBatch.drawGeoSpec.vertexStart ) + primBatch.drawGeoSpec.vertexCount;
 			if ( drawIndex0 < 0 || drawIndex1 < 0 || drawIndex2 < 0
 				|| drawIndex0 < primBatch.drawGeoSpec.vertexStart || drawIndex0 >= drawVertexEnd
 				|| drawIndex1 < primBatch.drawGeoSpec.vertexStart || drawIndex1 >= drawVertexEnd
@@ -4602,6 +4602,9 @@ void rvRenderModelMD5R::ParseMesh( Lexer &parser, int meshIndex ) {
 
 	if ( token.Icmp( "LevelOfDetail" ) == 0 ) {
 		mesh.levelOfDetail = parser.ParseInt();
+		if ( mesh.levelOfDetail < -1 || mesh.levelOfDetail >= MD5R_MAX_LODS ) {
+			parser.Error( "Invalid MD5R level of detail %d", mesh.levelOfDetail );
+		}
 		if ( !parser.ReadToken( &token ) ) {
 			parser.Error( "Expected Material keyword." );
 		}
@@ -4734,7 +4737,7 @@ void rvRenderModelMD5R::BuildLevelsOfDetail() {
 	}
 
 	for ( int i = 0; i < meshes.Num(); ++i ) {
-		if ( meshes[ i ].levelOfDetail > maxReferencedLOD ) {
+		if ( meshes[ i ].levelOfDetail > maxReferencedLOD && meshes[ i ].levelOfDetail < MD5R_MAX_LODS ) {
 			maxReferencedLOD = meshes[ i ].levelOfDetail;
 		}
 	}
@@ -5271,14 +5274,14 @@ static bool R_MD5R_CanUsePackedDynamicSurface(
 
 		if ( primBatch.drawGeoSpec.vertexStart < 0
 			|| primBatch.drawGeoSpec.vertexCount < 0
-			|| primBatch.drawGeoSpec.vertexStart + primBatch.drawGeoSpec.vertexCount > drawVertexBuffer.numVertices
+			|| static_cast<int64_t>( primBatch.drawGeoSpec.vertexStart ) + primBatch.drawGeoSpec.vertexCount > drawVertexBuffer.numVertices
 			|| primBatch.drawGeoSpec.indexStart < 0
-			|| primBatch.drawGeoSpec.indexStart + drawIndexCount > drawIndexBuffer.numIndices
+			|| static_cast<int64_t>( primBatch.drawGeoSpec.indexStart ) + drawIndexCount > drawIndexBuffer.numIndices
 			|| primBatch.silTraceGeoSpec.vertexStart < 0
 			|| primBatch.silTraceGeoSpec.vertexCount < 0
-			|| primBatch.silTraceGeoSpec.vertexStart + primBatch.silTraceGeoSpec.vertexCount > silTraceVertexBuffer.numVertices
+			|| static_cast<int64_t>( primBatch.silTraceGeoSpec.vertexStart ) + primBatch.silTraceGeoSpec.vertexCount > silTraceVertexBuffer.numVertices
 			|| primBatch.silTraceGeoSpec.indexStart < 0
-			|| primBatch.silTraceGeoSpec.indexStart + silTraceIndexCount > silTraceIndexBuffer.numIndices ) {
+			|| static_cast<int64_t>( primBatch.silTraceGeoSpec.indexStart ) + silTraceIndexCount > silTraceIndexBuffer.numIndices ) {
 			return false;
 		}
 
@@ -5401,7 +5404,7 @@ static bool R_MD5R_UpdatePackedDynamicSurface(
 		// one batch: its local edge numbering is the surface's numbering
 		if ( mesh.numSilEdges > 0 ) {
 			const int silEdgeStart = mesh.primBatches[ 0 ].silEdgeStart;
-			if ( silEdgeStart >= 0 && silEdgeStart + mesh.numSilEdges <= silEdges.Num() ) {
+			if ( silEdgeStart >= 0 && static_cast<int64_t>( silEdgeStart ) + mesh.numSilEdges <= silEdges.Num() ) {
 				tri->numSilEdges = mesh.numSilEdges;
 				tri->silEdges = const_cast<silEdge_t *>( silEdges.Ptr() + silEdgeStart );
 			}
@@ -6016,6 +6019,7 @@ bool rvRenderModelMD5R::GenerateDynamicSurface( idRenderModelStatic &staticModel
 		if ( staticModel.FindSurfaceWithId( mesh.meshIdentifier + MD5R_BackSideSurfaceIdOffset, surfaceNum ) ) {
 			backSurface = &staticModel.surfaces[ surfaceNum ];
 		} else {
+			idRenderModelOverlay::RemoveOverlaySurfacesFromModel( &staticModel );
 			backSurface = &staticModel.surfaces.Alloc();
 			backSurface->geometry = NULL;
 			backSurface->shader = NULL;
@@ -6452,10 +6456,6 @@ rvRenderModelMD5R::InstantiateDynamicModel
 ========================
 */
 idRenderModel *rvRenderModelMD5R::InstantiateDynamicModel( const renderEntity_s *ent, const viewDef_s *view, idRenderModel *cachedModel, dword surfMask ) {
-	if ( joints.Num() == 0 ) {
-		return this;
-	}
-
 	if ( cachedModel != NULL && !r_useCachedDynamicModels.GetBool() ) {
 		delete cachedModel;
 		cachedModel = NULL;
@@ -6464,6 +6464,13 @@ idRenderModel *rvRenderModelMD5R::InstantiateDynamicModel( const renderEntity_s 
 	if ( purged ) {
 		common->DWarning( "model %s instantiated while purged", Name() );
 		LoadModel();
+	}
+
+	if ( joints.Num() == 0 ) {
+		if ( cachedModel != NULL ) {
+			delete cachedModel;
+		}
+		return this;
 	}
 
 	if ( ent == NULL || ent->joints == NULL ) {

@@ -144,6 +144,7 @@ public:
 	void				DrawEditCursor(float x, float y, float scale);
 	bool				SetRetailSplineEffect( float progress, int splinePoints );
 	void				ClearRetailSplineEffect();
+	const idMaterial *	GetWhiteImage() const { return whiteImage; }
 
 	enum {
 		CURSOR_ARROW,
@@ -242,6 +243,7 @@ private:
 	const idMaterial	*whiteImage;
 	fontInfoEx_t		*activeFont;
 	fontInfo_t			*useFont;
+	bool				useFontIsSmallMarine = false;
 	idStr				fontName;
 	float				xScale;
 	float				yScale;

@@ -14,6 +14,7 @@ This file is part of the Doom 3 GPL Source Code. See docs/legal for details.
 #include "../../framework/async/AsyncNetwork.h"
 #include "../sys_public.h"
 #include "../sys_console_theme.h"
+#include "../sys_splash_frame.h"
 #include "posix_public.h"
 
 #include <pthread.h>
@@ -117,6 +118,10 @@ struct posixSplashWindow_t {
 	bool createFailed;
 	float textureWidth;
 	float textureHeight;
+	// Sys_UpdateSplash's activity bar: when long work before the first frame
+	// started, and when the splash last drew it (SDL ticks, 0 = never)
+	Uint64 activityStart;
+	Uint64 activityLast;
 
 	posixSplashWindow_t()
 		: window( NULL )
@@ -127,7 +132,9 @@ struct posixSplashWindow_t {
 		, videoInitializedBySplash( false )
 		, createFailed( false )
 		, textureWidth( 0.0f )
-		, textureHeight( 0.0f ) {
+		, textureHeight( 0.0f )
+		, activityStart( 0 )
+		, activityLast( 0 ) {
 	}
 };
 
@@ -339,9 +346,18 @@ class Posix_SupportGLBindingScope {
 public:
 	Posix_SupportGLBindingScope() :
 		window( Posix_SplashVideoReady() ? SDL_GL_GetCurrentWindow() : NULL ),
-		context( Posix_SplashVideoReady() ? SDL_GL_GetCurrentContext() : NULL ) {}
+		context( Posix_SplashVideoReady() ? SDL_GL_GetCurrentContext() : NULL ),
+		wasSplashWindow( window != NULL && window == s_splashWindow.window ),
+		wasConsoleWindow( window != NULL && window == s_consoleWindow.window ) {}
 	~Posix_SupportGLBindingScope() {
 		if ( !Posix_SplashVideoReady() ) {
+			return;
+		}
+		if ( window == NULL || context == NULL ) {
+			return;
+		}
+		if ( ( wasSplashWindow && ( s_splashWindow.window == NULL || s_splashWindow.renderer == NULL ) )
+				|| ( wasConsoleWindow && ( s_consoleWindow.window == NULL || s_consoleWindow.renderer == NULL ) ) ) {
 			return;
 		}
 		if ( SDL_GL_GetCurrentContext() != context || SDL_GL_GetCurrentWindow() != window ) {
@@ -355,6 +371,8 @@ private:
 
 	SDL_Window *window;
 	SDL_GLContext context;
+	bool wasSplashWindow;
+	bool wasConsoleWindow;
 };
 
 static SDL_Renderer *Posix_CreateSupportRenderer( SDL_Window *window, const char *purpose ) {
@@ -457,20 +475,20 @@ static bool Posix_SplashEventHasWindowID( const SDL_Event &event, SDL_WindowID w
 	return false;
 }
 
+static bool SDLCALL Posix_SplashEventFilter( void *userdata, SDL_Event *event ) {
+	if ( userdata == NULL || event == NULL ) {
+		return true;
+	}
+	const SDL_WindowID windowID = *static_cast<const SDL_WindowID *>( userdata );
+	return !Posix_SplashEventHasWindowID( *event, windowID );
+}
+
 static void Posix_SplashDrainEvents( SDL_WindowID windowID ) {
 	if ( windowID == 0 ) {
 		return;
 	}
-
-	SDL_Event event;
-	while ( SDL_PollEvent( &event ) ) {
-		if ( !Posix_SplashEventHasWindowID( event, windowID ) ) {
-			if ( !SDL_PushEvent( &event ) ) {
-				Sys_Printf( "SDL splash: failed to requeue non-splash event %u: %s\n", event.type, SDL_GetError() );
-			}
-			break;
-		}
-	}
+	SDL_PumpEvents();
+	SDL_FilterEvents( Posix_SplashEventFilter, &windowID );
 }
 
 static void Posix_SplashAppendCandidate( idStrList &candidates, const char *basePath, const char *relativePath ) {
@@ -559,6 +577,68 @@ static void Posix_SplashRenderFallback( void ) {
 	(void)SDL_RenderDebugText( s_splashWindow.renderer, 176.0f, 194.0f, "initializing..." );
 }
 
+// While long work runs before the first frame (a cold driver shader cache can
+// take minutes), a segment of the loading text's orange sweeps through the
+// bitmap's bottom frame, rising into its three tabs, once the work has run for
+// half a second. The frame's shape is in sys_splash_frame.h.
+static const Uint64 POSIX_SPLASH_ACTIVITY_DELAY_MSEC = 500;
+static const Uint64 POSIX_SPLASH_ACTIVITY_PERIOD_MSEC = 1600;
+static const Uint64 POSIX_SPLASH_ACTIVITY_INTERVAL_MSEC = 66;
+
+static void Posix_SplashRenderActivity( void ) {
+	if ( s_splashWindow.activityStart == 0 ) {
+		return;
+	}
+	const Uint64 elapsed = SDL_GetTicks() - s_splashWindow.activityStart;
+	if ( elapsed < POSIX_SPLASH_ACTIVITY_DELAY_MSEC ) {
+		return;
+	}
+	const float width = s_splashWindow.textureWidth > 0.0f ? s_splashWindow.textureWidth : POSIX_SPLASH_WIDTH;
+	const float height = s_splashWindow.textureHeight > 0.0f ? s_splashWindow.textureHeight : POSIX_SPLASH_HEIGHT;
+	const float scaleX = width / SYS_SPLASH_FRAME_REF_WIDTH;
+	const float scaleY = height / SYS_SPLASH_FRAME_REF_HEIGHT;
+	const float phase = static_cast<float>( elapsed % POSIX_SPLASH_ACTIVITY_PERIOD_MSEC ) / static_cast<float>( POSIX_SPLASH_ACTIVITY_PERIOD_MSEC );
+	float sweepLeft;
+	float sweepRight;
+	Sys_SplashFrameSweep( phase, sweepLeft, sweepRight );
+
+	// The bitmap is drawn again under every frame, so its own frame is the
+	// track; the fallback splash has no frame, so it gets one drawn here.
+	const bool drawTrack = s_splashWindow.texture == NULL;
+	for ( int row = SYS_SPLASH_FRAME_TAB_TOP; row < SYS_SPLASH_FRAME_REF_HEIGHT; ++row ) {
+		int spans[ SYS_SPLASH_FRAME_MAX_SPANS ][ 2 ];
+		const int spanCount = Sys_SplashFrameRowSpans( row, spans );
+		for ( int i = 0; i < spanCount; ++i ) {
+			if ( drawTrack ) {
+				const SDL_FRect track = { spans[i][0] * scaleX, row * scaleY, ( spans[i][1] - spans[i][0] ) * scaleX, scaleY };
+				(void)SDL_SetRenderDrawColor( s_splashWindow.renderer, 34, 37, 18, 0xff );
+				(void)SDL_RenderFillRect( s_splashWindow.renderer, &track );
+			}
+			const float left = spans[i][0] > sweepLeft ? static_cast<float>( spans[i][0] ) : sweepLeft;
+			const float right = spans[i][1] < sweepRight ? static_cast<float>( spans[i][1] ) : sweepRight;
+			if ( right <= left ) {
+				continue;
+			}
+			const SDL_FRect bar = { left * scaleX, row * scaleY, ( right - left ) * scaleX, scaleY };
+			(void)SDL_SetRenderDrawColor( s_splashWindow.renderer, 240, 158, 13, 0xff );
+			(void)SDL_RenderFillRect( s_splashWindow.renderer, &bar );
+		}
+	}
+}
+
+// The name and version in the bottom-right corner, above the activity bar, in
+// SDL's built-in 8x8 font: the engine's fonts are not loaded yet.
+static void Posix_SplashRenderLabel( void ) {
+	const float width = s_splashWindow.textureWidth > 0.0f ? s_splashWindow.textureWidth : POSIX_SPLASH_WIDTH;
+	const float height = s_splashWindow.textureHeight > 0.0f ? s_splashWindow.textureHeight : POSIX_SPLASH_HEIGHT;
+	const char *label = ENGINE_VERSION;
+	const float textWidth = static_cast<float>( SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE * SDL_strlen( label ) );
+	const float x = SYS_SPLASH_LABEL_RIGHT * width / SYS_SPLASH_FRAME_REF_WIDTH - textWidth;
+	const float y = SYS_SPLASH_LABEL_BOTTOM * height / SYS_SPLASH_FRAME_REF_HEIGHT - SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
+	(void)SDL_SetRenderDrawColor( s_splashWindow.renderer, SYS_SPLASH_LABEL_RGB[0], SYS_SPLASH_LABEL_RGB[1], SYS_SPLASH_LABEL_RGB[2], 0xff );
+	(void)SDL_RenderDebugText( s_splashWindow.renderer, x > 0.0f ? x : 0.0f, y, label );
+}
+
 static void Posix_SplashRender( void ) {
 	if ( s_splashWindow.window == NULL || s_splashWindow.renderer == NULL ) {
 		return;
@@ -579,6 +659,8 @@ static void Posix_SplashRender( void ) {
 	} else {
 		Posix_SplashRenderFallback();
 	}
+	Posix_SplashRenderLabel();
+	Posix_SplashRenderActivity();
 
 	(void)SDL_RenderPresent( s_splashWindow.renderer );
 }
@@ -605,6 +687,8 @@ static void Posix_SplashDestroy( void ) {
 	s_splashWindow.windowID = 0;
 	s_splashWindow.textureWidth = 0.0f;
 	s_splashWindow.textureHeight = 0.0f;
+	s_splashWindow.activityStart = 0;
+	s_splashWindow.activityLast = 0;
 
 	Posix_SplashDrainEvents( destroyedWindowID );
 
@@ -1543,8 +1627,8 @@ static void Posix_ConsoleShow( int visLevel, bool quitOnClose ) {
 	s_consoleWindow.quitOnClose = quitOnClose;
 
 	if ( visLevel < 0 || visLevel > 2 ) {
-		Sys_Error( "Invalid visLevel %d sent to Sys_ShowConsole\n", visLevel );
-		return;
+		Sys_Printf( "WARNING: Invalid visLevel %d sent to Sys_ShowConsole; clamping to [0..2]\n", visLevel );
+		visLevel = ( visLevel < 0 ) ? 0 : 2;
 	}
 
 	if ( visLevel == 0 ) {
@@ -2058,6 +2142,25 @@ void Sys_ShowSplash( void ) {
 // visible there anyway; elsewhere the game window covers it as before.
 void Sys_KeepSplashAboveWindow( void *nativeWindow ) {
 	(void)nativeWindow;
+}
+
+void Sys_UpdateSplash( void ) {
+#if defined( USE_SDL3 ) && !defined( ID_DEDICATED ) && !defined( __ANDROID__ )
+	if ( s_splashWindow.window == NULL || s_splashWindow.renderer == NULL ) {
+		return;
+	}
+	const Uint64 now = SDL_GetTicks();
+	if ( s_splashWindow.activityStart == 0 ) {
+		s_splashWindow.activityStart = now != 0 ? now : 1;
+	}
+	if ( s_splashWindow.activityLast != 0 && now - s_splashWindow.activityLast < POSIX_SPLASH_ACTIVITY_INTERVAL_MSEC ) {
+		return;
+	}
+	s_splashWindow.activityLast = now != 0 ? now : 1;
+	if ( now - s_splashWindow.activityStart >= POSIX_SPLASH_ACTIVITY_DELAY_MSEC ) {
+		Posix_SplashRender();
+	}
+#endif
 }
 
 void Sys_DestroySplash( void ) {

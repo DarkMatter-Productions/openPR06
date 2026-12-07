@@ -1340,7 +1340,7 @@ bool idSoundHardware_OpenAL::UpdateDeviceMonitoring() {
 	}
 
 	const int pollIntervalMsec = deviceEventsEnabled ? 5000 : 1000;
-	if( pendingDeviceEventFlags == 0 && lastDeviceCheckTime + pollIntervalMsec > nowTime ) {
+	if( pendingDeviceEventFlags == 0 && ( nowTime - lastDeviceCheckTime ) < pollIntervalMsec ) {
 		return false;
 	}
 	lastDeviceCheckTime = nowTime;
@@ -1407,7 +1407,7 @@ bool idSoundHardware_OpenAL::UpdateDeviceMonitoring() {
 	}
 
 #if defined( ALC_CONNECTED )
-	if( alcIsExtensionPresent( openalDevice, "ALC_EXT_disconnect" ) == AL_TRUE ) {
+	if( disconnectQueryAvailable ) {
 		ALCint connected = ALC_TRUE;
 		alcGetIntegerv( openalDevice, ALC_CONNECTED, 1, &connected );
 		if( CheckALCErrors( openalDevice ) == ALC_NO_ERROR && connected == ALC_FALSE ) {
@@ -1908,6 +1908,7 @@ void idSoundHardware_OpenAL::Init()
 		}
 		alcCloseDevice( openalDevice );
 		openalDevice = NULL;
+		loopbackOpen = false;
 		initFailed = true;
 		s_noSound.SetBool( true );
 		s_noSound.ClearModified();
@@ -1971,10 +1972,14 @@ void idSoundHardware_OpenAL::Init()
 		}
 	}
 
-	common->Printf( "OpenAL vendor: %s\n", alGetString( AL_VENDOR ) );
-	common->Printf( "OpenAL renderer: %s\n", alGetString( AL_RENDERER ) );
-	common->Printf( "OpenAL version: %s\n", alGetString( AL_VERSION ) );
-	common->Printf( "OpenAL extensions: %s\n", alGetString( AL_EXTENSIONS ) );
+	const ALchar* vendorStr = alGetString( AL_VENDOR );
+	const ALchar* rendererStr = alGetString( AL_RENDERER );
+	const ALchar* versionStr = alGetString( AL_VERSION );
+	const ALchar* extensionsStr = alGetString( AL_EXTENSIONS );
+	common->Printf( "OpenAL vendor: %s\n", vendorStr != NULL ? vendorStr : "(none)" );
+	common->Printf( "OpenAL renderer: %s\n", rendererStr != NULL ? rendererStr : "(none)" );
+	common->Printf( "OpenAL version: %s\n", versionStr != NULL ? versionStr : "(none)" );
+	common->Printf( "OpenAL extensions: %s\n", extensionsStr != NULL ? extensionsStr : "(none)" );
 	// What the device granted rather than what was asked for: a mobile provider
 	// (OpenSL ES/AAudio on Android) can choose its own mixing rate, update
 	// period and source limits (AND-02 qualifies the provider on devices).
@@ -2510,6 +2515,22 @@ void idSoundHardware_OpenAL::Shutdown()
 		alcCloseDevice( openalDevice );
 		openalDevice = NULL;
 	}
+#if OPENQ4_OPENAL_SYSTEM_EVENTS_SUPPORTED
+	qalcEventIsSupportedSOFT = NULL;
+	qalcEventControlSOFT = NULL;
+	qalcEventCallbackSOFT = NULL;
+#endif
+#if OPENQ4_OPENAL_REOPEN_DEVICE_SUPPORTED
+	qalcReopenDeviceSOFT = NULL;
+#endif
+#if OPENQ4_OPENAL_DEFERRED_UPDATES_SUPPORTED
+	qalDeferUpdatesSOFT = NULL;
+	qalProcessUpdatesSOFT = NULL;
+#endif
+#if OPENQ4_OPENAL_HRTF_SUPPORTED
+	qalcGetStringiSOFT = NULL;
+	qalcResetDeviceSOFT = NULL;
+#endif
 	loopbackOpen = false;
 	lastDeviceCheckTime = 0;
 	lastPerfPrintTime = 0;
@@ -2855,7 +2876,7 @@ void idSoundHardware_OpenAL::PrintPerformanceData()
 	}
 
 	const int nowTime = Sys_Milliseconds();
-	if( lastPerfPrintTime + 1000 > nowTime )
+	if( ( nowTime - lastPerfPrintTime ) < 1000 )
 	{
 		return;
 	}
@@ -2916,7 +2937,7 @@ void idSoundHardware_OpenAL::Update()
 	if( openalDevice == NULL )
 	{
 		int nowTime = Sys_Milliseconds();
-		if( lastResetTime + 1000 < nowTime )
+		if( ( nowTime - lastResetTime ) > 1000 )
 		{
 			lastResetTime = nowTime;
 			Init();
@@ -2947,11 +2968,6 @@ void idSoundHardware_OpenAL::Update()
 			freeVoices.AddUnique( zombieVoices[i] );
 			zombieVoices.RemoveIndex( i );
 			i--;
-		}
-		else
-		{
-			static int playingZombies;
-			playingZombies++;
 		}
 	}
 

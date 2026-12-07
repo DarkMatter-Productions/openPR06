@@ -49,6 +49,7 @@ MANAGER = r'''
  idImage* ScratchImage(const char*,idImageOpts*,textureFilter_t,textureRepeat_t,textureUsage_t);
 '''
 HELPERS = r'''
+#include <mutex>
 static constexpr int DEFAULT_SIZE=16;struct{bool GetBool()const{return false;}}com_developer;
 struct Common{void Error(const char*,...){throw std::runtime_error("unexpected engine Error");}void Printf(const char*,...){}} commonObject;
 static Common* common=&commonObject;
@@ -57,6 +58,7 @@ struct FileSystem{void RecordLevelLoadResource(int,const char*,const char*,int,i
 static FileSystem* fileSystem=&files;
 const char* va(const char*,...){return "observed declaration";}
 static void R_RenderThread_Sync(const char*){} // no render thread in this harness
+static std::mutex imageRegistryMutex;
 void R_NormalizeInternalImageName(idStr&){}
 // openPR06: Prey's legacy image-name remap and the g_lowresFullscreenFX clamp.
 static void openPR06_NormalizeAndRemapImageName(idStr& name){name.Replace(".tga","");name.BackSlashesToSlashes();R_NormalizeInternalImageName(name);}

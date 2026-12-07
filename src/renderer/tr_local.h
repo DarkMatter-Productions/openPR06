@@ -533,6 +533,16 @@ typedef struct viewDef_s {
 
 	// Vulkan ray-tracing beyond-view scene set snapshot (RT-02), NULL when r_rayTracing 0.
 	struct rtSceneSet_s *rtSceneSet;
+
+	// Latched per-view underwater post-process state so the render thread does
+	// not race with main-thread SetUnderwaterView() calls on tr.underwater*.
+	float				underwaterAmount;
+	idVec3				underwaterTint;
+	float				underwaterFogDistance;
+
+	// True if any surface added to this view has a subview material, letting
+	// R_GenerateSubViews skip scanning drawSurfs when none exist.
+	bool				hasSubviewSurfaces;
 } viewDef_t;
 
 
@@ -1914,7 +1924,8 @@ extern idCVar r_skipRenderContext;		// NULL the rendering context during backend
 extern idCVar r_skipTranslucent;		// skip the translucent interaction rendering
 extern idCVar r_skipAmbient;			// bypasses all non-interaction drawing
 extern idCVar r_skipNewAmbient;			// bypasses all vertex/fragment program ambients
-extern idCVar r_forceAmbient;			// lifts the final scene toward a minimum brightness
+extern idCVar r_forceAmbient;			// level of the ambient light added over the whole map
+const idMaterial *R_ForcedAmbientLightMaterial( void );	// that light's generated shader (RenderWorld.cpp)
 extern idCVar r_useLightGrid;			// enable indirect diffuse from precomputed irradiance volumes
 extern idCVar r_lightGridIntensity;		// scales baked light-grid indirect diffuse contribution
 extern idCVar r_lightGridVisibilityFloor;	// minimum light-grid probe visibility after falloff

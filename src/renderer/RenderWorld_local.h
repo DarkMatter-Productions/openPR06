@@ -294,6 +294,7 @@ public:
 	// and to their decals and overlays, are queued here and applied in call
 	// order by the next R_RenderThread_Sync, before the next front end runs.
 	typedef enum {
+		PENDING_CANCELLED,
 		PENDING_UPDATE_ENTITY,
 		PENDING_FREE_ENTITY,
 		PENDING_UPDATE_LIGHT,
@@ -343,6 +344,14 @@ public:
 
 	bool					generateAllInteractionsCalled;
 	bool					pendingDemoTimeOffset;	// a demo map load occurred and the next render view should refresh timing
+
+	// r_forceAmbient (the Ambient Light setting): one shadowless ambient light
+	// over the whole map, owned by the renderer and never written to demos.
+	// See UpdateForcedAmbientLight in RenderWorld.cpp.
+	qhandle_t				forcedAmbientLightHandle;
+	float					forcedAmbientLightLevel;
+	void					UpdateForcedAmbientLight( void );
+	bool					IsForcedAmbientLight( const idRenderLightLocal *light ) const;
 
 	//-----------------------
 	// RenderWorld_load.cpp

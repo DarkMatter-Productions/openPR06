@@ -3,6 +3,7 @@
 
 #include "tr_local.h"
 #include "GLDebugScope.h"
+#include "GLStateCache.h"
 #include "MaterialResourceTable.h"
 #include "ModernGLShaderLibrary.h"
 #include "ModernSpecularProbeAtlas.h"
@@ -45,6 +46,34 @@ static renderBackendCaps_t rg_modernGLShaderLibraryLastCaps;
 static renderFeatureSet_t rg_modernGLShaderLibraryLastFeatures;
 static bool rg_modernGLShaderLibraryHasInitContext = false;
 static int rg_modernGLShaderLibraryReloadCount = 0;
+
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
+#endif
+#ifndef GL_MAX_SHADER_COMPILER_THREADS_KHR
+#define GL_MAX_SHADER_COMPILER_THREADS_KHR 0x91B0
+#endif
+
+// Startup feedback. With a cold driver cache one program can take most of a
+// minute to link, before the engine has a frame to show. openPR06 hands every
+// program to the driver at once where it compiles in parallel
+// (R_ModernGLShaderLibrary_EnableParallelCompile) and polls for completion;
+// each step between items calls this, which keeps the window reading its
+// messages, offers the startup screen a redraw once it exists, and moves the
+// splash's activity bar (idCommon::StartupCheckpoint) until then. The longest
+// gap between checkpoints is logged with the library summary.
+static int rg_modernGLShaderLibraryLastCheckpointMs = 0;
+static int rg_modernGLShaderLibraryMaxCheckpointGapMs = 0;
+
+static void R_ModernGLShaderLibrary_Checkpoint( void ) {
+	const int now = Sys_Milliseconds();
+	if ( rg_modernGLShaderLibraryLastCheckpointMs != 0 ) {
+		rg_modernGLShaderLibraryMaxCheckpointGapMs = Max( rg_modernGLShaderLibraryMaxCheckpointGapMs, now - rg_modernGLShaderLibraryLastCheckpointMs );
+	}
+	rg_modernGLShaderLibraryLastCheckpointMs = now;
+	common->LoadingCheckpoint();
+	common->StartupCheckpoint();
+}
 
 typedef struct modernGLShaderProgramDescriptor_s {
 	modernGLShaderProgramKind_t	kind;
@@ -1433,7 +1462,9 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 		"    return encodedDepth.r + encodedDepth.g * (1.0 / 255.0);\n"
 		"}\n"
 		"float ModernClusterPointReceiverBias(ModernClusterShadowDescriptor descriptor, vec3 normal, vec3 lightDir) {\n"
-		"    float lightCos = clamp(dot(normalize(normal), normalize(lightDir)), MODERN_SHADOW_BIAS_MIN_LIGHT_COS, 1.0);\n"
+		"    vec3 n = dot(normal, normal) > 1e-8 ? normalize(normal) : vec3(0.0, 0.0, 1.0);\n"
+		"    vec3 l = dot(lightDir, lightDir) > 1e-8 ? normalize(lightDir) : vec3(0.0, 0.0, 1.0);\n"
+		"    float lightCos = clamp(dot(n, l), MODERN_SHADOW_BIAS_MIN_LIGHT_COS, 1.0);\n"
 		"    float sinTheta = sqrt(max(1.0 - lightCos * lightCos, 0.0));\n"
 		"    float slopeBias = min(sinTheta / lightCos, MODERN_SHADOW_BIAS_MAX_SLOPE);\n"
 		"    float texelBias = max(descriptor.texelDepthBias.x, 0.0) * (1.0 + slopeBias);\n"
@@ -1447,6 +1478,7 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 		"    uv = uv / max(major, 0.000001) * 0.5 + 0.5;\n"
 		"    int columns = max(int(descriptor.projection.w + 0.5), 1); int tile = int(descriptor.projection.z + 0.5) + face;\n"
 		"    ivec2 atlasSize = textureSize(uModernCurrentPointShadowAtlas, 0); int size = atlasSize.x / columns;\n"
+		"    if (size <= 0) { return vec4(1.0); }\n"
 		"    ivec2 facePixel = clamp(ivec2(uv * float(size)), ivec2(0), ivec2(size - 1));\n"
 		"    ivec2 pixel = ivec2(tile % columns, tile / columns) * size + facePixel;\n"
 		"    // Return the ray through the texel actually read, not the unsnapped\n"
@@ -1461,15 +1493,16 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 		"float ModernClusterComparePoint(ModernClusterShadowDescriptor descriptor, vec3 direction, float depth, vec3 normal, vec3 lightDir) {\n"
 		"    float compareMode = floor(descriptor.policy.w + 0.5);\n"
 		"    if (compareMode <= MODERN_SHADOW_COMPARE_NONE) { return 1.0; }\n"
-		"    float bias = ModernClusterPointReceiverBias(descriptor, normal, lightDir);\n"
+		"    vec3 safeNormal = dot(normal, normal) > 1e-8 ? normalize(normal) : vec3(0.0, 0.0, 1.0);\n"
+		"    float bias = ModernClusterPointReceiverBias(descriptor, safeNormal, lightDir);\n"
 		"    vec4 encoded = ModernClusterShadowFlag(descriptor, MODERN_SHADOW_FLAG_CURRENT_FRAME_MAP) ? ModernClusterCurrentPointDepth(descriptor, direction) : texture(uModernPointShadowAtlas, direction);\n"
 		"    // PCF taps see a different distance on a sloped receiver. Intersect\n"
 		"    // each tap ray with its geometric tangent plane instead of comparing\n"
 		"    // every tap to the centre's radial depth (which causes striping).\n"
-		"    vec3 worldNormal = ModernClusterViewVectorToWorld(normalize(normal));\n"
+		"    vec3 worldNormal = ModernClusterViewVectorToWorld(safeNormal);\n"
 		"    float denominator = dot(worldNormal, direction);\n"
 		"    if (abs(denominator) > 0.05) {\n"
-		"        float planeDepth = dot(normalize(normal), -lightDir) / (denominator * max(descriptor.projection.x, 1.0));\n"
+		"        float planeDepth = dot(safeNormal, -lightDir) / (denominator * max(descriptor.projection.x, 1.0));\n"
 		"        if (planeDepth > 0.0 && planeDepth < 1.0) { depth = planeDepth; }\n"
 		"    }\n"
 		"    float storedDepth = ModernClusterDecodePointDepth(encoded, descriptor);\n"
@@ -1488,14 +1521,19 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 		"    vec3 viewVector = viewPosition - light.positionRadius.xyz;\n"
 		"    float distanceToLight = length(viewVector);\n"
 		"    if (distanceToLight <= 0.00001 || distanceToLight >= pointFar) { return 1.0; }\n"
-		"    float cosTheta = clamp(dot(normalize(normal), normalize(-viewVector)), 0.0, 1.0);\n"
-		"    float offset = descriptor.projection.y * descriptor.freshness.w * length(viewVector) * sqrt(max(1.0 - cosTheta * cosTheta, 0.0));\n"
-		"    viewVector += normalize(normal) * offset;\n"
-		"    float depth = length(viewVector) / pointFar;\n"
-		"    if (depth <= 0.0 || depth >= 1.0) { return 1.0; }\n"
-		"    vec3 direction = normalize(ModernClusterViewVectorToWorld(viewVector));\n"
+		"    vec3 safeNormal = dot(normal, normal) > 1e-8 ? normalize(normal) : vec3(0.0, 0.0, 1.0);\n"
+		"    float cosTheta = clamp(dot(safeNormal, -viewVector / distanceToLight), 0.0, 1.0);\n"
+		"    float offset = descriptor.projection.y * descriptor.freshness.w * distanceToLight * sqrt(max(1.0 - cosTheta * cosTheta, 0.0));\n"
+		"    viewVector += safeNormal * offset;\n"
+		"    float shiftedDist = length(viewVector);\n"
+		"    float depth = shiftedDist / pointFar;\n"
+		"    if (shiftedDist <= 0.00001 || depth <= 0.0 || depth >= 1.0) { return 1.0; }\n"
+		"    vec3 worldVec = ModernClusterViewVectorToWorld(viewVector);\n"
+		"    float worldLen = length(worldVec);\n"
+		"    if (worldLen <= 0.00001) { return 1.0; }\n"
+		"    vec3 direction = worldVec / worldLen;\n"
 		"    vec3 lightDir = -viewVector;\n"
-		"    float shadow = ModernClusterComparePoint(descriptor, direction, depth, normal, lightDir);\n"
+		"    float shadow = ModernClusterComparePoint(descriptor, direction, depth, safeNormal, lightDir);\n"
 		"    float radius = max(descriptor.layoutInfo.z, 0.0);\n"
 		"    if (radius > 0.0) {\n"
 		"        vec3 up = abs(direction.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
@@ -1504,10 +1542,10 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 		"        ivec2 atlasSize = textureSize(uModernPointShadowAtlas, 0);\n"
 		"        float texelScale = ModernClusterShadowFlag(descriptor, MODERN_SHADOW_FLAG_CURRENT_FRAME_MAP) ? descriptor.projection.y : max(descriptor.projection.y, 2.0 / max(float(atlasSize.x), 1.0));\n"
 		"        float tap = texelScale * radius;\n"
-		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent * -0.5 + bitangent * -0.5) * tap), depth, normal, lightDir);\n"
-		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent *  0.5 + bitangent * -0.5) * tap), depth, normal, lightDir);\n"
-		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent * -0.5 + bitangent *  0.5) * tap), depth, normal, lightDir);\n"
-		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent *  0.5 + bitangent *  0.5) * tap), depth, normal, lightDir);\n"
+		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent * -0.5 + bitangent * -0.5) * tap), depth, safeNormal, lightDir);\n"
+		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent *  0.5 + bitangent * -0.5) * tap), depth, safeNormal, lightDir);\n"
+		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent * -0.5 + bitangent *  0.5) * tap), depth, safeNormal, lightDir);\n"
+		"        shadow += ModernClusterComparePoint(descriptor, normalize(direction + (tangent *  0.5 + bitangent *  0.5) * tap), depth, safeNormal, lightDir);\n"
 		"        shadow *= 0.2;\n"
 		"    }\n"
 		"    return shadow * ModernClusterPointTranslucentVisibility(descriptor, direction, depth);\n"
@@ -1762,7 +1800,8 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"    vec4 albedo = texture(uMainTexture, vTexCoord);\n"
 			"    // G-buffer normals are written in GL eye space; the cluster\n"
 			"    // light math runs in the cluster basis (M2)\n"
-			"    vec3 normal = ModernClusterFromEyeSpace(normalize(texture(uGBufferNormal, vTexCoord).xyz * 2.0 - 1.0));\n"
+			"    vec3 rawNormal = texture(uGBufferNormal, vTexCoord).xyz * 2.0 - 1.0;\n"
+			"    vec3 normal = ModernClusterFromEyeSpace(dot(rawNormal, rawNormal) > 1e-8 ? normalize(rawNormal) : vec3(0.0, 0.0, 1.0));\n"
 			"    vec4 material = texture(uGBufferMaterial, vTexCoord);\n"
 			"    vec4 emissiveRecord = texture(uGBufferEmissive, vTexCoord);\n"
 			"    bool pbr = emissiveRecord.a > 0.5;\n"
@@ -1805,7 +1844,7 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"    float exposure = max(uLocalParams.x, 0.25);\n"
 			"    float debugMode = floor(uLocalParams.y + 0.5);\n"
 			"    float overflowPressure = clamp(uLocalParams.w, 0.0, 1.0);\n"
-			"    vec3 pbrIndirect = ModernPBRIndirect(viewPosition, normal, geometricNormal, albedo.rgb, material.r, material.g, material.b, clusterRange);\n"
+			"    vec3 pbrIndirect = pbr ? ModernPBRIndirect(viewPosition, normal, geometricNormal, albedo.rgb, material.r, material.g, material.b, clusterRange) : vec3(0.0);\n"
 			"    vec3 lit = pbr ? ModernPBRSceneColor(pbrIndirect) + lightAccum + ModernPBRSceneColor(emissive) : albedo.rgb * (vec3(0.12) + lightGrid + lightAccum * (0.35 + material.g)) * max(uDebugColor.rgb, vec3(0.0)) * exposure;\n"
 			"    if (!pbr) lit = ModernClassicSceneColor(lit);\n"
 			"    // fog and blend lights are compositing operations, not additive\n"
@@ -1865,22 +1904,23 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"    // cluster basis instead of mixing conventions (M2)\n"
 			"    vec3 clusterPosition = ModernClusterFromEyeSpace(vViewPosition);\n"
 			"    vec3 materialNormal = ModernClusterFromEyeSpace(ModernMaterialNormal());\n"
-			"    float specular = ModernSpecularStrength();\n"
-			"    vec3 pbrData = ModernPBRMaterialData();\n"
-			"    float filteredRoughness = PBRScreenRoughness(pbrData.y, materialNormal);\n"
+			"    vec3 geometricNormal = ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal));\n"
+			"    float specular = pbr ? 0.0 : ModernSpecularStrength();\n"
+			"    vec3 pbrData = pbr ? ModernPBRMaterialData() : vec3(0.04, 0.5, 1.0);\n"
+			"    float filteredRoughness = pbr ? PBRScreenRoughness(pbrData.y, materialNormal) : 0.5;\n"
 			"    if (%d != 0) {\n"
 			"        float threshold = pbr ? max(uMaterialEnhancement.w, 0.001) : max(uLocalParams.x, 0.001);\n"
 			"        texel.a = uPBRIBL.w > 0.5 ? clamp((texel.a - threshold) / max(fwidth(texel.a), 0.0001) + 0.5, 0.0, 1.0) : step(threshold, texel.a);\n"
 			"        if (texel.a <= 0.0) discard;\n"
 			"    }\n"
-			"    vec3 baseColor = pbr ? ModernPBRBaseColor() : texel.rgb * max(uDebugColor.rgb, vec3(0.0));\n"
+			"    vec3 baseColor = pbr ? texel.rgb : texel.rgb * max(uDebugColor.rgb, vec3(0.0));\n"
 			"    vec3 emissive = pbr ? ModernPBREmissiveColor() : ModernEmissiveColor();\n"
 			"    ivec3 grid = ivec3(max(uClusterGrid.grid.xyz, vec3(1.0)));\n"
 			"    vec2 viewport = max(uClusterGrid.viewport.xy, vec2(1.0));\n"
 			"    vec2 normalizedPixel = clamp(gl_FragCoord.xy / viewport, vec2(0.0), vec2(0.999));\n"
 			"    int tileX = clamp(int(floor(normalizedPixel.x * float(grid.x))), 0, grid.x - 1);\n"
 			"    int tileY = clamp(int(floor(normalizedPixel.y * float(grid.y))), 0, grid.y - 1);\n"
-			"    int sliceZ = ModernClusterSliceForDepth(max(clusterPosition.z, ModernClusterLinearDepth(gl_FragCoord.z)));\n"
+			"    int sliceZ = ModernClusterSliceForDepth(clusterPosition.z);\n"
 			"    int clusterIndex = (sliceZ * grid.y + tileY) * grid.x + tileX;\n"
 			"    uvec4 clusterRange = ModernClusterFetchRange(clusterIndex);\n"
 			"    int maxLights = int(max(uClusterGrid.grid.w, 1.0));\n"
@@ -1895,16 +1935,16 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"        bool supported = type == 0 || type == 1 || type == 3;\n"
 			"        float inX = step(light.scissorDepth.x, gl_FragCoord.x) * step(gl_FragCoord.x, light.scissorDepth.z + 1.0);\n"
 			"        float inY = step(light.scissorDepth.y, gl_FragCoord.y) * step(gl_FragCoord.y, light.scissorDepth.w + 1.0);\n"
-		"        float shadowVisibility = ModernClusterShadowVisibility(light, clusterPosition, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)));\n"
+			"        float shadowVisibility = ModernClusterShadowVisibility(light, clusterPosition, geometricNormal);\n"
 			"        float attenuation = 0.0;\n"
-			"        vec3 contribution = pbr ? ModernClusterEvaluatePBRLight(light, clusterPosition, materialNormal, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)), baseColor, pbrData.x, filteredRoughness, pbrData.z, attenuation) : ModernClusterEvaluateLight(light, clusterPosition, materialNormal, specular, ModernMaterialFresnel(), attenuation);\n"
+			"        vec3 contribution = pbr ? ModernClusterEvaluatePBRLight(light, clusterPosition, materialNormal, geometricNormal, baseColor, pbrData.x, filteredRoughness, pbrData.z, attenuation) : ModernClusterEvaluateLight(light, clusterPosition, materialNormal, specular, ModernMaterialFresnel(), attenuation);\n"
 			"        vec3 lightTerm = contribution * inX * inY * shadowVisibility;\n"
 			"        lightAccum += supported ? (pbr ? ModernPBRSceneColor(lightTerm) : lightTerm) : vec3(0.0);\n"
 			"        scannedLights++;\n"
 			"    }\n"
 			"    float lightScale = clamp(0.18 + uLocalParams.y + float(scannedLights) * 0.02, 0.18, 2.5);\n"
 			"    vec4 baked = ModernBakedIrradiance(clusterPosition, materialNormal, pbr);\n"
-			"    vec3 lit = pbr ? ModernPBRSceneColor(ModernPBRIndirectSource(clusterPosition, materialNormal, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)), baseColor, pbrData.x, filteredRoughness, pbrData.z, clusterRange, baked)) + lightAccum + ModernPBRSceneColor(emissive) : baseColor * (lightScale + lightAccum * (0.30 + specular * 0.25)) + emissive;\n"
+			"    vec3 lit = pbr ? ModernPBRSceneColor(ModernPBRIndirectSource(clusterPosition, materialNormal, geometricNormal, baseColor, pbrData.x, filteredRoughness, pbrData.z, clusterRange, baked)) + lightAccum + ModernPBRSceneColor(emissive) : baseColor * (lightScale + lightAccum * (0.30 + specular * 0.25)) + emissive;\n"
 			"    if (!pbr && uMaterialFlags.w == 1.0) lit = baseColor * lightAccum;\n"
 			"    if (!pbr && uMaterialFlags.w == 2.0) lit = texelFetch(uClassicLighting, ivec2(gl_FragCoord.xy), 0).rgb;\n"
 			"    if (!pbr && baked.x >= 0.0) lit += ModernBakedClamp(baseColor * vClassicTint * baked.rgb, baked.w);\n"
@@ -1943,13 +1983,14 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			// transparency from their albedo alpha. World vertices commonly carry
 			// an unset alpha channel, so multiplying it here makes valid
 			// source-alpha PBR surfaces disappear completely.
-			"    vec4 materialColor = pbr ? vec4(ModernPBRBaseColor() * vertexTint.rgb, texel.a) : texel * vertexTint * max(uDebugColor, vec4(0.0));\n"
+			"    vec4 materialColor = pbr ? vec4(texel.rgb * vertexTint.rgb, texel.a) : texel * vertexTint * max(uDebugColor, vec4(0.0));\n"
 			"    vec3 baseColor = materialColor.rgb;\n"
 			"    vec3 clusterPosition = ModernClusterFromEyeSpace(vViewPosition);\n"
 			"    vec3 materialNormal = ModernClusterFromEyeSpace(ModernMaterialNormal());\n"
-			"    float specular = ModernSpecularStrength();\n"
-			"    vec3 pbrData = ModernPBRMaterialData();\n"
-			"    float filteredRoughness = PBRScreenRoughness(pbrData.y, materialNormal);\n"
+			"    vec3 geometricNormal = ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal));\n"
+			"    float specular = pbr ? 0.0 : ModernSpecularStrength();\n"
+			"    vec3 pbrData = pbr ? ModernPBRMaterialData() : vec3(0.04, 0.5, 1.0);\n"
+			"    float filteredRoughness = pbr ? PBRScreenRoughness(pbrData.y, materialNormal) : 0.5;\n"
 			"    vec3 emissive = pbr ? ModernPBREmissiveColor() : ModernEmissiveColor();\n"
 			"    ivec3 grid = ivec3(max(uClusterGrid.grid.xyz, vec3(1.0)));\n"
 			"    int maxLights = int(max(uClusterGrid.grid.w, 1.0));\n"
@@ -1957,7 +1998,7 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"    vec2 normalizedPixel = clamp(gl_FragCoord.xy / viewport, vec2(0.0), vec2(0.999));\n"
 			"    int tileX = clamp(int(floor(normalizedPixel.x * float(grid.x))), 0, grid.x - 1);\n"
 			"    int tileY = clamp(int(floor(normalizedPixel.y * float(grid.y))), 0, grid.y - 1);\n"
-			"    int sliceZ = ModernClusterSliceForDepth(max(clusterPosition.z, ModernClusterLinearDepth(gl_FragCoord.z)));\n"
+			"    int sliceZ = ModernClusterSliceForDepth(clusterPosition.z);\n"
 			"    int clusterIndex = (sliceZ * grid.y + tileY) * grid.x + tileX;\n"
 			"    uvec4 clusterRange = ModernClusterFetchRange(clusterIndex);\n"
 			"    int clusterLightCount = int(min(clusterRange.y, uint(maxLights)));\n"
@@ -1967,12 +2008,12 @@ static void R_ModernGLShaderLibrary_BuildFragmentBody( int glslVersion, modernGL
 			"        if (lightIndex == 0xffffffffu || lightIndex >= uint(max(uClusterGrid.counts.x, 0.0))) { continue; }\n"
 			"        ModernClusterLightRecord light = ModernClusterFetchLight(lightIndex);\n"
 			"        int type = int(floor(light.colorType.w + 0.5));\n"
-		"        float shadowVisibility = ModernClusterShadowVisibility(light, clusterPosition, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)));\n"
+			"        float shadowVisibility = ModernClusterShadowVisibility(light, clusterPosition, geometricNormal);\n"
 			"        float attenuation = 0.0;\n"
-			"        vec3 contribution = pbr ? ModernClusterEvaluatePBRLight(light, clusterPosition, materialNormal, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)), baseColor, pbrData.x, filteredRoughness, pbrData.z, attenuation) : ModernClusterEvaluateLight(light, clusterPosition, materialNormal, specular, ModernMaterialFresnel(), attenuation);\n"
+			"        vec3 contribution = pbr ? ModernClusterEvaluatePBRLight(light, clusterPosition, materialNormal, geometricNormal, baseColor, pbrData.x, filteredRoughness, pbrData.z, attenuation) : ModernClusterEvaluateLight(light, clusterPosition, materialNormal, specular, ModernMaterialFresnel(), attenuation);\n"
 			"        if (type == 0 || type == 1 || type == 3) { lightAccum += pbr ? ModernPBRSceneColor(contribution * shadowVisibility) : contribution * shadowVisibility; }\n"
 			"    }\n"
-			"    vec3 transparentColor = pbr ? ModernPBRSceneColor(ModernPBRIndirect(clusterPosition, materialNormal, ModernClusterFromEyeSpace(ModernSafeNormal(vViewNormal)), baseColor, pbrData.x, filteredRoughness, pbrData.z, clusterRange)) + lightAccum + ModernPBRSceneColor(emissive) : baseColor + lightAccum + emissive;\n"
+			"    vec3 transparentColor = pbr ? ModernPBRSceneColor(ModernPBRIndirect(clusterPosition, materialNormal, geometricNormal, baseColor, pbrData.x, filteredRoughness, pbrData.z, clusterRange)) + lightAccum + ModernPBRSceneColor(emissive) : baseColor + lightAccum + emissive;\n"
 			"    if (!pbr) transparentColor = ModernClassicSceneColor(transparentColor);\n"
 			"    transparentColor = ModernClusterApplyFogAndBlend(transparentColor, clusterRange, clusterLightCount, clusterPosition);\n"
 			"    int pbrDebug = int(floor(uDebugColor.a + 0.5));\n"
@@ -2936,20 +2977,30 @@ static bool R_ModernGLShaderLibrary_ReflectProgram( modernGLShaderProgramInfo_t 
 	}
 
 	glUniformBlockBinding( info.program, static_cast<GLuint>( info.frameBlockIndex ), 0 );
-	if ( info.reflection.usesMainTexture || info.reflection.usesMaterialTextures
-			|| info.reflection.usesSceneDepthTexture || info.reflection.usesShadowTextures
-			|| info.reflection.usesSpecularProbes ) {
-		glUseProgram( info.program );
-		if ( info.reflection.usesMainTexture ) {
+	const bool needsUniformInit =
+		info.reflection.usesMainTexture || info.reflection.usesMaterialTextures
+		|| info.reflection.usesSceneDepthTexture || info.reflection.usesShadowTextures
+		|| info.reflection.usesSpecularProbes
+		|| ( info.reflection.usesMaterialTextureTable && glUniform1ui != NULL )
+		|| ( info.reflection.usesDrawRecords && glUniform1ui != NULL );
+	if ( needsUniformInit ) {
+		R_GLStateCache().UseProgram( info.program );
+		if ( info.reflection.usesMainTexture && info.mainTextureLocation >= 0 ) {
 			glUniform1i( info.mainTextureLocation, 0 );
 		}
-		if ( info.reflection.usesSceneDepthTexture ) {
+		if ( info.reflection.usesSceneDepthTexture && info.sceneDepthTextureLocation >= 0 ) {
 			glUniform1i( info.sceneDepthTextureLocation, 1 );
 		}
 		if ( info.reflection.usesMaterialTextures ) {
-			glUniform1i( info.normalTextureLocation, 1 );
-			glUniform1i( info.specularTextureLocation, 2 );
-			glUniform1i( info.emissiveTextureLocation, 3 );
+			if ( info.normalTextureLocation >= 0 ) {
+				glUniform1i( info.normalTextureLocation, 1 );
+			}
+			if ( info.specularTextureLocation >= 0 ) {
+				glUniform1i( info.specularTextureLocation, 2 );
+			}
+			if ( info.emissiveTextureLocation >= 0 ) {
+				glUniform1i( info.emissiveTextureLocation, 3 );
+			}
 			if ( info.metallicTextureLocation >= 0 ) {
 				glUniform1i( info.metallicTextureLocation, 4 );
 			}
@@ -2961,10 +3012,19 @@ static bool R_ModernGLShaderLibrary_ReflectProgram( modernGLShaderProgramInfo_t 
 			}
 		}
 		if ( info.reflection.usesShadowTextures ) {
-			glUniform1i( shadowAtlasLocation, MODERN_GL_SHADOW_TEXTURE_UNIT_PROJECTED_ATLAS );
-			glUniform1i( pointShadowAtlasLocation, MODERN_GL_SHADOW_TEXTURE_UNIT_POINT_ATLAS );
-			glUniform1i( currentPointShadowAtlasLocation, MODERN_CURRENT_POINT_SHADOW_TEXTURE_UNIT );
-			glUniform1i( glGetUniformLocation( info.program, "uModernLightImageAtlas" ), MODERN_GL_LIGHT_IMAGE_ATLAS_TEXTURE_UNIT );
+			if ( shadowAtlasLocation >= 0 ) {
+				glUniform1i( shadowAtlasLocation, MODERN_GL_SHADOW_TEXTURE_UNIT_PROJECTED_ATLAS );
+			}
+			if ( pointShadowAtlasLocation >= 0 ) {
+				glUniform1i( pointShadowAtlasLocation, MODERN_GL_SHADOW_TEXTURE_UNIT_POINT_ATLAS );
+			}
+			if ( currentPointShadowAtlasLocation >= 0 ) {
+				glUniform1i( currentPointShadowAtlasLocation, MODERN_CURRENT_POINT_SHADOW_TEXTURE_UNIT );
+			}
+			const GLint lightImageAtlasLocation = glGetUniformLocation( info.program, "uModernLightImageAtlas" );
+			if ( lightImageAtlasLocation >= 0 ) {
+				glUniform1i( lightImageAtlasLocation, MODERN_GL_LIGHT_IMAGE_ATLAS_TEXTURE_UNIT );
+			}
 			if ( glUniform1iv != NULL ) {
 				GLint projectedMomentUnits[RENDERER_SHADOW_TEXTURE_MOMENT_COUNT];
 				GLint pointMomentUnits[RENDERER_SHADOW_TEXTURE_MOMENT_COUNT];
@@ -2972,47 +3032,71 @@ static bool R_ModernGLShaderLibrary_ReflectProgram( modernGLShaderProgramInfo_t 
 					projectedMomentUnits[i] = MODERN_GL_SHADOW_TEXTURE_UNIT_PROJECTED_MOMENTS + i;
 					pointMomentUnits[i] = MODERN_GL_SHADOW_TEXTURE_UNIT_POINT_MOMENTS + i;
 				}
-				glUniform1iv( translucentShadowMomentsLocation, RENDERER_SHADOW_TEXTURE_MOMENT_COUNT, projectedMomentUnits );
-				glUniform1iv( pointTranslucentShadowMomentsLocation, RENDERER_SHADOW_TEXTURE_MOMENT_COUNT, pointMomentUnits );
+				if ( translucentShadowMomentsLocation >= 0 ) {
+					glUniform1iv( translucentShadowMomentsLocation, RENDERER_SHADOW_TEXTURE_MOMENT_COUNT, projectedMomentUnits );
+				}
+				if ( pointTranslucentShadowMomentsLocation >= 0 ) {
+					glUniform1iv( pointTranslucentShadowMomentsLocation, RENDERER_SHADOW_TEXTURE_MOMENT_COUNT, pointMomentUnits );
+				}
 			}
-			glUniform4f( shadowResourceStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
-			glUniform4f( shadowSamplerStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
-			glUniform4f( shadowMomentStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
+			if ( shadowResourceStateLocation >= 0 ) {
+				glUniform4f( shadowResourceStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
+			}
+			if ( shadowSamplerStateLocation >= 0 ) {
+				glUniform4f( shadowSamplerStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
+			}
+			if ( shadowMomentStateLocation >= 0 ) {
+				glUniform4f( shadowMomentStateLocation, 0.0f, 0.0f, 0.0f, 0.0f );
+			}
 		}
-		if ( info.reflection.usesSpecularProbes ) {
+		if ( info.reflection.usesSpecularProbes && info.specularProbeAtlasLocation >= 0 ) {
 			glUniform1i( info.specularProbeAtlasLocation, MODERN_SPECULAR_PROBE_ATLAS_TEXTURE_UNIT );
 		}
 		if ( usesBakedGrid ) {
 			// Texture-table variants alias these to the table elements that already
 			// name units 4 and 7-9, so their lookups return -1 and the calls do nothing.
-			glUniform1i( glGetUniformLocation( info.program, "uClassicLighting" ), 4 );
-			glUniform1i( glGetUniformLocation( info.program, "uBakedIrradiance" ), 7 );
-			glUniform1i( glGetUniformLocation( info.program, "uBakedVisibility" ), 8 );
-			glUniform1i( glGetUniformLocation( info.program, "uBakedRelocation" ), 9 );
+			const GLint classicLightingLocation = glGetUniformLocation( info.program, "uClassicLighting" );
+			const GLint bakedIrradianceLocation = glGetUniformLocation( info.program, "uBakedIrradiance" );
+			const GLint bakedVisibilityLocation = glGetUniformLocation( info.program, "uBakedVisibility" );
+			const GLint bakedRelocationLocation = glGetUniformLocation( info.program, "uBakedRelocation" );
+			if ( classicLightingLocation >= 0 ) {
+				glUniform1i( classicLightingLocation, 4 );
+			}
+			if ( bakedIrradianceLocation >= 0 ) {
+				glUniform1i( bakedIrradianceLocation, 7 );
+			}
+			if ( bakedVisibilityLocation >= 0 ) {
+				glUniform1i( bakedVisibilityLocation, 8 );
+			}
+			if ( bakedRelocationLocation >= 0 ) {
+				glUniform1i( bakedRelocationLocation, 9 );
+			}
 		}
 
-		if ( info.reflection.usesMaterialTextureTable && glUniform1iv != NULL ) {
+		if ( info.reflection.usesMaterialTextureTable && info.materialTextureTableLocation >= 0 && glUniform1iv != NULL ) {
 			GLint tableUnits[MATERIAL_RESOURCE_TABLE_TEXTURE_ARRAY_CAPACITY];
 			for ( int i = 0; i < MATERIAL_RESOURCE_TABLE_TEXTURE_ARRAY_CAPACITY; ++i ) {
 				tableUnits[i] = i;
 			}
 			glUniform1iv( info.materialTextureTableLocation, MATERIAL_RESOURCE_TABLE_TEXTURE_ARRAY_CAPACITY, tableUnits );
 		}
-		glUseProgram( 0 );
-	}
-	if ( info.reflection.usesMaterialTextureTable && glUniform1ui != NULL ) {
-		glUseProgram( info.program );
-		glUniform1ui( info.textureTableModeLocation, 0 );
-		if ( glUniform4ui != NULL ) {
-			glUniform4ui( info.textureIndicesLocation, 0, 0, 0, 0 );
+		if ( info.reflection.usesMaterialTextureTable && glUniform1ui != NULL ) {
+			if ( info.textureTableModeLocation >= 0 ) {
+				glUniform1ui( info.textureTableModeLocation, 0 );
+			}
+			if ( info.textureIndicesLocation >= 0 && glUniform4ui != NULL ) {
+				glUniform4ui( info.textureIndicesLocation, 0, 0, 0, 0 );
+			}
 		}
-		glUseProgram( 0 );
-	}
-	if ( info.reflection.usesDrawRecords && glUniform1ui != NULL ) {
-		glUseProgram( info.program );
-		glUniform1ui( info.drawRecordModeLocation, 0 );
-		glUniform1ui( info.drawRecordCountLocation, 0 );
-		glUseProgram( 0 );
+		if ( info.reflection.usesDrawRecords && glUniform1ui != NULL ) {
+			if ( info.drawRecordModeLocation >= 0 ) {
+				glUniform1ui( info.drawRecordModeLocation, 0 );
+			}
+			if ( info.drawRecordCountLocation >= 0 ) {
+				glUniform1ui( info.drawRecordCountLocation, 0 );
+			}
+		}
+		R_GLStateCache().UseProgram( 0 );
 	}
 	return true;
 }
@@ -3166,8 +3250,15 @@ static bool R_ModernGLShaderLibrary_BeginProgram( int glslVersion, modernGLShade
 	static const int fragmentSourceSize = 131072;
 	idTempArray<char> fragmentSourceStorage( fragmentSourceSize );
 	char *fragmentSource = fragmentSourceStorage.Ptr();
+	vertexSource[0] = '\0';
+	fragmentSource[0] = '\0';
 	R_ModernGLShaderLibrary_BuildVertexSource( glslVersion, kind, vertexSource, sizeof( vertexSource ) );
 	R_ModernGLShaderLibrary_BuildFragmentSource( glslVersion, kind, fragmentSource, fragmentSourceSize );
+	if ( vertexSource[0] == '\0' || fragmentSource[0] == '\0' ) {
+		common->Warning( "Modern GL shader source generation failed for '%s'", programContext );
+		rg_modernGLShaderLibraryStats.failedProgramCount++;
+		return false;
+	}
 
 	const GLenum stages[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
 	const char *sources[2] = { vertexSource, fragmentSource };
@@ -3350,7 +3441,7 @@ static void R_ModernGLShaderLibrary_WaitForPrograms( const modernGLPendingProgra
 			if ( complete != GL_FALSE ) {
 				break;
 			}
-			common->LoadingCheckpoint();
+			R_ModernGLShaderLibrary_Checkpoint();
 			std::this_thread::sleep_for( std::chrono::milliseconds( 2 ) );
 		}
 	}
@@ -3381,6 +3472,9 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 	// otherwise pays for all of them on the first launch after an update.
 	const bool allVersions = r_rendererShaderAllGLSLVersions.GetBool();
 	const int startMsec = Sys_Milliseconds();
+	rg_modernGLShaderLibraryLastCheckpointMs = 0;
+	rg_modernGLShaderLibraryMaxCheckpointGapMs = 0;
+	R_ModernGLShaderLibrary_Checkpoint();
 	const bool parallel = !allVersions && R_ModernGLShaderLibrary_EnableParallelCompile();
 	common->Printf( "Modern GL shader library: compiling %d programs (GLSL %d%s%s); a cold driver cache can take a while\n",
 		allVersions ? MODERN_GL_SHADER_PROGRAM_KIND_COUNT * versionCount : MODERN_GL_SHADER_PROGRAM_KIND_COUNT,
@@ -3390,9 +3484,7 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 		for ( int i = 0; i < versionCount; ++i ) {
 			for ( int kind = 0; kind < MODERN_GL_SHADER_PROGRAM_KIND_COUNT; ++kind ) {
 				R_ModernGLShaderLibrary_CreateProgram( versions[i], static_cast<modernGLShaderProgramKind_t>( kind ) );
-				// A cold driver cache spends seconds per program; keep the window
-				// reading its messages (nothing redraws here).
-				common->LoadingCheckpoint();
+				R_ModernGLShaderLibrary_Checkpoint();
 			}
 		}
 	} else {
@@ -3406,7 +3498,7 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 		for ( int kind = 0; kind < MODERN_GL_SHADER_PROGRAM_KIND_COUNT; ++kind ) {
 			started[kind] = R_ModernGLShaderLibrary_BeginProgram( versions[topVersion],
 				static_cast<modernGLShaderProgramKind_t>( kind ), pending[kind] );
-			common->LoadingCheckpoint();
+			R_ModernGLShaderLibrary_Checkpoint();
 		}
 		if ( parallel ) {
 			R_ModernGLShaderLibrary_WaitForPrograms( pending, started, MODERN_GL_SHADER_PROGRAM_KIND_COUNT );
@@ -3422,7 +3514,7 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 				} else {
 					linked = R_ModernGLShaderLibrary_CreateProgram( versions[i], static_cast<modernGLShaderProgramKind_t>( kind ) );
 				}
-				common->LoadingCheckpoint();
+				R_ModernGLShaderLibrary_Checkpoint();
 				if ( linked ) {
 					if ( i != versionCount - 1 ) {
 						rg_modernGLShaderLibraryStats.fallbackProgramCount++;
@@ -3443,14 +3535,16 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 	}
 	rg_modernGLShaderLibraryStats.compileMilliseconds = Sys_Milliseconds() - startMsec;
 	common->Printf(
-		"Modern GL shader library: built %d programs (%s, %d fallbacks, %d failures) in %d ms (slowest %s, %d ms)\n",
+		"Modern GL shader library: built %d programs (%s, %d fallbacks, %d failures) in %d ms (slowest %s, %d ms; %s compile, longest wait between startup checkpoints %d ms)\n",
 		rg_modernGLShaderLibraryStats.programCount,
 		allVersions ? "every GLSL version" : ( parallel ? "drawn version, in parallel" : "drawn version" ),
 		rg_modernGLShaderLibraryStats.fallbackProgramCount,
 		rg_modernGLShaderLibraryStats.failedProgramCount,
 		rg_modernGLShaderLibraryStats.compileMilliseconds,
 		rg_modernGLShaderLibraryStats.slowestProgramName[0] ? rg_modernGLShaderLibraryStats.slowestProgramName : "none",
-		rg_modernGLShaderLibraryStats.slowestProgramMilliseconds );
+		rg_modernGLShaderLibraryStats.slowestProgramMilliseconds,
+		parallel ? "parallel" : "blocking",
+		rg_modernGLShaderLibraryMaxCheckpointGapMs );
 
 	if ( rg_modernGLShaderLibraryStats.programCount > 0
 		&& rg_modernGLShaderLibraryStats.failedProgramCount == 0
@@ -3466,8 +3560,11 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 
 void R_ModernGLShaderLibrary_Shutdown( void ) {
 	for ( int i = 0; i < rg_modernGLShaderProgramCount; ++i ) {
-		if ( rg_modernGLShaderPrograms[i].program != 0 && glDeleteProgram != NULL ) {
-			glDeleteProgram( rg_modernGLShaderPrograms[i].program );
+		if ( rg_modernGLShaderPrograms[i].program != 0 ) {
+			if ( glConfig.isInitialized && glDeleteProgram != NULL ) {
+				glDeleteProgram( rg_modernGLShaderPrograms[i].program );
+			}
+			R_GLStateCache().NotifyProgramDeleted( rg_modernGLShaderPrograms[i].program );
 		}
 	}
 	memset( rg_modernGLShaderPrograms, 0, sizeof( rg_modernGLShaderPrograms ) );
@@ -3654,11 +3751,11 @@ bool RendererModernGLShaderLibrary_RunSelfTest( void ) {
 	GLint savedProgram = 0, savedUnit = 0;
 	glGetIntegerv( GL_CURRENT_PROGRAM, &savedProgram );
 	glGetUniformiv( fogProgram->program, pointSampler, &savedUnit );
-	glUseProgram( fogProgram->program );
+	R_GLStateCache().UseProgram( fogProgram->program );
 	glUniform1i( pointSampler, 0 );
 	const bool rejectedAlias = !R_ModernGLShaderLibrary_SamplerTypesCompatible( fogProgram->program, false );
 	glUniform1i( pointSampler, savedUnit );
-	glUseProgram( savedProgram );
+	R_GLStateCache().UseProgram( static_cast<GLuint>( savedProgram ) );
 	if ( !rejectedAlias ) {
 		common->Printf( "RendererModernGLShaderLibrary self-test failed: conflicting sampler negative control accepted\n" );
 		return false;

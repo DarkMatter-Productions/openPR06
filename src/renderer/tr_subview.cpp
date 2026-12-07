@@ -270,7 +270,14 @@ bool R_PreciseCullSurface( const drawSurf_t *drawSurf, idBounds &ndcBounds ) {
 	idVec3 localView;
 	idFixedWinding w;
 
+	if ( drawSurf == NULL || drawSurf->geo == NULL || drawSurf->space == NULL ) {
+		return true;
+	}
+
 	tri = drawSurf->geo;
+	if ( tri->numVerts <= 0 || tri->numIndexes < 3 || tri->indexes == NULL ) {
+		return true;
+	}
 
 	pointAnd = (unsigned int)~0;
 
@@ -978,8 +985,8 @@ bool R_GenerateSubViews( void ) {
 	// a subview starts as a copy of its parent; its own sky is set below
 	tr.viewDef->skyboxSubview = NULL;
 
-	// for testing the performance hit
-	if ( r_skipSubviews.GetBool() ) {
+	// for testing the performance hit, or when no surface in this view has a subview
+	if ( r_skipSubviews.GetBool() || !tr.viewDef->hasSubviewSurfaces ) {
 		return false;
 	}
 

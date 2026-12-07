@@ -561,6 +561,9 @@ void Sys_AsyncThread( void ) {
 		}
 
 		usleep( 1000 );
+		if ( Sys_IsCurrentThreadStopRequested() ) {
+			return;
+		}
 
 		const int previousTicNumber = com_ticNumber;
 		common->Async();

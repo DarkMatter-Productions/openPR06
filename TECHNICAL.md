@@ -211,7 +211,7 @@ Important options:
 
 - `r_useLightGrid 1` — enable the indirect-diffuse light-grid pass when grid data is present (default `1`)
 - `r_showLightGrid 0..3` — visualize probe placement by area
-- `r_forceAmbient <value>` — lift the final scene toward a minimum brightness floor
+- `r_forceAmbient <value>` — add one shadowless ambient light of that level (0..1) over the whole map; surfaces keep their colour and detail
 - `r_lightGridBakeWorkers` — control CPU worker count during baking
 - `r_lightGridBakeAsyncReadback 0|1` — enable async GPU readback when supported
 - `r_lightGridBakeMemoryMB` — cap transient bake memory usage

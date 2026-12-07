@@ -86,7 +86,7 @@ const PointerPicture* Picture( pointerCursor_t shape, float unit ) {
 } // namespace
 
 void UI_DrawPointerCursor( pointerCursor_t shape, float x, float y, float frameWidth, float frameHeight, float unit ) {
-	if ( !( frameWidth > 0 ) || !( frameHeight > 0 ) || !( unit > 0 ) || !std::isfinite( x ) || !std::isfinite( y ) ||
+	if ( declManager == NULL || renderSystem == NULL || !( frameWidth > 0 ) || !( frameHeight > 0 ) || !( unit > 0 ) || !std::isfinite( x ) || !std::isfinite( y ) ||
 			!std::isfinite( unit ) ) {
 		return;
 	}
