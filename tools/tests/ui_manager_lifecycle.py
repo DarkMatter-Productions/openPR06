@@ -33,6 +33,8 @@ SUPPORT = r'''
 static unsigned nativePublicationInvalidations=0;
 bool openQ4_UpdateInitialization(){return false;}
 void RetainedUI_PrecacheModelWorlds(){}
+// openPR06: PointerCursor.h; Shutdown drops the pointer pictures (#82).
+void UI_ShutdownPointerCursor(){}
 namespace openq4 { void NativeInputBeforeUiChange(std::uint64_t,std::uint64_t) noexcept {++nativePublicationInvalidations;} }
 using ID_TIME_T = long long;
 // FileSystem.h: these stamps are all loose-file times

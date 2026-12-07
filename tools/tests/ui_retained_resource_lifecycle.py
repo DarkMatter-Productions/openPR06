@@ -397,8 +397,11 @@ def main():
         'void RetainedUI_Shutdown()',
     )
     variant = (ROOT / 'src/ui/retained/InterfaceVariant.h').read_text(encoding='utf-8').replace('#pragma once', '')
+    # openPR06: RetainedUI.h takes the event payload from RetainedUIInput.h (f56c2c199).
+    input_header = (ROOT / 'src/ui/RetainedUIInput.h').read_text(encoding='utf-8').replace('#pragma once', '')
     code = (SUPPORT.replace('namespace openq4::ui {', variant + '\nnamespace openq4::ui {', 1) +
-            header.replace('#pragma once', '').replace('#include "retained/DocumentEdit.h"', '').replace('#include "retained/InterfaceVariant.h"', '') +
+            header.replace('#pragma once', '').replace('#include "retained/DocumentEdit.h"', '').replace('#include "retained/InterfaceVariant.h"', '')
+            .replace('#include "RetainedUIInput.h"', input_header) +
             view + globals_source + HELPERS)
     code += '\n'.join(function_body(source, signature) for signature in signatures) + MAIN
     compiler = next((found for name in ('clang++', 'g++', 'c++') if (found := shutil.which(name))), None)
