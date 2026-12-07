@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "../framework/Session.h"
 #include "RetainedUI.h"
 #include "RetainedHud.h"
+#include "PointerCursor.h"
 #include <algorithm>
 #include <limits>
 #include <cstring>
@@ -938,6 +939,7 @@ void idUserInterfaceManagerLocal::Shutdown() {
 		delete allocations[ allocations.Num() - 1 ];
 	}
 	RetainedUI_Shutdown();
+	UI_ShutdownPointerCursor();
 	dc.Shutdown();
 }
 
