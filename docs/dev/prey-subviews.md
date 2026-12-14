@@ -64,8 +64,12 @@ Rules that follow from retail and are easy to break:
   crescent from behind and to one side. `R_PreyDeformPortal` runs it as retail
   does, when the model is instantiated for a view: in the md5 surface update
   for the glow portal, and for a box portal's static model in a per-entity copy
-  made each frame (`idRenderModelStatic::InstantiateDynamicModel`, as retail's
-  `sub_6b4810`). `r_skipDeformations 1` turns it off, as in retail.
+  (`idRenderModelStatic::InstantiateDynamicModel`, as retail's `sub_6b4810`).
+  Retail builds both again when the entity's callback reports a change, which
+  a portal's `SixtyHertzCallback` does every 16 ms of game time.
+  `R_EntityDefDynamicModel` builds a portal's model again every frame instead,
+  static or md5, so the deform follows the eye between tics and while the
+  entity doesn't update. `r_skipDeformations 1` turns it off, as in retail.
 
 Two deliberate differences from retail:
 
