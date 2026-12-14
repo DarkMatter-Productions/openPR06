@@ -173,6 +173,7 @@ public:
 
 
 	// Overridden Methods
+	virtual void		SavePersistantInfo( void );
 	virtual void		RestorePersistantInfo( void );
 	virtual void		SquishedByDoor(idEntity *door);
 	virtual void		Init();

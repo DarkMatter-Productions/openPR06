@@ -276,10 +276,22 @@ void hhPlayer::Spawn( void ) {
 	PrecacheWeaponWheel();
 }
 
+void hhPlayer::SavePersistantInfo( void ) {
+	idPlayer::SavePersistantInfo();
+	gameLocal.persistentPlayerInfo[ entityNumber ].SetInt( "wheel_previous_weapon", wheelPreviousWeapon );
+}
+
 void hhPlayer::RestorePersistantInfo( void ) {
 	int num;
 
 	idPlayer::RestorePersistantInfo();
+
+	if ( !gameLocal.isMultiplayer ) {
+		const int savedWheelPrev = spawnArgs.GetInt( "wheel_previous_weapon", "-1" );
+		if ( savedWheelPrev >= 0 && savedWheelPrev < MAX_WEAPONS && ( inventory.weapons & ( 1 << savedWheelPrev ) ) != 0 ) {
+			wheelPreviousWeapon = savedWheelPrev;
+		}
+	}
 
 	// Update persistent amoo maximums
 	num = GetWeaponNum("weaponobj_soulstripper");

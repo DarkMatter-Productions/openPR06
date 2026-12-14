@@ -1417,8 +1417,8 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 		assert(!ent->fl.clientEntity); //HUMANHEAD rww
 
-		// if the entity is not the right type
-		if ( !typeInfo || ent->GetType()->typeNum != typeNum || ent->entityDefNumber != entityDefNumber ) {
+		// if the entity is not the right type or spawn instance
+		if ( !typeInfo || spawnId != spawnIds[ ent->entityNumber ] || ent->GetType()->typeNum != typeNum || ent->entityDefNumber != entityDefNumber ) {
 			// should never happen - it does though. with != entityDefNumber only?
 #ifdef _HH_NET_DEBUGGING //HUMANHEAD rww
 			common->Warning( "entity '%s' is not the right type %p 0x%d 0x%x 0x%x 0x%x", ent->GetName(), typeInfo, ent->GetType()->typeNum, typeNum, ent->entityDefNumber, entityDefNumber );

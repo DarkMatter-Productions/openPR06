@@ -799,7 +799,7 @@ void hhTarget_Autosave::Event_Activate(idEntity *activator) {
 
 	idStr saveName = va( common->GetLanguageDict()->GetString( "#str_00838" ), desc );
 	//HUMANHEAD PCF mdl 05/05/06 - Changed ' to " to avoid problems when saves contained '
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "savegame \"%s\"", saveName.c_str() ) );
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "savegame \"%s\"\n", saveName.c_str() ) );
 }
 
 

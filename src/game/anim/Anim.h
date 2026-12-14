@@ -255,6 +255,10 @@ public:
 	size_t					Allocated( void ) const;
 	size_t					Size( void ) const { return sizeof( *this ) + Allocated(); };
 	bool					LoadAnim( const char *filename );
+	bool					TryLoadGeneratedAnim( const char *filename );
+	bool					ParseFromBuffer( const char *buffer, int length, const char *filename, idList<idStr> &outJointNames );
+	void					FinalizeParsedJointNames( const idList<idStr> &jointNames );
+	void					WriteGeneratedAnimIfEnabled( const char *filename ) const;
 
 	void					IncreaseRefs( void ) const;
 	void					DecreaseRefs( void ) const;
@@ -702,6 +706,7 @@ public:
 
 	void						Shutdown( void );
 	idMD5Anim *					GetAnim( const char *name );
+	void						PrefetchAnimsParallel( const idList<idStr> &filenames );
 	void						ReloadAnims( void );
 	int							ReloadGeneratedCacheAnims( void );
 	void						ListAnims( void ) const;

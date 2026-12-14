@@ -827,6 +827,23 @@ bool hhPlayerView::VRView( idUserInterface *hud, const renderView_t *view, const
 	const idMaterial *whiteMaterial = declManager->FindMaterial( "_white" );
 	vrAimMarker_t aimMarker;
 	vrAimMarked = GetVRAimMarker( frame, headOrigin, weaponHeld, weaponOrigin, weaponAxis, aimMarker );
+	const bool drawAimMarker = !frame.menuPointer && !frame.menuUp && vrAimMarked;
+	const int pointing = frame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT;
+	const bool pointerValid = frame.menuPointer && frame.aim[pointing].valid;
+	idVec3 pointerHand( vec3_origin ), pointerForward( vec3_origin ), pointerEnd( vec3_origin );
+	if ( pointerValid ) {
+		const idVec3 headCorrection = VR_HeadOffsetCorrection( frame );
+		vrPose_t handPose = frame.aim[pointing];
+		handPose.origin += headCorrection;
+		idMat3 handAxis, endAxis;
+		VR_PoseToWorld( handPose, vec3_origin, trackingYaw, pointerHand, handAxis );
+		pointerHand = eyeOrigin + pointerHand * eyeAxis;
+		pointerForward = handAxis[0] * eyeAxis;
+		vrPose_t end = handPose;
+		end.origin = frame.menuPointerEnd + headCorrection;
+		VR_PoseToWorld( end, vec3_origin, trackingYaw, pointerEnd, endAxis );
+		pointerEnd = eyeOrigin + pointerEnd * eyeAxis;
+	}
 	const int aimLaser = frame.aimLaser;
 	const float zoomScale = VRZoomScale();
 	const float vignette = VRComfortVignette( trackingYaw );
@@ -880,8 +897,11 @@ bool hhPlayerView::VRView( idUserInterface *hud, const renderView_t *view, const
 			}
 		}
 		VR_DrawComfortVignette( lensView, headAxis[0], vignette, vignette > 0.01f ? whiteMaterial : NULL );
-		if ( vrAimMarked ) {
+		if ( drawAimMarker ) {
 			VR_DrawAimMarker( eyeView, aimMarker, aimLaser, whiteMaterial );
+		}
+		if ( pointerValid ) {
+			VR_DrawPointerBeam( eyeView, pointerHand, pointerForward, pointerEnd, frame.menuPointerHit, whiteMaterial );
 		}
 		if ( viewEffects ) {
 			ScreenFade();

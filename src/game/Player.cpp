@@ -1059,6 +1059,12 @@ void idPlayer::Init( void ) {
 	SetupWeaponEntity();
 	currentWeapon = -1;
 	previousWeapon = -1;
+	if ( !gameLocal.isMultiplayer ) {
+		const int savedPrev = spawnArgs.GetInt( "previous_weapon", "-1" );
+		if ( savedPrev >= 0 && savedPrev < MAX_WEAPONS && ( inventory.weapons & ( 1 << savedPrev ) ) != 0 && savedPrev != idealWeapon ) {
+			previousWeapon = savedPrev;
+		}
+	}
 
 	idealLegsYaw = 0.0f;
 	legsYaw = 0.0f;
@@ -2035,6 +2041,7 @@ void idPlayer::SavePersistantInfo( void ) {
 	inventory.GetPersistantData( playerInfo );
 	playerInfo.SetInt( "health", health );
 	playerInfo.SetInt( "current_weapon", currentWeapon );
+	playerInfo.SetInt( "previous_weapon", previousWeapon );
 	playerInfo.SetInt( "max_ammo_energy", spawnArgs.GetInt( "max_ammo_energy" ) );	//HUMANHEAD bjk: possibly unneeded but def works with it in
 }
 
