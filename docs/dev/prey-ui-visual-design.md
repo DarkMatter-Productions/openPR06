@@ -784,9 +784,10 @@ brightens without sliding, and ambient rotation stops.
 
 | Screen | Composition |
 | --- | --- |
-| Home, out of game | Portal rim at the leading edge; stars, Sphere and sun, Earth's limb (painted layers today, the 3D bodies of section 12.2 once built); wordmark; arc with New Game, Load Game, MultiPrey, Options, Exit (and Resume Game when a recent save exists); bottom bar with Updates, Credits, Mods |
+| Home, out of game | Portal rim at the leading edge; stars, Sphere and sun, Earth's limb (painted layers today, the 3D bodies of section 12.2 once built); wordmark; arc with Single Player (stock `ui_retained 0`: New Game), Load Game, MultiPrey, Options, Exit (and Resume Game when a recent save exists); bottom bar with Updates, Credits, Mods |
 | Home, in game | Same backdrop; Resume Game, Quit Game, Save Game, Load Game, Options, Exit; bottom bar with Credits only |
-| New Game | Small frame: title bar "Start a New Game", heading "Choose Skill", Tommy's portrait (110x110 u), Normal and Cherokee buttons (Cherokee is the harder "wicked" mode, drawn at 0.30 and inert until unlocked; Casino appears after the Roadhouse), a description on hover, bottom title "Return to Main Menu" |
+| Single Player (retained) | Full page (`guis/menu/singleplayer.rui`) with two top tabs — New Game (Tommy's portrait, Campaign Progress card, Normal / unlocked Cherokee / unlocked Casino buttons, and a live mode description panel) and Chapters (22-chapter campaign table with autosave/fresh-start/locked indicators, 4:3 levelshot preview with locked veil, optional Normal/Cherokee fresh-start switch, and Start Chapter) |
+| New Game (stock) | Small frame: title bar "Start a New Game", heading "Choose Skill", Tommy's portrait (110x110 u), Normal and Cherokee buttons (Cherokee is the harder "wicked" mode, drawn at 0.30 and inert until unlocked; Casino appears after the Roadhouse), a description on hover, bottom title "Return to Main Menu" |
 | Load Game | Full page: a three-column list (Name, Date, Time) in a framed table beside a level-shot frame, Time Played, Load and Delete buttons |
 | Save Game | Full page: the same list, a captioned name field and one 145x25 u Save button |
 | MultiPrey | Full page with top tabs Player Settings, Create Server and Find Servers; Player Settings has Player Name, Data Rate and Auto Weapon Switch rows over the player-model picker (openPR06 hides the stock Game Key Status row); Find Servers holds a server table (status icons, Server, Players, Ping, Type, Map), Quick Refresh, Refresh All, Internet/LAN segments, a details panel with side tabs, PunkBuster state, Join Game |
@@ -1947,8 +1948,9 @@ by a script from this specification and committed.
 
 | Document | Presents | Holds |
 | --- | --- | --- |
-| `guis/menu/title.rui` | Home, out of game | The arc of hooks with Resume Game (while a save exists), New Game, Load Game, MultiPrey, Options and Exit; the bottom bar with Updates, Credits and Mods; the New Game, Mods and Exit frames |
+| `guis/menu/title.rui` | Home, out of game | The arc of hooks with Resume Game (while a save exists), Single Player, Load Game, MultiPrey, Options and Exit; the bottom bar with Updates, Credits and Mods; the Mods and Exit frames |
 | `guis/menu/pause.rui` | Home, in a single-player game | Resume Game, Quit Game, Save Game, Load Game, Options and Exit; the bottom bar with Credits; the Quit Game and Exit frames |
+| `guis/menu/singleplayer.rui` | Single Player, from the title | New Game and Chapters top tabs: Tommy's portrait, Campaign Progress summary card, skill buttons (Normal, Cherokee, Casino) with live mode description, and a 22-chapter campaign table with 4:3 levelshot preview, autosave/fresh-start/locked status, fresh-start difficulty switch and Start Chapter |
 | `guis/menu/loadgame.rui` | Load Game, from either home | The saves table (Name, Date, Time), the selected save's picture, date, time and Time Played, Load and Delete, and their confirmations |
 | `guis/menu/savegame.rui` | Save Game, from the pause | The saves table, the name field, Save, the overwrite confirmation and the refusal notice |
 | `guis/menu/restartmenu.rui` | The death screen | The frame with Load, Restart and Main Menu and the line under each that says what it does |
@@ -1986,9 +1988,12 @@ the entrance, when `Main_Menu` shows.
   stock navigation would show (`Main_Menu::visible`): from the end of the
   portal opening at 500 ms, and whenever no stock page is up. The home fades
   in over 100 ms with the backdrop.
-- New Game, Mods, Exit and Quit Game are frames of the home documents. They
-  grow from the bottom bar as section 8 records, and the navigation and
-  bottom bar hide while one is open.
+- Mods, Exit and Quit Game are frames of the home documents. They grow from the
+  bottom bar as section 8 records, and the navigation and bottom bar hide while
+  one is open.
+- Single Player is a full-page document of its own (`guis/menu/singleplayer.rui`,
+  below), reached from Single Player on the title arc (slot 2, bar length 172 u)
+  or the console commands `campaignMenu` and `campaignSelect prey [chapters]`.
 - Load Game, Save Game and Credits are documents of their own (below).
 - Options is a document of its own (below).
 - MultiPrey is a document of its own (below).
@@ -2116,8 +2121,10 @@ Game portraits, the save previews and the map shots.
   or with the opaque-backing option) a pop-up has only what the stock one
   had. The stock screens soften nothing; this is the retained interface's
   addition.
-- A New Game skill shows its portrait and description while it is lit, as the
-  stock rollovers do. Cherokee is drawn unavailable until `g_nightmare` is
+- On Single Player's New Game tab, hovering or focusing a skill button updates
+  Tommy's portrait and mode description via the document's `detail` subject
+  (`sp.skillPreview`) without overlapping controls. Cherokee is drawn
+  unavailable with a padlock glyph and an unlock note until `g_nightmare` is
   set; Casino appears once `g_roadhouseCompleted` is.
 - Sounds are the stock ones, named by the documents' events: `clickin` on a
   press, `cancel` on No, `slideinsmall` and `slideoutsmall` as a frame grows
@@ -2169,8 +2176,9 @@ actions', the stock buttons' at textscale 0.4 (0.36 on the Options page).
   page's other prompts at its trailing end. In a small frame Back's glyph
   stands 8 u in from the bar's left end, as Select ends 8 u in from its
   right. Return to Main Menu is drawn at
-  the Options page's 0.30 wherever prompts share its bar. New Game, Mods,
-  Exit and Quit Game carry Select; Save Game and MultiPrey carry Accept; Load
+  the Options page's 0.30 wherever prompts share its bar. Mods,
+  Exit and Quit Game carry Select; Single Player, Save Game and MultiPrey carry
+  Accept; Load
   Game carries Accept and, for a controller while a save is chosen, the west
   button's Delete, which gives way while Accept names Delete itself; Credits
   carries Back's glyph alone. Options keeps its own bar (below).
@@ -2182,6 +2190,41 @@ actions', the stock buttons' at textscale 0.4 (0.36 on the Options page).
   their buttons, field or single action say what Enter and Escape do.
 - Captures: `testPromptDevice controller|desktop|touch` stands in for the
   device until the next real input, and `in_promptStyle` forces the family.
+
+#### Single Player
+
+A full page on the Options/MultiPrey 0.50 body (`tools/ui/retained_singleplayer.py`,
+`guis/menu/singleplayer.rui`), reached from Single Player on the title arc
+(`BeginRetainedPage("singlePlayer")`) or directly on its Chapters tab
+(`campaignSelect prey chapters` / `campaignMenu chapters`). It grows from the
+bottom bar over the stock menu's 3D backdrop as Load Game, MultiPrey and Options
+do, hiding the wordmark and swinging the portal view in (`retainedCover_page`),
+and carries two top tabs at 65,35 (245x20 u each) over the 570x370 u tab book at
+25,55, paged by Q/E or the controller bumpers:
+
+- **New Game.** Left column: Tommy's 176x176 u portrait in a picture frame
+  (`tommy`, `tommy_wicked`, `tommy_casino`, swapped cleanly by `sp.skillPreview`)
+  over a steel-glass Campaign Progress card showing chapters reached (`X / 22`),
+  a 22-segment progress ladder, and the furthest reached chapter's 4:3
+  thumbnail and name. Right column: Choose Skill header bar (`text_titlebar`),
+  3-slice skill buttons (Normal, Cherokee with a vector padlock while
+  `g_nightmare` is 0, and Casino while `g_roadhouseCompleted` is 1), and a
+  framed mode description panel with a persistent Cherokee unlock hint while
+  Cherokee is locked.
+- **Chapters.** Left column: a two-column framed steel-glass table (Chapter and
+  Status) with scroll bar listing all 22 Prey campaign chapters in `nextMap`
+  order (`game/roadhouse` through `game/spherebrain`), tracked in the archived
+  bitmask `ui_chaptersPrey` plus any start autosaves on disk. Vector glyphs mark
+  Autosave (disk), Fresh Start (chevron) and Locked (padlock, row dimmed to
+  0.54 opacity while remaining selectable so the detail pane explains how to
+  unlock it). Right column: a 4:3 levelshot preview (`172x129 u`, with a dark
+  veil and centred steel padlock when locked), chapter name, status, detail
+  explanation, a Normal / Cherokee two-way switch for fresh starts when Cherokee
+  is unlocked and no start autosave exists, Start Chapter, and the campaign
+  progress footer. Starting an autosaved chapter loads its start autosave;
+  starting a reached chapter without one starts fresh at the selected difficulty
+  with the map's `devmap` loadout relay where present and writes the start
+  autosave.
 
 #### Load Game and Save Game
 
@@ -3451,6 +3494,21 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.36, 14 December 2026
+
+- Section 9 and Section 12.5, Single Player & Chapter Selection: reworked the
+  out-of-game single-player menu tree to incorporate campaign chapter selection
+  in Prey's steel-glass visual language. Replaced the title arc's New Game entry
+  and inline small frame with Single Player (bar length 172 u) opening the full
+  claw-framed `guis/menu/singleplayer.rui` (`tools/ui/retained_singleplayer.py`)
+  with New Game and Chapters top tabs, Tommy portrait / mode detail preview via
+  `sp.skillPreview`, Campaign Progress card with 22-chapter ladder, and the
+  22-chapter Prey campaign selector (`ui_chaptersPrey`, autosave detection,
+  fresh-start Normal/Cherokee switch and `devmap` loadout launch).
+- Fixed a retail string-table collision where `#str_42000` in `*_openpr06.lang`
+  overwrote `game/roadhouse`'s level name ("Last Call"); added `#str_122480` to
+  `#str_122488` across English, French, Italian and Spanish.
 
 ### Version 1.35, 14 December 2026
 

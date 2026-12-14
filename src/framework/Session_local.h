@@ -335,7 +335,8 @@ public:
 	void PublishCampaignChapters( idUserInterface *gui, int select = -1 );
 	// Its first level's levelshot and the furthest reached one's.
 	void CampaignSummaryShots( idStr &first, idStr &furthest );
-	bool StartCampaignChapter( int chapter );
+	bool StartCampaignChapter( int chapter, int wickedOverride = -1 );
+	void HandleRetainedSinglePlayerRequest( idUserInterface *gui, const char *request );
 	bool HandleStockCampaignCommand( idUserInterface *gui, const char *menuCommand );
 	// The change between Campaign and a fourth-level child: its difficulty
 	// page, or its levels with `chapters`; `back` climbs to Campaign.
@@ -983,6 +984,7 @@ public:
 	idListGUI *			guiDemoList;
 	idUserInterface *	guiRestartMenu;
 	idUserInterface *	guiRetainedRestartMenu;	// the retained restart screen (NULL until it loads)
+	idUserInterface *	guiRetainedSinglePlayer;	// the retained Single Player page (NULL until it loads)
 	idUserInterface *	guiRetainedCredits;		// the retained Credits page (NULL until it loads)
 	idUserInterface *	guiRetainedArena;		// the retained Arena sub-page (NULL until it loads)
 	idUserInterface *	guiRetainedMpPage;		// the retained Multiplayer page (NULL until it loads)

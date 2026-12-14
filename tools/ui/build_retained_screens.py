@@ -39,6 +39,7 @@ import retained_demos                         # noqa: E402
 import retained_key_glyphs as glyphs          # noqa: E402
 import retained_keyboard                      # noqa: E402
 import retained_options_tree as options_tree  # noqa: E402
+import retained_singleplayer                  # noqa: E402
 import loading_notch as notch  # noqa: E402  (the loading screen's name notch, shared with its stock textures)
 OUT = ROOT / "content" / "basepr" / "pak0" / "guis"
 
@@ -378,6 +379,7 @@ class Document:
         self.bindings: list = []
         self.symbols: dict = {}
         self.timelines: list = []
+        self.detail: dict | None = None
         self.key_rows: list = []      # each binding row's binding, in row order (bind_row)
 
     def bind(self, node: str, prop: str, value) -> None:
@@ -426,7 +428,7 @@ class Document:
     def build(self, root: dict) -> dict:
         result = {"format": "retained-ui", "version": 1, "id": self.ident,
                   "canvas": {"height": 720, "minWidth": 960}}
-        for key in ("state", "actions", "events", "bindings", "symbols"):
+        for key in ("state", "actions", "events", "bindings", "symbols", "detail"):
             if getattr(self, key):
                 result[key] = getattr(self, key)
         result["timelines"] = self.timelines
@@ -851,15 +853,16 @@ def arc() -> dict:
 
 
 def nav_entry(doc: Document, ident: str, key: str, row: int, bar: str, *, action: str | None = None,
-              event: str | None = None, scale: float = 0.39, **more) -> dict:
+              event: str | None = None, scale: float = 0.39, bar_len: float | None = None, **more) -> dict:
     """One entry on the arc: its stock bar texture `bar` (bar, bar2, bar3 or
     bar4) at matcolor 0.6. The whole 27 u pitch is the target (section 3).
     Under the pointer or focus the bar brightens to 1.0 and slides toward the
     arc with its label, over 150 ms, and returns over 200 ms; focus also
     draws the bar a second time."""
-    bx, by, bar_len, lx, label_dx, bar_dx = NAV_ROWS[row]
+    bx, by, default_len, lx, label_dx, bar_dx = NAV_ROWS[row]
+    bar_w = default_len if bar_len is None else bar_len
     left, top = bx - 6, by - 4
-    bar_box = (bx - left, by - top, bar_len, BAR_H)
+    bar_box = (bx - left, by - top, bar_w, BAR_H)
     bars = group(f"{ident}-bars", {**absolute(0, 0, 214, NAV_PITCH), "transform": transform(), **PASSIVE}, [
         tex(f"{ident}-bar", MENU_ART + bar, bar_box, opacity=number(0.6)),
         tex(f"{ident}-rim", MENU_ART + bar, bar_box, opacity=number(0), **FOCUS_GLOW),
@@ -1007,49 +1010,6 @@ def confirm_frame(doc: Document, ident: str, title_key: str, *, heading: str | N
     return small_frame(doc, ident, title_key, 0.40, -3, [*contents, yes, no], focus=f"{ident}_no", origin=origin)
 
 
-def skill_button(doc: Document, ident: str, key: str, y: float, action: str, portrait: str, description: str,
-                 *, enabled=None, navigation: dict) -> dict:
-    """A New Game skill: its button, and in its subtree the portrait and the
-    description the frame shows while it is lit, as the stock rollovers do."""
-    x = 190
-    extra = [
-        picture(f"{ident}-portrait", portrait, {**absolute(55 - x, 65 - y, 110, 110), "opacity": number(0), **PASSIVE}),
-        *label(f"{ident}-about", description, (30 - x, 180 - y, 316, 65), BODY, 0.30, TEXT_BUTTON, wrap=True, shadow=True,
-               ty=-3, opacity=number(0)),
-    ]
-    shown = lambda on: [(f"{ident}-portrait", "opacity", number(on)), (f"{ident}-about", "opacity", number(on)),
-                        (f"{ident}-about-shadow", "opacity", number(on))]
-    doc.events[f"{ident}Pick"] = [{"op": "action", "action": doc.session(action)}]
-    return button(doc, ident, key, (x, y, 125, 30), event=f"{ident}Pick", scale=0.35, enabled=enabled, extra=extra,
-                  extra_tracks={"default": shown(0), "hover": shown(1), "focus": shown(1), "pressed": shown(1),
-                                "disabled": shown(0)}, navigation=navigation)
-
-
-def new_game_frame(doc: Document, origin: str) -> dict:
-    """Start a New Game: Choose Skill, Tommy's portrait, and Normal, Cherokee
-    and Casino. Cherokee is drawn unavailable until a finished game unlocks
-    it (g_nightmare); Casino appears once the Roadhouse is finished."""
-    doc.state["skill.cherokee"] = {"type": "boolean", "initial": False, "cvar": "g_nightmare"}
-    doc.state["skill.casino"] = {"type": "boolean", "initial": False, "cvar": "g_roadhouseCompleted"}
-    contents = label("newgame-heading", "#str_20205", (30, 35, 293, 25), DISPLAY, 0.45, TEXT_BUTTON, shadow=True, ty=-5)
-    # The resting portrait: Tommy, or his Cherokee face once that is unlocked.
-    contents.append(picture("newgame-portrait", "guis/assets/menu/players/tommy", {**absolute(55, 65, 110, 110), **PASSIVE}))
-    contents.append(picture("newgame-portrait-cherokee", "guis/assets/menu/players/tommy_wicked",
-                            {**absolute(55, 65, 110, 110), "display": keyword("none"), **PASSIVE}))
-    doc.bind("newgame-portrait-cherokee", "display", {"op": "select", "args": [{"state": "skill.cherokee"}, "block", "none"]})
-    casino = skill_button(doc, "skill_casino", "#str_41173", 65, "newGameCasino", "guis/assets/menu/players/tommy_casino",
-                          "#str_41175", navigation={"up": "newgame_back", "down": "skill_normal"})
-    casino["properties"]["display"] = keyword("none")
-    doc.bind("skill_casino", "display", {"op": "select", "args": [{"state": "skill.casino"}, "block", "none"]})
-    normal = skill_button(doc, "skill_normal", "#str_20206", 110, "newGameNormal", "guis/assets/menu/players/tommy",
-                          "#str_41174", navigation={"down": "skill_cherokee"})
-    cherokee = skill_button(doc, "skill_cherokee", "#str_41158", 145, "newGameWicked",
-                            "guis/assets/menu/players/tommy_wicked", "#str_41159", enabled={"state": "skill.cherokee"},
-                            navigation={"up": "skill_normal", "down": "newgame_back"})
-    return small_frame(doc, "newgame", "#str_20204", 0.45, -5, [*contents, casino, normal, cherokee],
-                       focus="skill_normal", origin=origin)
-
-
 def home_document(ident: str, in_game: bool) -> dict:
     """The home screen's navigation, out of game (the title) or in game (the
     pause): the arc of hooks, the bottom bar and the small frames that grow
@@ -1105,7 +1065,7 @@ def home_document(ident: str, in_game: bool) -> dict:
             doc.state[key] = {"type": "string", "initial": ""}
         rows = [
             ("nav_resume", "#str_20555", {"event": act("pickResume", "continue")}),
-            ("nav_newgame", "#str_20553", {"event": show("pickNewGame", "newgame")}),
+            ("nav_singleplayer", "#str_122480", {"event": act("pickSinglePlayer", "singlePlayer"), "bar_len": 172}),
             ("nav_loadgame", "#str_20127", {"event": act("pickLoadGame", "loadGame")}),
             ("nav_multiprey", "#str_20135", {"event": act("pickMultiPrey", "multiplayer")}),
             ("nav_options", "#str_20208", {"event": act("pickOptions", "settings")}),
@@ -1117,12 +1077,11 @@ def home_document(ident: str, in_game: bool) -> dict:
             ("link_mods", "#str_20133", (310, 4, 100, 25), act("pickMods", "mods")),
         ]
         frames = [
-            new_game_frame(doc, "nav_newgame"),
             mods_frame(doc, "link_mods"),
             confirm_frame(doc, "exit", "#str_20554", heading="#str_20123", prompt_ty=75, yes_action="quit",
                           origin="nav_exit"),
         ]
-        first = "nav_newgame"
+        first = "nav_singleplayer"
         doc.events["onBack"] = [{"op": "call", "event": "pickExit"}]
     for key in ("pointer_x", "pointer_y"):
         doc.state[key] = {"type": "number", "initial": 0}
@@ -1205,7 +1164,7 @@ def home_document(ident: str, in_game: bool) -> dict:
     # as they do for a frame. The session names the request first; Prey's
     # pages carry their own titles, so that changes nothing.
     doc.events["depart"] = [{"op": "setState", "values": {"home.released": True}}]
-    for request in ("loadGame", "saveGame", "restartLevel", "credits", "multiplayer", "settings"):
+    for request in ("singlePlayer", "loadGame", "saveGame", "restartLevel", "credits", "multiplayer", "settings"):
         doc.events[f"carry_{request}"] = [{"op": "setState", "values": {"home.released": True}}]
 
     # The stock 4:3 canvas, centred: the navigation stays in its leading half
@@ -5819,6 +5778,7 @@ def hdr_calibration_overlay(doc: Document) -> dict:
 DOCUMENTS = {
     "menu/title.rui": lambda: home_document("openpr06.title", in_game=False),
     "menu/pause.rui": lambda: home_document("openpr06.pause", in_game=True),
+    "menu/singleplayer.rui": lambda: retained_singleplayer.singleplayer_document(sys.modules[__name__]),
     "menu/loadgame.rui": load_game_document,
     "menu/savegame.rui": save_game_document,
     "menu/restartmenu.rui": death_document,

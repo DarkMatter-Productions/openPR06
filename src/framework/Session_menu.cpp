@@ -8395,6 +8395,7 @@ typedef struct retainedHandoff_s {
 // instead (BeginRetainedPage); its entry here answers only where the document
 // cannot present.
 static const retainedHandoff_t RETAINED_HANDOFFS[] = {
+	{ "singlePlayer",	"retainedPage_singlePlayer",	RETAINED_HANDOFF_IN_PLACE },
 	{ "loadGame",		"retainedPage_loadGame",	RETAINED_HANDOFF_IN_PLACE },
 	{ "saveGame",		"retainedPage_saveGame",	RETAINED_HANDOFF_IN_PLACE },
 	{ "multiplayer",	"retainedPage_multiplayer",	RETAINED_HANDOFF_IN_PLACE },
@@ -8581,33 +8582,6 @@ static void Session_PublishSummaryShot( idSessionLocal *session, idUserInterface
 	page->SetStateString( state, shot.c_str() );
 }
 
-// Single Player's summaries: CAMPAIGN over the newest save's levelshot (the
-// one CONTINUE shows), ARENA over the match its browser would start.
-static void Session_PublishSinglePlayerSummaries( idUserInterface *page, idSessionLocal *session ) {
-	idStrList fileList;
-	idList<fileTIME_T> fileTimes;
-	session->GetSaveGameList( fileList, fileTimes );
-	idStr campaign;
-	if ( fileTimes.Num() > 0 ) {
-		const idStr &slot = fileList[ fileTimes[0].index ];
-		sessionMenuSaveDescription_t description;
-		const bool described = Session_MenuReadSaveDescription( slot, description );
-		campaign = Session_RetainedSaveShot( slot, description, described, "" );
-	}
-	Session_PublishSummaryShot( session, page, "summary.campaign.shot", campaign );
-	Session_PublishSummaryShot( session, page, "summary.arena.shot", arenaCampaign.SelectedLevelshot() );
-}
-
-// Campaign's summaries: NEW GAME over the active campaign's first level,
-// CHAPTERS over the furthest it has reached. The page shows them while the
-// campaign chosen there is the active one; the other's are not mounted.
-static void Session_PublishCampaignSummaries( idUserInterface *page, idSessionLocal *session ) {
-	idStr first, furthest;
-	session->CampaignSummaryShots( first, furthest );
-	Session_PublishSummaryShot( session, page, "summary.newgame.shot", first );
-	Session_PublishSummaryShot( session, page, "summary.chapters.shot", furthest );
-}
-
 // Multiplayer's summaries: CREATE SERVER over the map it would host.
 static void Session_PublishMultiplayerSummaries( idUserInterface *page, idSessionLocal *session ) {
 	const char *map = cvarSystem->GetCVarString( "si_map" );
@@ -8704,40 +8678,39 @@ void idSessionLocal::SyncRetainedSettingsFamily() {
 
 void idSessionLocal::OpenCampaignSelector( bool campaigns, bool fromArena, bool fromChapters ) {
 #ifndef ID_DEDICATED
-    // The stock selectors stand in when the retained one is off, missing or
-    // cannot load.
-    idUserInterface *gui = Session_RetainedScreensEnabled() ?
-        FindRetainedGui( campaigns ? RETAINED_CAMPAIGNS_GUI : RETAINED_SINGLEPLAYER_GUI, true, false ) : NULL;
-    if ( gui == NULL && !campaigns ) {
-        arenaCampaign.OpenSelector();
-        return;
-    }
-    const bool stock = gui == NULL;
-    if ( gui == NULL ) gui = uiManager->FindGui( STOCK_CAMPAIGN_GUI, true, false, true );
-    if ( gui == NULL ) return;
-    if ( campaigns ) {
-        if ( stock ) gui->SetStateInt( "campaign_view", 0 );
-        const idCampaignContentInfo info = fileSystem->GetAwakeningContentInfo();
-        gui->SetStateBool( "awakening_ready", info.ready );
-        gui->SetStateBool( "awakening_present", info.present );
-        // The campaign being played is the chosen one; the retained page's
-        // activation focuses NEW GAME, or CHAPTERS coming back from it.
-        const bool awakening = FS_AwakeningActive();
-        gui->SetStateBool( "awakening_chosen", awakening );
-        if ( !stock ) {
-            gui->SetStateBool( "campaign.awakening", awakening && info.ready );
-            gui->SetStateBool( "from_chapters", fromChapters );
-            Session_PublishCampaignSummaries( gui, this );
-        }
-        gui->StateChanged( common->GetPresentationTime() );
-    } else if ( gui != NULL ) {
-        // Back from Arena returns onto ARENA; the activation reads it.
-        gui->SetStateBool( "from_arena", fromArena );
-        if ( !stock ) Session_PublishSinglePlayerSummaries( gui, this );
-        gui->StateChanged( common->GetPresentationTime() );
-    }
-    SetGUI( gui, NULL );
-    gui->StateChanged( common->GetPresentationTime() );
+	(void)campaigns;
+	(void)fromArena;
+	const int tab = fromChapters ? 1 : 0;
+	if ( !mapSpawned && Session_RetainedScreensEnabled() ) {
+		if ( guiActive == guiRetainedSinglePlayer && guiRetainedSinglePlayer != NULL ) {
+			guiRetainedSinglePlayer->SetStateInt( "sp.tab", tab );
+			PublishCampaignChapters( guiRetainedSinglePlayer, -1 );
+			guiRetainedSinglePlayer->HandleNamedEvent( tab == 1 ? "spFocusChapters" : "spFocusNewGame" );
+			return;
+		}
+		if ( guiRetainedHome != NULL && guiActive == guiMainMenu &&
+				BeginRetainedPage( tab == 1 ? "singlePlayerChapters" : "singlePlayer" ) ) {
+			return;
+		}
+		idUserInterface *page = guiRetainedSinglePlayer != NULL ? guiRetainedSinglePlayer :
+			FindRetainedGui( RETAINED_SINGLEPLAYER_GUI, true, false );
+		if ( page != NULL ) {
+			guiRetainedSinglePlayer = page;
+			page->SetStateInt( "sp.tab", tab );
+			PublishCampaignChapters( page, -1 );
+			if ( guiMainMenu != NULL ) {
+				guiMainMenu->HandleNamedEvent( "retainedCover_page" );
+			}
+			retainedPageHome = guiRetainedHome;
+			SetGUI( page, NULL );
+			UpdateRetainedHome();
+			return;
+		}
+	}
+	if ( guiMainMenu != NULL ) {
+		SetGUI( guiMainMenu, NULL );
+		guiMainMenu->HandleNamedEvent( "retainedPage_singlePlayer" );
+	}
 #endif
 }
 
@@ -8790,9 +8763,23 @@ static const int CAMPAIGN_REMOUNT_SETTLE_MSEC = 400;
 
 void idSessionLocal::SelectCampaign( const char *campaign, bool start, bool chapters ) {
 #ifndef ID_DEDICATED
+    // openPR06: Prey has one single-player campaign (accept legacy "quake4"
+    // token as an alias for "prey").
+    if ( !idStr::Icmp( campaign, "prey" ) || !idStr::Icmp( campaign, "quake4" ) ) {
+        campaignRemounting = false;
+        common->Printf( "CAMPAIGN_SELECTED id=prey gameDir=%s module=%s\n", OPENQ4_GAMEDIR,
+            cvarSystem->GetCVarString( "com_activeGameModule" ) );
+        if ( start ) {
+            cvarSystem->SetCVarBool( "g_casino", false );
+            StartNewGame( "game/roadhouse" );
+            return;
+        }
+        OpenCampaignSelector( false, false, chapters );
+        return;
+    }
     const bool awakening = !idStr::Icmp( campaign, "awakening" );
     const bool arena = !idStr::Icmp( campaign, "arena" );
-    if ( !awakening && !arena && idStr::Icmp( campaign, "quake4" ) ) return;
+    if ( !awakening && !arena ) return;
     if ( awakening ) {
         const idCampaignContentInfo info = fileSystem->GetAwakeningContentInfo();
         if ( !info.ready ) {
@@ -8863,7 +8850,7 @@ void idSessionLocal::SelectCampaign( const char *campaign, bool start, bool chap
         Session_SetCampaignPageSkill( page, cvarSystem->GetCVarInteger( "g_skill" ), true );
         page->SetStateBool( "turbo", false );
         page->SetStateString( "campaign_title", common->GetLanguageDict()->GetString( awakening ? "#str_230040" : "#str_230039" ) );
-        page->SetStateString( "campaign_crumb", va( "%s  /  %s", common->GetLanguageDict()->GetString( "#str_42000" ),
+        page->SetStateString( "campaign_crumb", va( "%s  /  %s", common->GetLanguageDict()->GetString( "#str_122480" ),
             common->GetLanguageDict()->GetString( "#str_230038" ) ) );
         PublishCampaignChapters( page );
         SetGUI( page, NULL );
@@ -9018,18 +9005,14 @@ void idSessionLocal::CampaignRemounted() {
 #endif
 }
 
-// The CHAPTERS page: the active campaign's levels, the chosen one focused.
+// The CHAPTERS tab of Single Player: Prey's campaign chapters, the chosen one focused.
 bool idSessionLocal::OpenRetainedCampaignChapters() {
 #ifdef ID_DEDICATED
     return false;
 #else
-    if ( !Session_RetainedScreensEnabled() ) return false;
-    idUserInterface *gui = FindRetainedGui( RETAINED_CHAPTERS_GUI, true, false );
-    if ( !gui ) return false;
-    PublishCampaignChapters( gui );
-    SetGUI( gui, NULL );
-    gui->StateChanged( common->GetPresentationTime() );
-    return true;
+    if ( !Session_RetainedScreensEnabled() || mapSpawned ) return false;
+    OpenCampaignSelector( false, false, true );
+    return guiActive == guiRetainedSinglePlayer || retainedPagePending == guiRetainedSinglePlayer;
 #endif
 }
 
@@ -9811,6 +9794,12 @@ void idSessionLocal::HandleRetainedSessionRequest( idUserInterface *gui, const c
 		}
 		return;
 	}
+	if ( gui != NULL && request != NULL && gui == guiRetainedSinglePlayer ) {
+		if ( gui == guiActive ) {
+			HandleRetainedSinglePlayerRequest( gui, request );
+		}
+		return;
+	}
 	if ( gui != NULL && request != NULL && gui == guiRetainedCredits ) {
 		// The Credits page's one verb, Back, while it presents.
 		if ( gui == guiActive && !idStr::Icmp( request, "creditsBack" ) ) {
@@ -9977,10 +9966,11 @@ void idSessionLocal::HandleRetainedSessionRequest( idUserInterface *gui, const c
 		}
 		return;
 	}
-	// LOAD GAME, SAVE GAME, RESTART LEVEL, CREDITS, MULTIPLAYER and SETTINGS
-	// open their retained pages where those can present; else the stock pages
-	// below.
-	if ( ( !idStr::Icmp( request, "loadGame" ) || !idStr::Icmp( request, "saveGame" ) || !idStr::Icmp( request, "restartLevel" ) ||
+	// SINGLE PLAYER, LOAD GAME, SAVE GAME, RESTART LEVEL, CREDITS, MULTIPLAYER
+	// and SETTINGS open their retained pages where those can present; else the
+	// stock pages below.
+	if ( ( !idStr::Icmp( request, "singlePlayer" ) || !idStr::Icmp( request, "singlePlayerChapters" ) ||
+			!idStr::Icmp( request, "loadGame" ) || !idStr::Icmp( request, "saveGame" ) || !idStr::Icmp( request, "restartLevel" ) ||
 			!idStr::Icmp( request, "credits" ) || !idStr::Icmp( request, "multiplayer" ) ||
 			!idStr::Icmp( request, "settings" ) ) && BeginRetainedPage( request ) ) {
 		return;
@@ -10305,18 +10295,20 @@ page then opens as before.
 */
 bool idSessionLocal::BeginRetainedPage( const char *request ) {
 #ifndef ID_DEDICATED
+	const bool singlePlayerChapters = !idStr::Icmp( request, "singlePlayerChapters" );
+	const bool singlePlayer = singlePlayerChapters || !idStr::Icmp( request, "singlePlayer" );
 	const bool saving = !idStr::Icmp( request, "saveGame" ), restarting = !idStr::Icmp( request, "restartLevel" );
 	const bool credits = !idStr::Icmp( request, "credits" );
 	const bool multiplayer = !idStr::Icmp( request, "multiplayer" ), settings = !idStr::Icmp( request, "settings" );
-	const bool strogg = !settings && guiRetainedHome != NULL && guiRetainedHome == guiRetainedPauseStrogg;
-	const bool awakening = !settings && guiRetainedHome != NULL && guiRetainedHome == guiRetainedPauseAwakening;
+	const bool strogg = !settings && !singlePlayer && guiRetainedHome != NULL && guiRetainedHome == guiRetainedPauseStrogg;
+	const bool awakening = !settings && !singlePlayer && guiRetainedHome != NULL && guiRetainedHome == guiRetainedPauseAwakening;
 	if ( settings && retainedPagePending == NULL ) {
 		SyncRetainedSettingsFamily();
 	}
-	if ( ( !saving && !restarting && !credits && !multiplayer && !settings && idStr::Icmp( request, "loadGame" ) ) ||
+	if ( ( !singlePlayer && !saving && !restarting && !credits && !multiplayer && !settings && idStr::Icmp( request, "loadGame" ) ) ||
 			guiRetainedHome == NULL ||
 			// openPR06: Prey's in-game menu offers Credits too.
-			guiActive != guiMainMenu || ( multiplayer && mapSpawned ) ||
+			guiActive != guiMainMenu || ( ( multiplayer || singlePlayer ) && mapSpawned ) ||
 			( ( saving || restarting ) && ( !mapSpawned || IsMultiplayer() ) ) ) {
 		return false;
 	}
@@ -10328,10 +10320,12 @@ bool idSessionLocal::BeginRetainedPage( const char *request ) {
 	// or language change hands the page back to the stock one for good.
 	idUserInterface *&loaded = strogg ? ( saving ? guiRetainedSaveStrogg : restarting ? guiRetainedRestartStrogg : guiRetainedLoadStrogg ) :
 		awakening ? ( saving ? guiRetainedSaveAwakening : restarting ? guiRetainedRestartAwakening : guiRetainedLoadAwakening ) :
+		singlePlayer ? guiRetainedSinglePlayer :
 		saving ? guiRetainedSave : restarting ? guiRetainedRestart :
 		credits ? guiRetainedCredits : multiplayer ? guiRetainedMpPage : settings ? guiRetainedSettingsPage : guiRetainedLoad;
 	const char *path = strogg ? ( saving ? RETAINED_SAVEGAME_STROGG_GUI : restarting ? RETAINED_RESTART_STROGG_GUI : RETAINED_LOADGAME_STROGG_GUI ) :
 		awakening ? ( saving ? RETAINED_SAVEGAME_AWAKENING_GUI : restarting ? RETAINED_RESTART_AWAKENING_GUI : RETAINED_LOADGAME_AWAKENING_GUI ) :
+		singlePlayer ? RETAINED_SINGLEPLAYER_GUI :
 		saving ? RETAINED_SAVEGAME_GUI : restarting ? RETAINED_RESTART_GUI :
 		credits ? RETAINED_CREDITS_GUI : multiplayer ? RETAINED_MPPAGE_GUI : settings ? RETAINED_SETTINGSPAGE_GUI : RETAINED_LOADGAME_GUI;
 	if ( loaded != NULL && UI_RetainedViewFailed( loaded ) ) {
@@ -10348,14 +10342,17 @@ bool idSessionLocal::BeginRetainedPage( const char *request ) {
 		return false;
 	}
 	loaded = page;
-	if ( saving || ( !restarting && !credits && !multiplayer && !settings ) ) {
+	if ( saving || ( !singlePlayer && !restarting && !credits && !multiplayer && !settings ) ) {
 		page->SetStateInt( "browser.sort", 0 );
 		page->SetStateInt( "browser.filter", 0 );
 	}
 	// The saves, read while the home hands off: the newest selected to load,
 	// none to save over. Each arrival to save starts with no name, as the
 	// stock page's field did; a restart starts at the level's difficulty.
-	if ( restarting ) {
+	if ( singlePlayer ) {
+		page->SetStateInt( "sp.tab", singlePlayerChapters ? 1 : 0 );
+		PublishCampaignChapters( page, -1 );
+	} else if ( restarting ) {
 		page->SetStateInt( "restart.skill", idMath::ClampInt( 0, 4, cvarSystem->GetCVarInteger( "g_skill" ) ) );
 		page->StateChanged( common->GetPresentationTime() );
 	} else if ( saving ) {
@@ -10403,7 +10400,7 @@ bool idSessionLocal::BeginRetainedPage( const char *request ) {
 	retainedHandoffUntil = common->GetPresentationTime() + RETAINED_PAGE_HANDOFF_MSEC;
 	retainedPagePending = page;
 	retainedPageAt = retainedHandoffUntil;
-	guiRetainedHome->HandleNamedEvent( va( "carry_%s", request ) );
+	guiRetainedHome->HandleNamedEvent( va( "carry_%s", singlePlayer ? "singlePlayer" : request ) );
 	guiRetainedHome->HandleNamedEvent( "depart" );
 	// openPR06: the stock menu dresses its backdrop for a full-screen page, as
 	// its own pages do: the wordmark hides and the portal's view swings in.
@@ -10417,7 +10414,8 @@ bool idSessionLocal::BeginRetainedPage( const char *request ) {
 }
 
 bool idSessionLocal::RetainedPageActive() const {
-	return guiActive != NULL && ( IsRetainedLoadPage( guiActive ) || IsRetainedSavePage( guiActive ) || IsRetainedRestartPage( guiActive ) ||
+	return guiActive != NULL && ( guiActive == guiRetainedSinglePlayer || IsRetainedLoadPage( guiActive ) ||
+		IsRetainedSavePage( guiActive ) || IsRetainedRestartPage( guiActive ) ||
 		guiActive == guiRetainedCredits || guiActive == guiRetainedMpPage ||
 		( guiRetainedSettingsPage != NULL && guiActive == guiRetainedSettingsPage ) );
 }
@@ -10783,6 +10781,63 @@ void idSessionLocal::PublishRetainedLoadSave( idUserInterface *gui, const char *
 	gui->SetStateString( "load.played", played.c_str() );
 	gui->SetStateString( "load.error", error != NULL ? error : "" );
 	gui->StateChanged( common->GetPresentationTime() );
+#endif
+}
+
+/*
+===============
+idSessionLocal::HandleRetainedSinglePlayerRequest
+
+openPR06: Prey's Single Player page (guis/menu/singleplayer.rui): New Game
+(Normal, unlocked Cherokee, unlocked Casino) and Chapters (22 campaign levels
+in campaign order, starting from start autosave or fresh at Normal/Cherokee).
+===============
+*/
+void idSessionLocal::HandleRetainedSinglePlayerRequest( idUserInterface *gui, const char *request ) {
+#ifndef ID_DEDICATED
+	if ( gui == NULL || request == NULL ) {
+		return;
+	}
+	if ( !idStr::Icmp( request, "singlePlayerBack" ) ) {
+		LeaveRetainedPage( gui );
+		return;
+	}
+	if ( !idStr::Icmpn( request, "newGame", 7 ) ) {
+		const bool wicked = !idStr::Icmp( request, "newGameWicked" );
+		const bool casino = !idStr::Icmp( request, "newGameCasino" );
+		if ( ( wicked && !cvarSystem->GetCVarBool( "g_nightmare" ) ) ||
+				( casino && !cvarSystem->GetCVarBool( "g_roadhouseCompleted" ) ) ) {
+			return;
+		}
+		if ( guiMainMenu != NULL ) {
+			guiMainMenu->SetStateBool( "wicked", wicked );
+			guiMainMenu->SetStateBool( "casino", casino );
+		} else {
+			cvarSystem->SetCVarBool( "g_wicked", wicked );
+			cvarSystem->SetCVarBool( "g_casino", casino );
+		}
+		HandleMainMenuCommands( "play guisounds_menu_clickin; startgame game/roadhouse" );
+		return;
+	}
+	if ( !idStr::Icmp( request, "chapterSelect" ) ) {
+		PublishCampaignChapters( gui, gui->State().GetInt( "chapter.pick", "-1" ) );
+		return;
+	}
+	if ( !idStr::Icmp( request, "chapterWickedOff" ) || !idStr::Icmp( request, "chapterWickedOn" ) ) {
+		const bool wicked = !idStr::Icmp( request, "chapterWickedOn" ) && cvarSystem->GetCVarBool( "g_nightmare" );
+		gui->SetStateBool( "chapter.wicked", wicked );
+		gui->StateChanged( common->GetPresentationTime() );
+		return;
+	}
+	if ( !idStr::Icmp( request, "chapterStart" ) ) {
+		const int selected = gui->State().GetInt( "chapter.selected", "-1" );
+		const int wicked = gui->State().GetBool( "chapter.wicked" ) ? 1 : 0;
+		if ( !StartCampaignChapter( selected, wicked ) ) {
+			PublishCampaignChapters( gui, selected );
+		}
+		return;
+	}
+	common->Warning( "retained UI: unhandled Single Player request '%s'", request );
 #endif
 }
 
@@ -14854,7 +14909,7 @@ void idSessionLocal::PrefetchRetainedScreens() {
 		return;
 	}
 	const char *const documents[] = {
-		RETAINED_TITLE_GUI, RETAINED_LOADGAME_GUI, RETAINED_CREDITS_GUI, RETAINED_DEMOS_GUI, RETAINED_ARENA_GUI,
+		RETAINED_TITLE_GUI, RETAINED_SINGLEPLAYER_GUI, RETAINED_LOADGAME_GUI, RETAINED_CREDITS_GUI, RETAINED_DEMOS_GUI, RETAINED_ARENA_GUI,
 		RETAINED_MPPAGE_GUI, Session_RetainedCreateServerEnabled() ? RETAINED_CREATE_SERVER_GUI : NULL,
 		Session_RetainedJoinGameEnabled() ? RETAINED_JOIN_GAME_GUI : NULL
 	};
@@ -15021,6 +15076,13 @@ void idSessionLocal::PreloadRetainedScreens() {
 	}
 	if ( guiRetainedTitle == NULL ) {
 		guiRetainedTitle = FindRetainedGui( RETAINED_TITLE_GUI, false, true );
+	}
+	// The Single Player page (New Game and Chapters), which the title reaches.
+	if ( guiRetainedSinglePlayer == NULL && guiRetainedTitle != NULL ) {
+		guiRetainedSinglePlayer = FindRetainedGui( RETAINED_SINGLEPLAYER_GUI, true, false );
+		if ( guiRetainedSinglePlayer != NULL ) {
+			UI_RetainedPrecacheImage( RETAINED_LOAD_GENERIC_SHOT );
+		}
 	}
 	// The Load Game page too, which only a retained home reaches, so LOAD
 	// GAME never stalls its hand-off on a load (about 0.2 s), and the picture

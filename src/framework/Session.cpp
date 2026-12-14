@@ -4211,7 +4211,7 @@ static void Session_CampaignSelect_f( const idCmdArgs &args ) {
     const bool start = args.Argc() == 3 && !idStr::Icmp( args.Argv( 2 ), "start" );
     const bool chapters = args.Argc() == 3 && !idStr::Icmp( args.Argv( 2 ), "chapters" );
     if ( args.Argc() < 2 || args.Argc() > 3 || ( args.Argc() == 3 && !start && !chapters ) ) {
-        common->Printf( "usage: campaignSelect quake4|awakening|arena [start|chapters]\n" ); return;
+        common->Printf( "usage: campaignSelect prey [start|chapters]\n" ); return;
     }
     sessLocal.SelectCampaign( args.Argv( 1 ), start, chapters );
 }
@@ -4220,7 +4220,7 @@ static void Session_CampaignRemount_f( const idCmdArgs &args ) {
     const bool start = args.Argc() == 3 && !idStr::Icmp( args.Argv( 2 ), "start" );
     const bool chapters = args.Argc() == 3 && !idStr::Icmp( args.Argv( 2 ), "chapters" );
     if ( args.Argc() < 2 || args.Argc() > 3 || ( args.Argc() == 3 && !start && !chapters ) ) {
-        common->Printf( "usage: campaignRemount quake4|awakening|arena [start|chapters]\n" ); return;
+        common->Printf( "usage: campaignRemount prey [start|chapters]\n" ); return;
     }
     // The difficulty page opened ahead of the switch learns its campaign's
     // state in place (SelectCampaign, UpdatePendingCampaignRemount).
@@ -4231,15 +4231,14 @@ static void Session_CampaignRemount_f( const idCmdArgs &args ) {
 }
 
 static void Session_CampaignMenu_f( const idCmdArgs &args ) {
-    if ( args.Argc() > 2 || ( args.Argc() == 2 && idStr::Icmp( args.Argv( 1 ), "campaigns" ) ) ) return;
-    sessLocal.OpenCampaignSelector( args.Argc() == 2 );
+    if ( args.Argc() > 2 || ( args.Argc() == 2 && idStr::Icmp( args.Argv( 1 ), "chapters" ) && idStr::Icmp( args.Argv( 1 ), "campaigns" ) ) ) return;
+    sessLocal.OpenCampaignSelector( args.Argc() == 2 && !idStr::Icmp( args.Argv( 1 ), "campaigns" ), false,
+        args.Argc() == 2 && !idStr::Icmp( args.Argv( 1 ), "chapters" ) );
 }
 
 static void Session_CampaignList_f( const idCmdArgs &args ) {
-    const idCampaignContentInfo info = fileSystem->GetAwakeningContentInfo();
-    common->Printf( "CAMPAIGN quake4 available=1 gameDir=baseoq4 module=game_sp\n" );
-    common->Printf( "CAMPAIGN awakening present=%d available=%d gameDir=q4xbase module=game_sp missing=%s\n", info.present, info.ready, info.missing.c_str() );
-    common->Printf( "CAMPAIGN arena available=1 gameDir=baseoq4 module=game_mp active=%s\n", cvarSystem->GetCVarString( "fs_game" ) );
+    common->Printf( "CAMPAIGN prey available=1 gameDir=%s module=%s\n", OPENQ4_GAMEDIR,
+        cvarSystem->GetCVarString( "com_activeGameModule" ) );
 }
 
 static void Session_Map_f( const idCmdArgs &args ) {
@@ -4698,6 +4697,7 @@ void idSessionLocal::Clear() {
 	guiRetainedDemos = NULL;
 	retainedModSelected = -1;
 	guiRetainedRestartMenu = NULL;
+	guiRetainedSinglePlayer = NULL;
 	guiRetainedCredits = NULL;
 	guiRetainedArena = NULL;
 	guiRetainedMpPage = NULL;
@@ -8507,7 +8507,7 @@ idStr idSessionLocal::RetainedPauseShot( const char *mapPath, const char *entity
 			return candidates[i];
 		}
 	}
-	return "gfx/guis/loadscreens/generic";
+	return "guis/assets/loading/loading";
 }
 
 /*
@@ -8515,18 +8515,18 @@ idStr idSessionLocal::RetainedPauseShot( const char *mapPath, const char *entity
 
 Campaign chapters
 
-Every level of a campaign is a chapter, listed in the order the campaign
-plays it (the levels' nextMap keys; Quake 4 plays storage1 and process1 twice,
-once for each entity filter). A chapter unlocks when the player reaches its
-level: every level start outside devmap records it in the campaign's archived
-mask, and a level start autosave on disk counts too, so progress made before
-the list existed shows, and deleting saves keeps what was reached. Configs
-are per game directory, so each campaign keeps its own mask.
+Every level of Prey's campaign is a chapter, listed in the exact order the
+campaign plays it (the levels' nextMap chain from game/roadhouse through
+game/spherebrain). A chapter unlocks when the player reaches its level: every
+level start outside devmap/casino records it in ui_chaptersPrey, and a level
+start autosave on disk counts too, so progress made before this list existed
+shows, and deleting saves keeps what was reached.
 
-Starting a chapter loads its level's start autosave, with the arsenal and the
+Starting a chapter loads its level's start autosave, with the weapons and
 difficulty the player reached it with. Without one the level starts fresh at
-the chosen difficulty, with the map's devmap arsenal where it has one, and
-writes the start autosave a normal level start would.
+the chosen difficulty (Normal or unlocked Cherokee), with the map's devmap
+loadout trigger where it has one, and writes the start autosave a normal level
+start would.
 
 ===============================================================================
 */
@@ -8537,59 +8537,54 @@ struct sessionChapter_t {
 	const char *	entityFilter;
 };
 
-static const sessionChapter_t SESSION_QUAKE4_CHAPTERS[] = {
-	{ "game/airdefense1", "" }, { "game/airdefense2", "" }, { "game/hangar1", "" }, { "game/hangar2", "" },
-	{ "game/mcc_landing", "" }, { "game/mcc_1", "" }, { "game/convoy1", "" }, { "game/building_b", "" },
-	{ "game/convoy2", "" }, { "game/convoy2b", "" }, { "game/hub1", "" }, { "game/hub2", "" },
-	{ "game/medlabs", "" }, { "game/walker", "" }, { "game/dispersal", "" }, { "game/recomp", "" },
-	{ "game/putra", "" }, { "game/waste", "" }, { "game/mcc_2", "" }, { "game/storage1", "first" },
-	{ "game/storage2", "" }, { "game/storage1", "second" }, { "game/tram1", "" }, { "game/tram1b", "" },
-	{ "game/process1", "first" }, { "game/process2", "" }, { "game/process1", "second" }, { "game/network1", "" },
-	{ "game/network2", "" }, { "game/core1", "" }, { "game/core2", "" }
+static const sessionChapter_t SESSION_PREY_CHAPTERS[] = {
+	{ "game/roadhouse", "" },		// 01  Last Call
+	{ "game/feedingtowera", "" },	// 02  Escape Velocity
+	{ "game/feedingtowerb", "" },	// 03  Downward Spiral
+	{ "game/lotaa", "" },			// 04  Rites of Passage
+	{ "game/feedingtowerc", "" },	// 05  Second Chances
+	{ "game/feedingtowerd", "" },	// 06  All Fall Down
+	{ "game/salvage", "" },			// 07  Crash Landing
+	{ "game/salvageboss", "" },		// 08  Sacrifices
+	{ "game/lotab", "" },			// 09  There Are Others
+	{ "game/shuttlea", "" },		// 10  Guiding Fires
+	{ "game/shuttleb", "" },		// 11  The Old Tribes
+	{ "game/biolabsa", "" },		// 12  Hidden Agenda
+	{ "game/biolabsb", "" },		// 13  Jen
+	{ "game/superportal", "" },		// 14  The Dark Harvest
+	{ "game/harvestera", "" },		// 15  Following Her
+	{ "game/harvesterb", "" },		// 16  The Complex
+	{ "game/spindlea", "" },		// 17  Ascent
+	{ "game/spindleb", "" },		// 18  Center of Gravity
+	{ "game/girlfriendx", "" },		// 19  Resolutions
+	{ "game/lotad", "" },			// 20  Oath of Vengeance
+	{ "game/keeperfortress", "" },	// 21  Facing the Enemy
+	{ "game/spherebrain", "" }		// 22  Mother's Embrace
 };
 
-static const sessionChapter_t SESSION_AWAKENING_CHAPTERS[] = {
-	{ "game/m01_stranarus_trench1", "" }, { "game/m01_stranarus_trench2", "" }, { "game/m02_trianfac", "" },
-	{ "game/m03_airassault", "" }, { "game/m04_prison", "" }, { "game/m05_bio", "" }, { "game/m06_mcc", "" },
-	{ "game/m06_mcc_invasion", "" }, { "game/m07_race", "" }, { "game/m07_race1", "" }, { "game/m07_race2", "" },
-	{ "game/m08_cryofac", "" }, { "game/m09_valkaryne", "" }
-};
+static idCVar ui_chaptersPrey( "ui_chaptersPrey", "1", CVAR_GUI | CVAR_ARCHIVE | CVAR_INTEGER | CVAR_NOCHEAT,
+	"Prey campaign chapters reached: bit n is its (n+1)th level in campaign order" );
 
-static idCVar ui_chaptersQuake4( "ui_chaptersQuake4", "1", CVAR_GUI | CVAR_ARCHIVE | CVAR_INTEGER | CVAR_NOCHEAT,
-	"the Quake 4 campaign's chapters reached: bit n is its (n+1)th level in campaign order" );
-static idCVar ui_chaptersAwakening( "ui_chaptersAwakening", "1", CVAR_GUI | CVAR_ARCHIVE | CVAR_INTEGER | CVAR_NOCHEAT,
-	"the Awakening campaign's chapters reached: bit n is its (n+1)th level in campaign order" );
-
-// The chapter labels and their explanations (the *_openq4.lang tables).
+// The chapter labels and their explanations (the *_openpr06.lang tables).
 static const char *const SESSION_CHAPTER_STATUS_SAVED = "#str_231283";
 static const char *const SESSION_CHAPTER_STATUS_FRESH = "#str_231284";
 static const char *const SESSION_CHAPTER_STATUS_LOCKED = "#str_231285";
 static const char *const SESSION_CHAPTER_DETAIL_SAVED = "#str_231286";
 static const char *const SESSION_CHAPTER_DETAIL_FRESH = "#str_231287";
-// A fresh start from a page with no difficulty of its own (the retained CHAPTERS page).
 static const char *const SESSION_CHAPTER_DETAIL_FRESH_CURRENT = "#str_231551";
 static const char *const SESSION_CHAPTER_DETAIL_LOCKED = "#str_231288";
-
-static bool Session_AwakeningCampaignActive() {
-	return FS_AwakeningActive();
-}
+static const char *const SESSION_CHAPTER_PROGRESS_FMT = "#str_122487";
 
 static const sessionChapter_t *Session_CampaignChapters( int &count ) {
-	if ( Session_AwakeningCampaignActive() ) {
-		count = static_cast<int>( sizeof( SESSION_AWAKENING_CHAPTERS ) / sizeof( SESSION_AWAKENING_CHAPTERS[0] ) );
-		return SESSION_AWAKENING_CHAPTERS;
-	}
-	count = static_cast<int>( sizeof( SESSION_QUAKE4_CHAPTERS ) / sizeof( SESSION_QUAKE4_CHAPTERS[0] ) );
-	return SESSION_QUAKE4_CHAPTERS;
+	count = static_cast<int>( sizeof( SESSION_PREY_CHAPTERS ) / sizeof( SESSION_PREY_CHAPTERS[0] ) );
+	return SESSION_PREY_CHAPTERS;
 }
 
 static idCVar &Session_CampaignChapterMask() {
-	return Session_AwakeningCampaignActive() ? ui_chaptersAwakening : ui_chaptersQuake4;
+	return ui_chaptersPrey;
 }
 
-// The active campaign's chapter for a level start, or -1. A segmented level
-// is its filter's chapter; the others ignore the filter a level transition
-// leaves behind.
+// The campaign chapter index for a level start, or -1.
 static int Session_CampaignChapterIndex( const char *map, const char *entityFilter ) {
 	int count = 0;
 	const sessionChapter_t *chapters = Session_CampaignChapters( count );
@@ -8605,24 +8600,9 @@ static int Session_CampaignChapterIndex( const char *map, const char *entityFilt
 	return -1;
 }
 
-// A mod that plays over either campaign keeps both campaigns' saves in its
-// one save folder. A save made on a level of the campaign not running stays
-// out of this campaign's save lists; saves of any other map (a mod's own
-// levels) list under both.
+// Prey has one single-player campaign, so no save belongs to another campaign.
 bool Session_SaveMapFromOtherCampaign( const char *map ) {
-	const bool awakening = Session_AwakeningCampaignActive();
-	const sessionChapter_t *other = awakening ? SESSION_QUAKE4_CHAPTERS : SESSION_AWAKENING_CHAPTERS;
-	const int count = awakening ?
-		static_cast<int>( sizeof( SESSION_QUAKE4_CHAPTERS ) / sizeof( SESSION_QUAKE4_CHAPTERS[0] ) ) :
-		static_cast<int>( sizeof( SESSION_AWAKENING_CHAPTERS ) / sizeof( SESSION_AWAKENING_CHAPTERS[0] ) );
-	idStr normalizedMap;
-	idStr normalizedFilter;
-	Session_NormalizeMapPathAndEntityFilter( map, "", normalizedMap, normalizedFilter );
-	for ( int i = 0; i < count; i++ ) {
-		if ( !normalizedMap.Icmp( other[i].map ) ) {
-			return true;
-		}
-	}
+	(void)map;
 	return false;
 }
 
@@ -8636,12 +8616,10 @@ static int Session_CampaignChaptersReached( idSessionLocal &session, idStrList &
 	idList<fileTIME_T> times;
 	session.GetSaveGameList( slots, times );
 	idCVar &mask = Session_CampaignChapterMask();
-	int reached = mask.GetInteger() | 1;
+	const int validMask = count >= 31 ? 0x7fffffff : ( ( 1 << count ) - 1 );
+	int reached = ( mask.GetInteger() & validMask ) | 1;
 	saves.SetNum( count );
 	for ( int i = 0; i < count; i++ ) {
-		// The name GetAutoSaveName gives the level's start autosave. Saves are
-		// matched without case: a level transition may spell the map's name
-		// in its own case (game/M02_TrianFac), and so does the file.
 		idStr slot = chapters[i].entityFilter[0] != '\0' ? va( "Autosave %s %s", chapters[i].map, chapters[i].entityFilter ) :
 			va( "Autosave %s", chapters[i].map );
 		session.ScrubSaveGameFileName( slot );
@@ -8665,13 +8643,13 @@ static int Session_CampaignChaptersReached( idSessionLocal &session, idStrList &
 ===============
 idSessionLocal::RecordCampaignChapter
 
-The level that just started is reached (MoveToNewMap): not under devmap, as
-its start autosave is not written then.
+The level that just started is reached (MoveToNewMap): not under devmap or
+Casino mode, as a normal campaign progression unlocks chapters.
 ===============
 */
 void idSessionLocal::RecordCampaignChapter() {
 #ifndef ID_DEDICATED
-	if ( IsMultiplayer() || mapSpawnData.serverInfo.GetBool( "devmap" ) ) {
+	if ( IsMultiplayer() || mapSpawnData.serverInfo.GetBool( "devmap" ) || cvarSystem->GetCVarBool( "g_casino" ) ) {
 		return;
 	}
 	const char *map = mapSpawnData.serverInfo.GetString( "si_map" );
@@ -8692,11 +8670,10 @@ void idSessionLocal::RecordCampaignChapter() {
 ===============
 idSessionLocal::PublishCampaignChapters
 
-The active campaign's chapters into the campaign page: the retained page's
-chapter.* rows, or the stock page's list items. `select` chooses a chapter;
-otherwise the page's choice stays while it is reached, else the furthest one
-reached is chosen. The chosen chapter's levelshot, name, explanation and
-whether it can start follow.
+Prey's campaign chapters into the Single Player page: chapter.* rows, the
+chosen chapter's levelshot, name, status and explanation, plus campaign
+progress summary (sp.*). `select` chooses a chapter; otherwise the page's
+choice stays while valid, else the furthest reached chapter is chosen.
 ===============
 */
 void idSessionLocal::PublishCampaignChapters( idUserInterface *gui, int select ) {
@@ -8714,6 +8691,7 @@ void idSessionLocal::PublishCampaignChapters( idUserInterface *gui, int select )
 	idStrList names;
 	names.SetNum( count );
 	int furthest = 0;
+	int reachedCount = 0;
 	for ( int i = 0; i < count; i++ ) {
 		idDict mapDecl;
 		const char *name = Session_GetMapDeclDict( chapters[i].map, chapters[i].entityFilter, mapDecl ) ?
@@ -8722,24 +8700,23 @@ void idSessionLocal::PublishCampaignChapters( idUserInterface *gui, int select )
 		const bool open = ( reached & ( 1 << i ) ) != 0;
 		if ( open ) {
 			furthest = i;
+			reachedCount++;
 		}
 		const char *status = !open ? SESSION_CHAPTER_STATUS_LOCKED : saves[i].Length() ? SESSION_CHAPTER_STATUS_SAVED : SESSION_CHAPTER_STATUS_FRESH;
 		if ( retained ) {
 			gui->SetStateString( va( "chapter.row%d.name", i ), names[i].c_str() );
 			gui->SetStateString( va( "chapter.row%d.location", i ), language->GetString( status ) );
 			gui->SetStateBool( va( "chapter.row%d.open", i ), open );
-			// The row's save mark: a level reached that has its start autosave.
 			gui->SetStateBool( va( "chapter.row%d.saved", i ), open && saves[i].Length() > 0 );
 		} else {
-			// A locked row reads gray: the stock list cannot disable one.
 			gui->SetStateString( va( "chapters_item_%d", i ), va( open ? "%s\t%s" : S_COLOR_GRAY "%s\t" S_COLOR_GRAY "%s",
 				names[i].c_str(), language->GetString( status ) ) );
 			gui->SetStateBool( va( "chapters_item_%d_greyed", i ), !open );
 		}
 	}
 
-	// A chapter the page picks stays chosen, locked or not (the stock list
-	// cannot refuse a row); one kept from before must still be reached.
+	// A chapter the player picks stays chosen (even locked, so the detail pane
+	// explains how to unlock it); on fresh open, start on the furthest reached.
 	int chosen = select;
 	if ( chosen < 0 || chosen >= count ) {
 		chosen = retained ? gui->State().GetInt( "chapter.selected", "-1" ) : gui->State().GetInt( "chapters_sel_0", "-1" );
@@ -8749,18 +8726,35 @@ void idSessionLocal::PublishCampaignChapters( idUserInterface *gui, int select )
 	}
 	const bool open = ( reached & ( 1 << chosen ) ) != 0;
 	const bool saved = open && saves[chosen].Length() > 0;
-	const idStr shot = open ? RetainedPauseShot( chapters[chosen].map, chapters[chosen].entityFilter ) : idStr( "gfx/guis/loadscreens/generic" );
-	const char *fresh = gui->State().FindKey( "skill" ) != NULL ? SESSION_CHAPTER_DETAIL_FRESH : SESSION_CHAPTER_DETAIL_FRESH_CURRENT;
-	const char *detail = language->GetString( !open ? SESSION_CHAPTER_DETAIL_LOCKED : saved ? SESSION_CHAPTER_DETAIL_SAVED : fresh );
+	const bool cherokeeUnlocked = cvarSystem->GetCVarBool( "g_nightmare" );
+	const idStr shot = open ? RetainedPauseShot( chapters[chosen].map, chapters[chosen].entityFilter ) : idStr( "guis/assets/loading/loading" );
+	const char *statusKey = !open ? SESSION_CHAPTER_STATUS_LOCKED : saved ? SESSION_CHAPTER_STATUS_SAVED : SESSION_CHAPTER_STATUS_FRESH;
+	const char *freshKey = cherokeeUnlocked ? SESSION_CHAPTER_DETAIL_FRESH : SESSION_CHAPTER_DETAIL_FRESH_CURRENT;
+	const char *detail = language->GetString( !open ? SESSION_CHAPTER_DETAIL_LOCKED : saved ? SESSION_CHAPTER_DETAIL_SAVED : freshKey );
 	if ( retained ) {
 		gui->SetStateInt( "chapter.count", count );
 		gui->SetStateInt( "chapter.first", 0 );
 		gui->SetStateInt( "chapter.selected", chosen );
 		gui->SetStateBool( "chapter.open", open );
+		gui->SetStateBool( "chapter.saved", saved );
 		gui->SetStateString( "chapter.shot", shot.c_str() );
 		gui->SetStateString( "chapter.name", names[chosen].c_str() );
+		gui->SetStateString( "chapter.status", language->GetString( statusKey ) );
 		gui->SetStateString( "chapter.detail", detail );
+		if ( select < 0 ) {
+			gui->SetStateBool( "chapter.wicked", cherokeeUnlocked && cvarSystem->GetCVarBool( "g_wicked" ) );
+		} else if ( !cherokeeUnlocked ) {
+			gui->SetStateBool( "chapter.wicked", false );
+		}
+		gui->SetStateInt( "sp.reachedCount", reachedCount );
+		gui->SetStateInt( "sp.totalCount", count );
+		gui->SetStateString( "sp.progress", va( "%d / %d", reachedCount, count ) );
+		gui->SetStateString( "sp.progressLine", va( language->GetString( SESSION_CHAPTER_PROGRESS_FMT ), reachedCount, count ) );
+		gui->SetStateString( "sp.furthestName", names[furthest].c_str() );
+		const idStr furthestShot = RetainedPauseShot( chapters[furthest].map, chapters[furthest].entityFilter );
+		gui->SetStateString( "sp.furthestShot", furthestShot.c_str() );
 		UI_RetainedPrecacheImage( shot.c_str() );
+		UI_RetainedPrecacheImage( furthestShot.c_str() );
 	} else {
 		gui->DeleteStateVar( va( "chapters_item_%d", count ) );
 		gui->SetStateInt( "chapter_count", count );
@@ -8778,9 +8772,7 @@ void idSessionLocal::PublishCampaignChapters( idUserInterface *gui, int select )
 ===============
 idSessionLocal::CampaignSummaryShots
 
-The active campaign's levelshots for the retained Campaign page's summaries
-(section 13.7): its first level's, for NEW GAME, and the furthest reached
-one's, for CHAPTERS.
+Prey's first levelshot and the furthest reached chapter's levelshot.
 ===============
 */
 void idSessionLocal::CampaignSummaryShots( idStr &first, idStr &furthest ) {
@@ -8804,13 +8796,16 @@ void idSessionLocal::CampaignSummaryShots( idStr &first, idStr &furthest ) {
 ===============
 idSessionLocal::StartCampaignChapter
 
-Starts a reached chapter of the active campaign: from its level's start
-autosave, else fresh (see Campaign chapters above). False leaves the menu as
-it was: the chapter is locked or unknown.
+Starts a reached chapter of Prey's campaign: from its level's start autosave,
+else fresh at the chosen Normal/Cherokee difficulty (with the map's devmap
+loadout trigger for chapters after Roadhouse). False leaves the menu as it was:
+the chapter is locked or unknown.
 ===============
 */
-bool idSessionLocal::StartCampaignChapter( int chapter ) {
+bool idSessionLocal::StartCampaignChapter( int chapter, int wickedOverride ) {
 #ifdef ID_DEDICATED
+	(void)chapter;
+	(void)wickedOverride;
 	return false;
 #else
 	int count = 0;
@@ -8821,6 +8816,7 @@ bool idSessionLocal::StartCampaignChapter( int chapter ) {
 		common->Printf( "CAMPAIGN_CHAPTER refused %d: locked\n", chapter + 1 );
 		return false;
 	}
+	cvarSystem->SetCVarBool( "g_casino", false );
 	if ( saves[chapter].Length() ) {
 		common->Printf( "CAMPAIGN_CHAPTER start %d from %s\n", chapter + 1, saves[chapter].c_str() );
 		// Preflight refusals preserve the menu; deeper failures rebuild it.
@@ -8831,10 +8827,16 @@ bool idSessionLocal::StartCampaignChapter( int chapter ) {
 	} else {
 		common->Printf( "CAMPAIGN_CHAPTER start %d fresh\n", chapter + 1 );
 	}
-	// The first level is the campaign's own start. A later one takes the
-	// map's devmap arsenal, then drops the key so this start writes its
-	// autosave and is reached, and the next level transition plays on as
-	// normal.
+	const bool cherokeeUnlocked = cvarSystem->GetCVarBool( "g_nightmare" );
+	if ( wickedOverride >= 0 ) {
+		cvarSystem->SetCVarBool( "g_wicked", wickedOverride != 0 && cherokeeUnlocked );
+	} else if ( !cherokeeUnlocked ) {
+		cvarSystem->SetCVarBool( "g_wicked", false );
+	}
+	// The first level is the campaign's own start. A later one fires the map's
+	// devmap loadout trigger, then drops the devmap key so this start writes
+	// its start autosave and records the chapter, and subsequent level
+	// transitions play on normally.
 	StartNewGame( chapters[chapter].map, chapter > 0, chapters[chapter].entityFilter );
 	if ( mapSpawned && mapSpawnData.serverInfo.GetBool( "devmap" ) ) {
 		mapSpawnData.serverInfo.Delete( "devmap" );
@@ -8848,8 +8850,8 @@ bool idSessionLocal::StartCampaignChapter( int chapter ) {
 ===============
 Session_CampaignChapters_f / Session_CampaignChapter_f
 
-The active campaign's chapters, one CAMPAIGN_CHAPTER line each, and starting
-one by its number, as the campaign page does.
+Prey's campaign chapters, one CAMPAIGN_CHAPTER line each, and starting one by
+its 1-based number, as the Single Player Chapters tab does.
 ===============
 */
 #ifndef ID_DEDICATED

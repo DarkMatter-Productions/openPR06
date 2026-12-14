@@ -308,8 +308,9 @@ bool SessionMenuCommand(const std::string& command) {
         "mpAdminPass","mpAdminSelect","mpAdminKick","mpAdminBan","mpAdminSwitch","mpAdminBans","mpAdminBanPick","mpAdminUnban",
         "mpAdminApply","mpAdminConsole","mpRefereeLogin","mpSettingsName","mpSettingsClan","mpBuy",
         "arenaRestart","arenaLeave",
-        // openPR06: New Game's skill frame and Prey's menu sounds (Session_menu.cpp).
-        "newGameNormal","newGameWicked","newGameCasino",
+        // openPR06: Single Player page (New Game + Chapters) and Prey's menu sounds (Session_menu.cpp).
+        "singlePlayerChapters","singlePlayerBack","newGameNormal","newGameWicked","newGameCasino",
+        "chapterSelect","chapterStart","chapterWickedOff","chapterWickedOn",
         "soundClick","soundCancel","soundTick","soundSlideInSmall","soundSlideOutSmall",
         "soundSlideIn","soundSlideOut","soundTabFlip","videoDetect","videoApply","videoKeep","videoRevert","vrSetupOpen",
         // openPR06: the Options page's Controls > Profiles and Reset Defaults.

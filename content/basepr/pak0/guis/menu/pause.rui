@@ -132,6 +132,7 @@
   "returnHome": [{"op": "call", "event": "open"}],
   "release": [{"op": "setState", "values": {"home.released": true}}],
   "depart": [{"op": "setState", "values": {"home.released": true}}],
+  "carry_singlePlayer": [{"op": "setState", "values": {"home.released": true}}],
   "carry_loadGame": [{"op": "setState", "values": {"home.released": true}}],
   "carry_saveGame": [{"op": "setState", "values": {"home.released": true}}],
   "carry_restartLevel": [{"op": "setState", "values": {"home.released": true}}],
