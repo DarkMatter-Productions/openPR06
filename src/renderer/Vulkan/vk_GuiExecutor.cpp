@@ -15621,9 +15621,6 @@ static const idCinematic *	vkGuiLastCinematic = NULL;
 static int					vkGuiLastCinematicSerial = 0;
 static unsigned long long	vkGuiLastCinematicStorageGeneration = 0;
 
-static void VK_Exec_DrawAmbientStagesClamped( const viewDef_t *viewDef, const drawSurf_t *drawSurf,
-		const srfTriangles_t *tri, const float mvp[ 16 ], bool worldDepthState );
-
 /*
 ====================
 VK_Exec_DrawAmbientStages
@@ -15637,19 +15634,14 @@ was cut into hard-edged pieces. The stages of such a view draw with depth
 clamp, as RB_STD_DrawShaderPasses does on OpenGL: what lies on the camera side
 of the plane gets the nearest depth instead of being clipped. An opaque stage
 tests EQUAL against a depth fill that stayed clipped, so it still draws
-nothing there.
+nothing there. The function has no early return, so the flag set at its top
+is restored at its bottom.
 ====================
 */
 static void VK_Exec_DrawAmbientStages( const viewDef_t *viewDef, const drawSurf_t *drawSurf,
 		const srfTriangles_t *tri, const float mvp[ 16 ], bool worldDepthState ) {
 	const bool previousClamp = vkExec.stageDepthClamp;
 	vkExec.stageDepthClamp = viewDef != NULL && viewDef->obliqueNearPlane && vkCtx.depthClampSupported;
-	VK_Exec_DrawAmbientStagesClamped( viewDef, drawSurf, tri, mvp, worldDepthState );
-	vkExec.stageDepthClamp = previousClamp;
-}
-
-static void VK_Exec_DrawAmbientStagesClamped( const viewDef_t *viewDef, const drawSurf_t *drawSurf,
-		const srfTriangles_t *tri, const float mvp[ 16 ], bool worldDepthState ) {
 	VkCommandBuffer cmd = vkExec.cmd;
 	const idMaterial *shader = drawSurf->material;
 	const float *regs = drawSurf->shaderRegisters;
@@ -16204,6 +16196,7 @@ static void VK_Exec_DrawAmbientStagesClamped( const viewDef_t *viewDef, const dr
 			}
 		}
 	}
+	vkExec.stageDepthClamp = previousClamp;
 }
 
 /*
