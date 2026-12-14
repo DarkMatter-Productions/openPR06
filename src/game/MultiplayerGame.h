@@ -252,6 +252,8 @@ public:
 	void			ServerClientConnect( int clientNum );
 
 	void			PlayerStats( int clientNum, char *data, const int len );
+	void			ShutdownMapResources( void );
+	static bool		SanitizeText( const char *in, char *out, int outSize, int maxVisible );
 
 private:
 	static const char	*MPGuis[];
@@ -278,6 +280,9 @@ private:
 	idStr			voteString;				// the vote string ( client )
 	bool			voted;					// hide vote box ( client )
 	int				kickVoteMap[ MAX_CLIENTS ];
+	int				serverChatThrottle[ MAX_CLIENTS ];
+	int				serverVoiceThrottle[ MAX_CLIENTS ];
+	int				serverVoteThrottle[ MAX_CLIENTS ];
 
 	// time related
 	int				nextStateSwitch;		// time next state switch

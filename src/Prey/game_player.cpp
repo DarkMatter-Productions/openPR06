@@ -3,6 +3,8 @@
 #pragma hdrstop
 
 #include "prey_local.h"
+#include "../framework/ControllerAimAssist.h"
+#include "../framework/VRBody.h"
 
 #define DAMAGE_INDICATOR_TIME		1100		// Update this in hud_damageindicator.guifragment too
 
@@ -163,6 +165,14 @@ hhPlayer::hhPlayer( void ) :
 	bCollidingWithPortal = false;
 	bPlayingLowHealthSound = false;
 	bLotaTunnelMode = false;
+	vrButtonCrouch		= false;
+	vrRoomScaleOrigin.Zero();
+	vrRoomScaleOriginValid = false;
+	vrRoomScaleStepTime	= -1;
+	vrHoverUI			= NULL;
+	vrHoverControl		= 0;
+	vrModelYaw			= 0.0f;
+	vrModelYawValid		= false;
 	InitWeaponWheel();	// openPR06
 
 	for (int ix=0; ix<MAX_TRACKED_ATTACKERS; ix++) {
@@ -418,6 +428,14 @@ void hhPlayer::Init() {
 	bClampYaw			= false;	// pdm - whether do clamp yaw to master's axis (for rail rides)
 	maxRelativeYaw		= 180.0f;	// pdm - max deviation from master axis allowed when clamping yaw
 	maxRelativePitch	= 0.0f;		// rww - max deviation from master axis allowed when clamping pitch
+	vrButtonCrouch		= false;
+	vrRoomScaleOrigin.Zero();
+	vrRoomScaleOriginValid = false;
+	vrRoomScaleStepTime	= -1;
+	vrHoverUI			= NULL;
+	vrHoverControl		= 0;
+	vrModelYaw			= 0.0f;
+	vrModelYawValid		= false;
 	bInCinematic		= false;	// pdm - our simple cinematic system (position locking)
 	lockView			= false;
 	preCinematicWeapon	= 0;
@@ -687,6 +705,8 @@ void hhPlayer::CL_UpdateProgress(bool bBar, float value, int state) {
 //	PDMMERGE PERSISTENTMERGE: Overridden, Done for 6-03-05 merge
 void hhPlayer::UpdateHud( idUserInterface *_hud ) {
 	idPlayer *aimed;
+
+	UpdateAimAssist();
 
 	if ( !_hud ) {
 		return;
@@ -1621,8 +1641,21 @@ void hhPlayer::Weapon_Combat( void ) {
 	// Preserve retail "press fire to interact" behavior for nearby talk/use targets.
 	if ( !gameLocal.isMultiplayer ) {
 		const bool attackPressed = ( usercmd.buttons & BUTTON_ATTACK ) && !( oldButtons & BUTTON_ATTACK );
-		const idVec3 start = GetEyePosition();
-		const idVec3 viewDir = ( untransformedViewAngles.ToMat3() * GetEyeAxis() )[0];
+		idVec3 start = GetEyePosition();
+		idVec3 viewDir = ( untransformedViewAngles.ToMat3() * GetEyeAxis() )[0];
+		idMat3 vrAimAxis;
+		if ( GetVRHandAim( start, vrAimAxis ) ) {
+			viewDir = vrAimAxis[0];
+		} else {
+			vrFrameState_t vrFrame;
+			float vrTrackingYaw = 0.0f;
+			if ( GetVRView( vrFrame, vrTrackingYaw ) && vrFrame.head.valid ) {
+				const idMat3 eyeAxis = GetEyeAxis();
+				const idMat3 tracking = VR_TrackingAxis( vrTrackingYaw ) * eyeAxis;
+				start = GetEyePosition() + eyeAxis[2] * VRCrouchLift( vrFrame ) + ( vrFrame.head.origin + VR_HeadOffsetCorrection( vrFrame ) ) * tracking;
+				viewDir = ( vrFrame.head.axis * tracking )[0];
+			}
+		}
 		const idVec3 end = start + viewDir * 80.0f;
 		trace_t interactionTrace;
 		gameLocal.clip.TracePoint( interactionTrace, start, end, MASK_SHOT_RENDERMODEL, this );
@@ -2038,6 +2071,11 @@ void hhPlayer::Weapon_GUI( void ) {
 			if ( updateVisuals && focusGUIent && ui == focusUI ) {
 				focusGUIent->UpdateVisuals();
 			}
+			// openPR06 VR: world GUI trigger click haptic (vr_menuHaptics)
+			if ( ( usercmd.buttons & BUTTON_ATTACK ) != 0 && vrSystem != NULL && vrSystem->IsActive()
+					&& cvarSystem->GetCVarBool( "vr_menuHaptics" ) ) {
+				VRVibrate( true, false, 0.30f, 18 );
+			}
 		}
 		if ( gameLocal.isClient ) {
 			// we predict enough, but don't want to execute commands
@@ -2118,11 +2156,186 @@ bool hhPlayer::IsVRHandAiming( void ) {
 
 /*
 ================
+hhPlayer::VRCrouchLift
+
+openPR06 VR: how far the tracking origin sits above the crouched body's eye
+along GetEyeAxis()[2] so physical crouch (BUTTON_VRCROUCH) does not double-drop
+the camera. A button crouch drops the view as on a flat screen.
+================
+*/
+float hhPlayer::VRCrouchLift( const vrFrameState_t &frame ) const {
+	if ( usercmd.upmove < 0 && ( usercmd.buttons & BUTTON_VRCROUCH ) == 0 ) {
+		vrButtonCrouch = true;
+	} else if ( EyeHeight() >= pm_normalviewheight.GetFloat() - 0.5f ) {
+		vrButtonCrouch = false;
+	}
+	if ( vrButtonCrouch || health <= 0 || spectating || InVehicle() ) {
+		return 0.0f;
+	}
+	const float drop = pm_normalviewheight.GetFloat() - EyeHeight();
+	if ( drop <= 0.0f ) {
+		return 0.0f;
+	}
+	const float headDown = frame.head.valid ? Max( 0.0f, -frame.head.origin.z ) : 0.0f;
+	return Min( drop, 16.0f + headDown );
+}
+
+/*
+================
+hhPlayer::GetVRWeaponScale
+================
+*/
+float hhPlayer::GetVRWeaponScale( void ) const {
+	const float scale = cvarSystem->GetCVarFloat( "vr_weaponScale" );
+	return scale > 0.0f ? idMath::ClampFloat( 0.5f, 3.0f, scale ) : 1.0f;
+}
+
+/*
+================
+hhPlayer::GetVRHandFromHead
+================
+*/
+bool hhPlayer::GetVRHandFromHead( float &handFromHead ) const {
+	handFromHead = 0.0f;
+	if ( vrSystem == NULL || !vrSystem->IsActive() || gameLocal.GetLocalPlayer() != this ) {
+		return false;
+	}
+	vrFrameState_t frame;
+	vrSystem->GetFrameState( frame );
+	const vrPose_t &aim = frame.aim[ frame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT ];
+	if ( !frame.active || frame.aimMode != VR_AIM_HAND || !frame.head.valid || !aim.valid ) {
+		return false;
+	}
+	handFromHead = idMath::AngleNormalize180( aim.axis[0].ToYaw() - VR_PoseHeading( frame.head ) );
+	return true;
+}
+
+/*
+================
+hhPlayer::IsVRPistolGrip
+================
+*/
+bool hhPlayer::IsVRPistolGrip( void ) const {
+	if ( !weapon.IsValid() ) {
+		return true;
+	}
+	return weapon->GetHandedness() <= 1;
+}
+
+/*
+================
+hhPlayer::VRRoomScaleStepping
+================
+*/
+bool hhPlayer::VRRoomScaleStepping( void ) const {
+	return vrRoomScaleStepTime >= 0 && vrRoomScaleStepTime == gameLocal.time;
+}
+
+/*
+================
+hhPlayer::UpdateVRRoomScale
+
+openPR06 VR: single-player room-scale locomotion. Once the tracked head moves
+past freeRadius from the body, walk the body along Prey's gravity plane and
+shift the tracking origin by what collision actually allowed.
+================
+*/
+void hhPlayer::UpdateVRRoomScale( void ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( gameLocal.isMultiplayer || noclip || spectating || health <= 0 || InVehicle()
+			|| !GetVRView( frame, trackingYaw ) || !frame.roomScale || !frame.head.valid ) {
+		return;
+	}
+	const float freeRadius = 4.0f;
+	const idVec3 offset( frame.head.origin.x, frame.head.origin.y, 0.0f );
+	const float distance = offset.Length();
+	const float step = VR_RoomScaleCatchUp( distance, freeRadius, 5.0f * frame.unitsPerMetre * MS2SEC( gameLocal.msec ) );
+	if ( step <= 0.0f ) {
+		return;
+	}
+	const idMat3 eyeAxis = GetEyeAxis();
+	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
+	const idVec3 walked = physicsObj.VRWalk( ( offset * ( step / distance ) ) * tracking );
+	idVec3 walkedTracking = walked * tracking.Transpose();
+	walkedTracking.z = 0.0f;
+	if ( walkedTracking.LengthSqr() > 0.0f && vrSystem->ShiftTrackingOrigin( walkedTracking ) ) {
+		vrRoomScaleStepTime = gameLocal.time;
+	}
+}
+
+/*
+================
+hhPlayer::ReportVRRoomScaleWalk
+
+openPR06 VR: multiplayer room-scale tracking shift from predicted body walk.
+================
+*/
+void hhPlayer::ReportVRRoomScaleWalk( void ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( !gameLocal.isNewFrame ) {
+		return;
+	}
+	if ( spectating || noclip || health <= 0 || InVehicle() || !GetVRView( frame, trackingYaw ) || !frame.roomScale ) {
+		vrRoomScaleOriginValid = false;
+		vrRoomScaleStepTime = -1;
+		return;
+	}
+	const idVec3 origin = physicsObj.GetOrigin();
+	if ( vrRoomScaleOriginValid ) {
+		const idMat3 eyeAxis = GetEyeAxis();
+		idVec3 moved = origin - vrRoomScaleOrigin;
+		moved -= eyeAxis[2] * ( moved * eyeAxis[2] );
+		if ( moved.LengthSqr() > 0.0f && moved.LengthSqr() < 32.0f * 32.0f ) {
+			const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
+			idVec3 movedTracking = moved * tracking.Transpose();
+			movedTracking.z = 0.0f;
+			if ( vrSystem->ShiftTrackingOrigin( movedTracking ) ) {
+				vrRoomScaleStepTime = gameLocal.time;
+			}
+		}
+	}
+	vrRoomScaleOrigin = origin;
+	vrRoomScaleOriginValid = true;
+}
+
+/*
+================
+hhPlayer::UpdateVRGuiHover
+================
+*/
+void hhPlayer::UpdateVRGuiHover( idUserInterface *ui, int hand ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( ui == NULL || gameLocal.isMultiplayer || vrSystem == NULL || !GetVRView( frame, trackingYaw ) ) {
+		vrHoverUI = NULL;
+		vrHoverControl = 0;
+		return;
+	}
+	if ( ui != vrHoverUI ) {
+		vrHoverUI = ui;
+		vrHoverControl = 0;
+	}
+	const int control = ui->HoverControl();
+	if ( control == vrHoverControl ) {
+		return;
+	}
+	vrHoverControl = control;
+	if ( control != 0 && cvarSystem->GetCVarBool( "vr_menuHaptics" ) ) {
+		vrSystem->Vibrate( hand, 0.15f, 12 );
+	}
+}
+
+/*
+================
 hhPlayer::GetVRHandAim
 
 openPR06 VR: shots leave the weapon hand along its aim (openQ4's
-idPlayer::GetVRAimOrigin). A hand reaching through a wall must not fire from
-behind it, so the origin stays short of whatever lies between it and the eye.
+idPlayer::GetVRAimOrigin + ClearVRShot). A hand reaching through a wall must
+not fire from behind it, so the origin stays short of solid geometry between
+the eye and hand (ignoring water/triggers/projectiles). In multiplayer, shots
+leave the body eye for server-prediction parity while preserving hand direction.
 ================
 */
 bool hhPlayer::GetVRHandAim( idVec3 &origin, idMat3 &axis ) {
@@ -2137,13 +2350,29 @@ bool hhPlayer::GetVRHandAim( idVec3 &origin, idMat3 &axis ) {
 	}
 	pose.origin += VR_HeadOffsetCorrection( frame );
 	const idVec3 eyeOrigin = GetEyePosition();
-	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * GetEyeAxis();
-	const idVec3 handOrigin = eyeOrigin + pose.origin * tracking;
+	const idMat3 eyeAxis = GetEyeAxis();
+	const idVec3 trackingOrigin = eyeOrigin + eyeAxis[2] * VRCrouchLift( frame );
+	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
+	const idVec3 handOrigin = trackingOrigin + pose.origin * tracking;
 	axis = pose.axis * tracking;
 
-	trace_t trace;
-	gameLocal.clip.TracePoint( trace, eyeOrigin, handOrigin, MASK_SHOT_RENDERMODEL, this );
-	origin = trace.fraction < 1.0f ? eyeOrigin + ( trace.endpos - eyeOrigin ) * 0.9f : handOrigin;
+	if ( gameLocal.isMultiplayer ) {
+		origin = eyeOrigin;
+		return true;
+	}
+
+	const int clearMask = MASK_SHOT_RENDERMODEL & ~( MASK_WATER | CONTENTS_PROJECTILE | CONTENTS_TRIGGER );
+	const idVec3 delta = handOrigin - eyeOrigin;
+	const float length = delta.Length();
+	if ( length >= 0.01f ) {
+		trace_t trace;
+		gameLocal.clip.TracePoint( trace, eyeOrigin, handOrigin, clearMask, this );
+		if ( trace.fraction < 1.0f ) {
+			origin = eyeOrigin + delta * ( Max( 0.0f, length * trace.fraction - 1.0f ) / length );
+			return true;
+		}
+	}
+	origin = handOrigin;
 	return true;
 }
 
@@ -2153,7 +2382,7 @@ hhPlayer::GetVRWeaponTransform
 
 openPR06 VR: the view weapon in the weapon hand (openQ4's
 idPlayer::GetVRWeaponTransform). VR_WeaponTransform places it in tracking
-space about the eye; the player's gravity frame then carries it, as it
+space about the lifted eye; the player's gravity frame then carries it, as it
 carries the eyes (hhPlayerView::VRView).
 ================
 */
@@ -2165,14 +2394,17 @@ bool hhPlayer::GetVRWeaponTransform( idVec3 &origin, idMat3 &axis ) {
 	}
 	idVec3 barrel;
 	idVec3 grip;
-	weapon->GetVRHold( barrel, grip );
+	const bool leftHand = frame.weaponHand == VR_HAND_LEFT;
+	weapon->GetVRHold( barrel, grip, leftHand );
+	const float scale = GetVRWeaponScale();
 	idVec3 localOrigin;
 	idMat3 localAxis;
-	if ( !VR_WeaponTransform( frame, vec3_origin, trackingYaw, barrel, grip, localOrigin, localAxis ) ) {
+	if ( !VR_WeaponTransform( frame, vec3_origin, trackingYaw, barrel, grip * scale, localOrigin, localAxis ) ) {
 		return false;
 	}
 	const idMat3 eyeAxis = GetEyeAxis();
-	origin = GetEyePosition() + localOrigin * eyeAxis;
+	const idVec3 trackingOrigin = GetEyePosition() + eyeAxis[2] * VRCrouchLift( frame );
+	origin = trackingOrigin + localOrigin * eyeAxis;
 	axis = localAxis * eyeAxis;
 	return true;
 }
@@ -2181,23 +2413,190 @@ bool hhPlayer::GetVRWeaponTransform( idVec3 &origin, idMat3 &axis ) {
 ================
 hhPlayer::VRVibrate
 
-openPR06 VR: a pulse in the local player's controllers (openQ4's
-idPlayer::VRVibrate). Prediction reruns a multiplayer client's frames, so
+openPR06 VR & PAD-08: a pulse in the local player's VR controllers, or gamepad
+motors when playing flat. Prediction reruns a multiplayer client's frames, so
 only a new frame pulses.
 ================
 */
-void hhPlayer::VRVibrate( bool weaponHand, bool otherHand, float amplitude, int durationMsec ) {
-	if ( vrSystem == NULL || !vrSystem->IsActive() || gameLocal.GetLocalPlayer() != this || !gameLocal.isNewFrame ) {
+void hhPlayer::VRVibrate( bool weaponHand, bool otherHand, float amplitude, int durationMsec, float direction ) const {
+	if ( gameLocal.GetLocalPlayer() != this || !gameLocal.isNewFrame ) {
+		return;
+	}
+	if ( vrSystem == NULL || !vrSystem->IsActive() ) {
+		if ( weaponHand && otherHand ) {
+			sys->ControllerDirectionalPulse( amplitude, direction, durationMsec );
+			return;
+		}
+		const float high = weaponHand ? amplitude : amplitude * 0.5f;
+		const float low = otherHand ? amplitude : amplitude * 0.5f;
+		sys->ControllerRumblePulse( low, high, durationMsec );
+		if ( weaponHand ) {
+			sys->ControllerTriggerPulse( amplitude, durationMsec );
+		}
 		return;
 	}
 	vrFrameState_t frame;
 	vrSystem->GetFrameState( frame );
 	const int hand = frame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT;
+	const int other = hand == VR_HAND_LEFT ? VR_HAND_RIGHT : VR_HAND_LEFT;
+	float scale[ VR_NUM_HANDS ] = { 1.0f, 1.0f };
+	if ( weaponHand && otherHand && direction == direction ) {
+		const float side = idMath::ClampFloat( -1.0f, 1.0f, direction );
+		if ( side > 0.0f ) {
+			scale[ VR_HAND_LEFT ] = 1.0f - 0.75f * side;
+		} else {
+			scale[ VR_HAND_RIGHT ] = 1.0f + 0.75f * side;
+		}
+	}
 	if ( weaponHand ) {
-		vrSystem->Vibrate( hand, amplitude, durationMsec );
+		vrSystem->Vibrate( hand, amplitude * scale[ hand ], durationMsec );
 	}
 	if ( otherHand ) {
-		vrSystem->Vibrate( hand == VR_HAND_LEFT ? VR_HAND_RIGHT : VR_HAND_LEFT, amplitude, durationMsec );
+		vrSystem->Vibrate( other, amplitude * scale[ other ], durationMsec );
+	}
+}
+
+/*
+================
+Player_ResetAimAssist / hhPlayer::UpdateAimAssist
+
+openPR06 PAD-03: controller stick aim assistance (slowdown + gentle follow
+while a stick moves), evaluated in Prey's gravity frame.
+================
+*/
+static openq4::AimAssistTrack preyAimAssistTrack;
+static float preyAimAssistPublishedSlow = 1.0f;
+static float preyAimAssistPublishedYaw = 0.0f;
+static float preyAimAssistPublishedPitch = 0.0f;
+
+void Player_ResetAimAssist( void ) {
+	preyAimAssistTrack = openq4::AimAssistTrack();
+	preyAimAssistPublishedSlow = 1.0f;
+	preyAimAssistPublishedYaw = 0.0f;
+	preyAimAssistPublishedPitch = 0.0f;
+}
+
+void hhPlayer::UpdateAimAssist( void ) {
+	if ( gameLocal.GetLocalPlayer() != this || !gameLocal.isNewFrame ) {
+		return;
+	}
+
+	static idCVar *cvAimAssist = NULL;
+	if ( cvAimAssist == NULL ) {
+		cvAimAssist = cvarSystem->Find( "in_aimAssist" );
+	}
+	int strength = cvAimAssist != NULL ? cvAimAssist->GetInteger() : cvarSystem->GetCVarInteger( "in_aimAssist" );
+	if ( gameLocal.isMultiplayer ) {
+		int cap = gameLocal.serverInfo.GetInt( "si_aimAssist", "0" );
+		strength = openq4::AimAssistAllowed( strength, cap );
+	}
+	const openq4::AimAssistLevel level = openq4::AimAssistForStrength( strength );
+	const float seconds = MS2SEC( gameLocal.msec );
+
+	float slow = 1.0f;
+	int targetNumber = -1;
+	float targetYaw = 0.0f, targetPitch = 0.0f;
+
+	if ( level.range > 0.0f && !spectating && !IsDead() && !InVehicle() ) {
+		const idVec3 eye = GetEyePosition();
+		const idMat3 eyeAxis = GetEyeAxis();
+		const idVec3 forward = ( untransformedViewAngles.ToMat3() * eyeAxis )[0];
+		idEntity *best = NULL;
+		idVec3 bestCenter = vec3_origin;
+		openq4::AimAssistTarget bestTarget;
+		float bestScore = idMath::INFINITY;
+
+		auto considerEntity = [&]( idEntity *ent ) {
+			if ( ent == NULL || ent == this || ent->health <= 0 || ent->IsHidden() || !ent->IsType( idActor::Type ) ) {
+				return;
+			}
+			if ( ent->IsType( hhSpiritProxy::Type ) ) {
+				return;
+			}
+			idActor *actor = static_cast<idActor *>( ent );
+			if ( ent->IsType( idPlayer::Type ) ) {
+				idPlayer *otherPlayer = static_cast<idPlayer *>( ent );
+				if ( !gameLocal.isMultiplayer || otherPlayer->spectating || ( gameLocal.gameType == GAME_TDM && otherPlayer->team == team ) ) {
+					return;
+				}
+			} else {
+				if ( actor->team == team ) {
+					return;
+				}
+				if ( ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->GetTalkState() >= TALK_OK ) {
+					return;
+				}
+			}
+			const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+			const idVec3 center = bounds.GetCenter();
+			idVec3 toTarget = center - eye;
+			const float distance = toTarget.Normalize();
+			if ( distance < 8.0f || distance > level.range ) {
+				return;
+			}
+			const float cosine = toTarget * forward;
+			if ( cosine < 0.9f ) {
+				return;
+			}
+			const idVec3 size = bounds[1] - bounds[0];
+			openq4::AimAssistTarget target;
+			target.offset = RAD2DEG( idMath::ACos( idMath::ClampFloat( -1.0f, 1.0f, cosine ) ) );
+			target.radius = RAD2DEG( idMath::ATan( ( size.x + size.y + size.z ) / 6.0f, distance ) );
+			target.distance = distance;
+			if ( !openq4::AimAssistInReach( level, target ) ) {
+				return;
+			}
+			const float score = target.offset - target.radius;
+			if ( score < bestScore ) {
+				bestScore = score;
+				best = ent;
+				bestCenter = center;
+				bestTarget = target;
+			}
+		};
+
+		if ( !gameLocal.isMultiplayer ) {
+			for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+				considerEntity( ent );
+			}
+		} else {
+			const int maxPlayers = Min( gameLocal.numClients, MAX_CLIENTS );
+			for ( int c = 0; c < maxPlayers; ++c ) {
+				considerEntity( gameLocal.entities[ c ] );
+			}
+		}
+
+		if ( best != NULL ) {
+			trace_t tr;
+			gameLocal.clip.TracePoint( tr, eye, bestCenter, MASK_SHOT_BOUNDINGBOX, this );
+			if ( tr.fraction >= 1.0f || tr.c.entityNum == best->entityNumber ) {
+				const idVec3 localDir = ( bestCenter - eye ) * eyeAxis.Transpose();
+				const idAngles direction = localDir.ToAngles();
+				targetNumber = best->entityNumber;
+				targetYaw = direction.yaw;
+				targetPitch = direction.pitch;
+				slow = openq4::AimAssistSlowdown( level, bestTarget );
+			}
+		}
+	}
+
+	const openq4::AimAssistFollow follow = openq4::UpdateAimAssistFollow( preyAimAssistTrack, level, targetNumber, targetYaw, targetPitch, seconds );
+
+	if ( focusUI != NULL && level.guiSlow < slow ) {
+		slow = level.guiSlow;
+	}
+
+	if ( slow != preyAimAssistPublishedSlow ) {
+		preyAimAssistPublishedSlow = slow;
+		cvarSystem->SetCVarFloat( "in_aimAssistSlow", slow );
+	}
+	if ( follow.yaw != preyAimAssistPublishedYaw ) {
+		preyAimAssistPublishedYaw = follow.yaw;
+		cvarSystem->SetCVarFloat( "in_aimAssistYaw", follow.yaw );
+	}
+	if ( follow.pitch != preyAimAssistPublishedPitch ) {
+		preyAimAssistPublishedPitch = follow.pitch;
+		cvarSystem->SetCVarFloat( "in_aimAssistPitch", follow.pitch );
 	}
 }
 
@@ -2277,6 +2676,24 @@ void hhPlayer::UpdateFocus( void ) {
 	//HUMANHEAD rww - the actual viewAngles do not seem to be properly transformed to at this point,
 	//so just get a transformed direction now.
 	idVec3 viewDir = (untransformedViewAngles.ToMat3()*GetEyeAxis())[0];
+	int vrFocusHand = VR_HAND_RIGHT;
+	{
+		vrFrameState_t vrFrame;
+		float vrTrackingYaw = 0.0f;
+		idMat3 vrAimAxis;
+		if ( GetVRHandAim( start, vrAimAxis ) ) {
+			viewDir = vrAimAxis[0];
+			if ( GetVRView( vrFrame, vrTrackingYaw ) ) {
+				vrFocusHand = vrFrame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT;
+			}
+		} else if ( GetVRView( vrFrame, vrTrackingYaw ) && vrFrame.head.valid ) {
+			const idMat3 eyeAxis = GetEyeAxis();
+			const idMat3 tracking = VR_TrackingAxis( vrTrackingYaw ) * eyeAxis;
+			start = GetEyePosition() + eyeAxis[2] * VRCrouchLift( vrFrame ) + ( vrFrame.head.origin + VR_HeadOffsetCorrection( vrFrame ) ) * tracking;
+			viewDir = ( vrFrame.head.axis * tracking )[0];
+			vrFocusHand = vrFrame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT;
+		}
+	}
 
 	end = start + viewDir * 70.0f;	// was 50, doom=80
 
@@ -2425,10 +2842,14 @@ void hhPlayer::UpdateFocus( void ) {
 			HandleGuiCommands( focusGUIent, command );
 			//StartSound( "snd_guienter", SND_CHANNEL_ANY, 0, false, NULL );
 		}
+		UpdateVRGuiHover( focusUI, vrFocusHand );
 	} else if ( oldFocus && oldUI ) {
 		command = oldUI->Activate( false, gameLocal.time );
 		HandleGuiCommands( oldFocus, command );
 		//StartSound( "snd_guiexit", SND_CHANNEL_ANY, 0, false, NULL );
+		UpdateVRGuiHover( NULL, vrFocusHand );
+	} else {
+		UpdateVRGuiHover( NULL, vrFocusHand );
 	}
 }
 
@@ -2548,6 +2969,11 @@ void hhPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 	float soundScale = hhUtils::CalculateScale( delta, crashlandSpeed_jump, crashlandSpeed_fatal );
 	landChange = -32 * soundScale;
 	landTime = gameLocal.time;
+
+	// openPR06 VR & PAD-08: landing impact feedback
+	if ( soundScale > 0.08f ) {
+		VRVibrate( false, true, idMath::ClampFloat( 0.15f, 0.85f, soundScale * 0.85f ), 80 );
+	}
 	float min = hhMath::dB2Scale( spawnArgs.GetInt("minCrashLandVolumedB", "-20") );
 	float max = hhMath::dB2Scale( spawnArgs.GetInt("maxCrashLandVolumedB", "-4") );
 	soundScale = min + (max - min) * soundScale;
@@ -2804,6 +3230,11 @@ void hhPlayer::UpdateDeltaViewAngles( const idAngles &angles ) {
 		delta[i] = (angles[i] - idMath::AngleNormalize180( SHORT2ANGLE(usercmd.angles[ i ]) - oldCmdAngles[i]) * GetViewAnglesSensitivity());
 #endif
 	}
+	// openPR06 VR: tracked aim owns pitch and roll directly
+	if ( ( usercmd.buttons & BUTTON_VRAIM ) != 0 ) {
+		delta.pitch = 0.0f;
+		delta.roll = 0.0f;
+	}
 	SetDeltaViewAngles( delta );
 }
 
@@ -3001,8 +3432,13 @@ void hhPlayer::UpdateViewAngles( void ) {
 
 	if (!noclip && (InCinematic() && lockView)) {
 		// no view changes at all, but we still want to update the deltas or else when
-		// we get out of this mode, our view will snap to a kind of random angle
-		UpdateDeltaViewAngles( viewAngles );
+		// we get out of this mode, our view will snap to a kind of random angle.
+		// openPR06 VR: holding the delta against a tracked hand spins the tracking space.
+		const bool vrLocked = ( usercmd.buttons & BUTTON_VRAIM ) != 0
+			|| ( !gameLocal.isMultiplayer && vrSystem != NULL && vrSystem->IsActive() && gameLocal.GetLocalPlayer() == this );
+		if ( !vrLocked ) {
+			UpdateDeltaViewAngles( viewAngles );
+		}
 		return;
 	}
 
@@ -3050,7 +3486,18 @@ void hhPlayer::UpdateOrientation( const idAngles& newUntransformedViewAngles ) {
 	if( IsWallWalking() ) {
 		angles.pitch = 0.0f;
 	}
-	SetUntransformedViewAxis( idAngles( 0.0f, angles.yaw, 0.0f ).ToMat3() );
+	float modelYaw = angles.yaw;
+	if ( ( usercmd.buttons & BUTTON_VRAIM ) != 0 ) {
+		if ( !vrModelYawValid ) {
+			vrModelYaw = angles.yaw;
+			vrModelYawValid = true;
+		}
+		modelYaw = VR_ModelYawFollow( vrModelYaw, angles.yaw, angles.pitch );
+		vrModelYaw = modelYaw;
+	} else {
+		vrModelYawValid = false;
+	}
+	SetUntransformedViewAxis( idAngles( 0.0f, modelYaw, 0.0f ).ToMat3() );
 
 	viewAngles = cameraInterpolator.UpdateViewAngles( angles );
 	SetAxis( TransformToPlayerSpace(GetUntransformedViewAxis()) );
@@ -5580,6 +6027,11 @@ void hhPlayer::Move( void ) {
 	// moved here to allow weapons physics get correct eyeOffset
 	BecomeActive( TH_PHYSICS ); //rww - prevent the bug that id so lovingly left for us
 	RunPhysics();
+	if ( gameLocal.isMultiplayer ) {
+		ReportVRRoomScaleWalk();
+	} else {
+		UpdateVRRoomScale();
+	}
 	// HUMANHEAD END
 
 	// HUMANHEAD pdm: Experimental: allow player to jump up onto wallwalk
@@ -6565,9 +7017,19 @@ void hhPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	}
 #endif
 
+	const float prevDeltaYaw = deltaViewAngles[1];
 	deltaViewAngles[0] = msg.ReadDeltaFloat( 0.0f );
 	deltaViewAngles[1] = msg.ReadDeltaFloat( 0.0f );
 	deltaViewAngles[2] = msg.ReadDeltaFloat( 0.0f );
+	// openPR06 VR: when a multiplayer server jumps deltaViewAngles (teleport/portal/respawn),
+	// rotate the VR body so the head faces the server's intended heading rather than the hand
+	if ( entityNumber == gameLocal.localClientNum && ( usercmd.buttons & BUTTON_VRAIM ) != 0
+			&& idMath::Fabs( idMath::AngleNormalize180( deltaViewAngles[1] - prevDeltaYaw ) ) > 15.0f ) {
+		float handFromHead = 0.0f;
+		if ( GetVRHandFromHead( handFromHead ) && vrSystem != NULL ) {
+			vrSystem->TurnBody( handFromHead );
+		}
+	}
 
 	health = msg.ReadShort();
 	lastDamageDef = gameLocal.ClientRemapDecl( DECL_ENTITYDEF, msg.ReadBits( gameLocal.entityDefBits ) );
@@ -7497,6 +7959,12 @@ void hhPlayer::Restore( idRestoreGame *savefile ) {
 	thirdPersonCameraClipBounds.Restore( savefile );
 	savefile->ReadFloat( viewAnglesSensitivity );
 	savefile->ReadInt( lastResurrectTime );
+	vrButtonCrouch = false;
+	vrRoomScaleOriginValid = false;
+	vrRoomScaleStepTime = -1;
+	vrHoverUI = NULL;
+	vrHoverControl = 0;
+	vrModelYawValid = false;
 	savefile->ReadInt( spiritDrainHeartbeatMS );
 	savefile->ReadInt( ddaHeartbeatMS );
 

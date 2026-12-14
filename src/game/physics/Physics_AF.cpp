@@ -222,9 +222,11 @@ idAFConstraint::Restore
 ================
 */
 void idAFConstraint::Restore( idRestoreGame *saveFile ) {
-	constraintType_t t;
-	saveFile->ReadInt( (int &)t );
-	assert( t == type );
+	int rawType = 0;
+	saveFile->ReadInt( rawType );
+	if ( rawType != static_cast<int>( type ) ) {
+		saveFile->Error( "idAFConstraint::Restore: constraint type mismatch (%d != %d)", rawType, static_cast<int>( type ) );
+	}
 }
 
 
@@ -453,6 +455,9 @@ idAFConstraint_BallAndSocketJoint::~idAFConstraint_BallAndSocketJoint
 ================
 */
 idAFConstraint_BallAndSocketJoint::~idAFConstraint_BallAndSocketJoint( void ) {
+	if ( fc ) {
+		delete fc;
+	}
 	if ( coneLimit ) {
 		delete coneLimit;
 	}
@@ -493,7 +498,7 @@ idAFConstraint_BallAndSocketJoint::GetAnchor
 */
 idVec3 idAFConstraint_BallAndSocketJoint::GetAnchor( void ) const {
 	if ( body2 ) {
-		return body2->GetWorldOrigin() + body2->GetWorldAxis() * anchor2;
+		return body2->GetWorldOrigin() + anchor2 * body2->GetWorldAxis();
 	}
 	return anchor2;
 }
@@ -884,7 +889,7 @@ bool idAFConstraint_BallAndSocketJointFriction::Add( idPhysics_AF *phys, float i
 	if ( body2 ) {
 
 		J2.Zero( 3, 6 );
-		J2[0][3] = J2[1][4] = J2[2][5] = 1.0f;
+		J2[0][3] = J2[1][4] = J2[2][5] = -1.0f;
 	}
 
 	physics->AddFrameConstraint( this );
@@ -3245,7 +3250,7 @@ bool idAFConstraint_ContactFriction::Add( idPhysics_AF *phys, float invTimeStep 
 	// if the body only has friction in one direction
 	if ( body1->GetFrictionDirection( dir1 ) ) {
 		// project the friction direction into the contact plane
-		dir1 -= dir1 * cc->GetContact().normal * dir1;
+		dir1 -= ( dir1 * cc->GetContact().normal ) * cc->GetContact().normal;
 		dir1.Normalize();
 
 		r = cc->GetContact().point - body1->GetWorldOrigin();
@@ -3312,7 +3317,7 @@ bool idAFConstraint_ContactFriction::Add( idPhysics_AF *phys, float invTimeStep 
 
 	if ( body1->GetContactMotorDirection( dir1 ) && body1->GetContactMotorForce() > 0.0f ) {
 		// project the motor force direction into the contact plane
-		dir1 -= dir1 * cc->GetContact().normal * dir1;
+		dir1 -= ( dir1 * cc->GetContact().normal ) * cc->GetContact().normal;
 		dir1.Normalize();
 
 		r = cc->GetContact().point - body1->GetWorldOrigin();
@@ -5168,7 +5173,11 @@ void idPhysics_AF::AuxiliaryForces( float timeStep ) {
 			index = constraint->body1->responseIndex;
 			dstPtr = jmk[k];
 			s = af_useSymmetry.GetBool() ? k + 1 : numAuxConstraints;
-			for ( l = n = 0, m = index[n]; n < constraint->body1->numResponses && m < s; n++, m = index[n] ) {
+			for ( l = n = 0; n < constraint->body1->numResponses; n++ ) {
+				m = index[n];
+				if ( m >= s ) {
+					break;
+				}
 				while( l < m ) {
 					dstPtr[l++] = 0.0f;
 				}
@@ -5186,7 +5195,11 @@ void idPhysics_AF::AuxiliaryForces( float timeStep ) {
 				j2 = tmp.ToFloatPtr();
 				ptr = constraint->body2->response;
 				index = constraint->body2->responseIndex;
-				for ( n = 0, m = index[n]; n < constraint->body2->numResponses && m < s; n++, m = index[n] ) {
+				for ( n = 0; n < constraint->body2->numResponses; n++ ) {
+					m = index[n];
+					if ( m >= s ) {
+						break;
+					}
 					dstPtr[m] += j2[0] * ptr[0] + j2[1] * ptr[1] + j2[2] * ptr[2] +
 										j2[3] * ptr[3] + j2[4] * ptr[4] + j2[5] * ptr[5];
 					ptr += 8;
@@ -5270,6 +5283,11 @@ void idPhysics_AF::AuxiliaryForces( float timeStep ) {
 
 	// calculate lagrange multipliers for auxiliary constraints
 	if ( !lcp->Solve( jmk, lm, rhs, lo, hi, boxIndex ) ) {
+		for ( i = 0; i < bodies.Num(); i++ ) {
+			body = bodies[i];
+			body->response = NULL;
+			body->responseIndex = NULL;
+		}
 		return;		// bad monkey!
 	}
 
@@ -7413,10 +7431,12 @@ idPhysics_AF::DeleteBody
 void idPhysics_AF::DeleteBody( const int id ) {
 	int j;
 
-	if ( id < 0 || id > bodies.Num() ) {
+	if ( id < 0 || id >= bodies.Num() ) {
 		gameLocal.Error( "DeleteBody: no body with id %d.", id );
 		return;
 	}
+
+	ClearContacts();
 
 	// remove any constraints attached to this body
 	for ( j = 0; j < constraints.Num(); j++ ) {

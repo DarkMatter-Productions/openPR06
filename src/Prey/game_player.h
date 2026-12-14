@@ -394,8 +394,25 @@ public:
 	bool				GetVRHandAim( idVec3 &origin, idMat3 &axis );
 	// the view weapon held in the weapon hand at true scale (VR_WeaponTransform)
 	bool				GetVRWeaponTransform( idVec3 &origin, idMat3 &axis );
-	// a pulse in the local player's controllers: the weapon hand, the other, or both
-	void				VRVibrate( bool weaponHand, bool otherHand, float amplitude, int durationMsec );
+	// how far the tracking origin lifts above the crouched eye for physical crouch
+	float				VRCrouchLift( const vrFrameState_t &frame ) const;
+	// view-weapon scale in VR hand aiming (vr_weaponScale)
+	float				GetVRWeaponScale( void ) const;
+	// yaw delta between weapon hand and head for portal/teleport reorientation
+	bool				GetVRHandFromHead( float &handFromHead ) const;
+	void				ResetVRModelYaw( void ) { vrModelYawValid = false; }
+	// room-scale locomotion (SP direct walk, MP predicted walk tracking)
+	void				UpdateVRRoomScale( void );
+	void				ReportVRRoomScaleWalk( void );
+	bool				VRRoomScaleStepping( void ) const;
+	// world-GUI hover tick haptics (vr_menuHaptics)
+	void				UpdateVRGuiHover( idUserInterface *ui, int hand );
+	// whether the current weapon uses a one-handed pistol grip (vr_weaponPistolGrip)
+	bool				IsVRPistolGrip( void ) const;
+	// controller aim assist (PAD-03, in_aimAssist*)
+	void				UpdateAimAssist( void );
+	// a pulse in the local player's controllers (or gamepad motors when flat)
+	void				VRVibrate( bool weaponHand, bool otherHand, float amplitude, int durationMsec, float direction = NAN ) const;
 
 	void				SetOverlayGui(const char *guiName);
 
@@ -515,6 +532,16 @@ protected:
 
 	bool				bCollidingWithPortal; // CJR
 	bool				bLotaTunnelMode;		// Used to disable hud during LOTA tunnel transitions
+
+	// openPR06 VR non-saved runtime state
+	mutable bool		vrButtonCrouch;
+	idVec3				vrRoomScaleOrigin;
+	bool				vrRoomScaleOriginValid;
+	int					vrRoomScaleStepTime;
+	idUserInterface *	vrHoverUI;
+	int					vrHoverControl;
+	float				vrModelYaw;
+	bool				vrModelYawValid;
 
 	// HUMANHEAD: aob
 	idAngles			untransformedViewAngles;

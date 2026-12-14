@@ -866,6 +866,14 @@ const idDict* idGameLocal::SetUserInfo( int clientNum, const idDict &userInfo, b
 
 		// server sanity
 		if ( canModify ) {
+			char cleanName[ 128 ];
+			if ( idMultiplayerGame::SanitizeText( idGameLocal::userInfo[ clientNum ].GetString( "ui_name" ), cleanName, sizeof( cleanName ), 32 ) ) {
+				idGameLocal::userInfo[ clientNum ].Set( "ui_name", cleanName[ 0 ] ? cleanName : "Player" );
+				modifiedInfo = true;
+			} else if ( cleanName[ 0 ] == '\0' ) {
+				idGameLocal::userInfo[ clientNum ].Set( "ui_name", "Player" );
+				modifiedInfo = true;
+			}
 
 			// don't let numeric nicknames, it can be exploited to go around kick and ban commands from the server
 			if ( idStr::IsNumeric( this->userInfo[ clientNum ].GetString( "ui_name" ) ) ) {
@@ -913,6 +921,9 @@ idGameLocal::GetUserInfo
 ============
 */
 const idDict* idGameLocal::GetUserInfo( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return NULL;
+	}
 	if ( entities[ clientNum ] && entities[ clientNum ]->IsType( idPlayer::Type ) ) {
 		return &userInfo[ clientNum ];
 	}
@@ -1805,6 +1816,9 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadBool( isClient );
 
 	savegame.ReadInt( localClientNum );
+	if ( localClientNum < 0 || localClientNum >= MAX_CLIENTS ) {
+		Error( "idGameLocal::InitFromSaveGame: invalid localClientNum %d", localClientNum );
+	}
 
 	// snapshotEntities is used for multiplayer only
 
@@ -1962,6 +1976,9 @@ idGameLocal::MapShutdown
 ============
 */
 void idGameLocal::MapShutdown( void ) {
+	if ( gamestate == GAMESTATE_NOMAP || gamestate == GAMESTATE_UNINITIALIZED ) {
+		return;
+	}
 	Printf( "--------- Game Map Shutdown ----------\n" );
 	
 	gamestate = GAMESTATE_SHUTDOWN;
@@ -1977,6 +1994,13 @@ void idGameLocal::MapShutdown( void ) {
 		camera = NULL;
 		inCinematic = false;
 	}
+
+	// Reset engine aim-assist state so disconnecting mid-target leaves no drift
+	extern void Player_ResetAimAssist( void );
+	Player_ResetAimAssist();
+	cvarSystem->SetCVarFloat( "in_aimAssistSlow", 1.0f );
+	cvarSystem->SetCVarFloat( "in_aimAssistYaw", 0.0f );
+	cvarSystem->SetCVarFloat( "in_aimAssistPitch", 0.0f );
 
 	MapClear( true );
 
@@ -2007,6 +2031,23 @@ void idGameLocal::MapShutdown( void ) {
 	idClipModel::ClearTraceModelCache();
 
 	ShutdownAsyncNetwork();
+
+	// Release level-owned AAS files, obstacle avoidance nodes, forces, mapFile,
+	// multiplayer GUI references (before Session purges level GUIs), and unused anims.
+	for ( int i = 0; i < aasList.Num(); ++i ) {
+		if ( aasList[ i ] != NULL ) {
+			aasList[ i ]->Shutdown();
+		}
+	}
+	idAI::FreeObstacleAvoidanceNodes();
+	idForce::ClearForceList();
+	mpGame.ShutdownMapResources();
+	delete mapFile;
+	mapFile = NULL;
+	spawnArgs.Clear();
+	sessionCommand.Clear();
+	memset( clientBaselineMismatchSpawnId, 0, sizeof( clientBaselineMismatchSpawnId ) );
+	animationLib.FlushUnusedAnims();
 
 	// Drop this map's collision-model reference before clearing the name, and
 	// free every model nothing references any more. The engine's collision
@@ -2249,7 +2290,10 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 		if ( kv->GetValue().Length() ) {
 			declManager->MediaPrint( "Precaching model %s\n", kv->GetValue().c_str() );
 			// precache model/animations
-			if ( declManager->FindType( DECL_MODELDEF, kv->GetValue(), false ) == NULL ) {
+			const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, kv->GetValue(), false ) );
+			if ( modelDef != NULL ) {
+				modelDef->Touch();
+			} else {
 				// precache the render model
 				renderModelManager->FindModel( kv->GetValue() );
 				// precache .cm files only. The load keeps a reference the
@@ -3179,6 +3223,8 @@ void idGameLocal::CalcFov( float base_fov, float &fov_x, float &fov_y ) const {
 	float	y;
 	float	ratio_x;
 	float	ratio_y;
+
+	base_fov = idMath::ClampFloat( 5.0f, 170.0f, FLOAT_IS_NAN( base_fov ) ? 90.0f : base_fov );
 	
 	// first, calculate the vertical fov based on a 640x480 view
 	x = 640.0f / tan( base_fov / 360.0f * idMath::PI );
@@ -5862,3 +5908,11 @@ void idGameLocal::ClearTimePlayed( void ) {
 	playTimeStart = -1;
 }
 // HUMANHEAD END
+
+bool idGameLocal::InCinematic( void ) const {
+	if ( inCinematic ) {
+		return true;
+	}
+	const idPlayer *player = GetLocalPlayer();
+	return player != NULL && player->IsType( hhPlayer::Type ) && static_cast<const hhPlayer *>( player )->InCinematic();
+}

@@ -123,6 +123,14 @@ void hhPlayerView::Restore( idRestoreGame *savefile ) {
 	kickLastTime += gameLocal.time;
 	savefile->ReadAngles( kickSpeed );
 	savefile->ReadFloat( hurtValue );
+
+	vrComfort = 0.0f;
+	vrComfortYaw = 0.0f;
+	vrComfortTime = 0;
+	vrComfortGameTime = 0;
+	vrAimMarked = false;
+	weaponExamineFocus = 0.0f;
+	weaponExamineFocusTime = gameLocal.time;
 }
 
 #define MAX_SCREEN_BLOBS_SYNC			2//MAX_SCREEN_BLOBS
@@ -293,6 +301,12 @@ void hhPlayerView::ClearEffects() {
 	// HUMANHEAD pdm
 	mbFinishTime = gameLocal.time;
 
+	vrComfort = 0.0f;
+	vrComfortYaw = 0.0f;
+	vrComfortTime = 0;
+	vrComfortGameTime = 0;
+	vrAimMarked = false;
+
 	weaponExamineFocus = 0.0f;
 	weaponExamineFocusTime = gameLocal.time;
 }
@@ -359,6 +373,10 @@ void hhPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 			float kickAmplitude = damageDef->GetFloat( "kick_amplitude" );
 			if ( kickAmplitude ) {
 				kickAngles *= kickAmplitude;
+			}
+			const idCVar *cvShake = cvarSystem->Find( "ui_cinematicShake" );
+			if ( cvShake != NULL ) {
+				kickAngles *= idMath::ClampFloat( 0.0f, 1.0f, cvShake->GetFloat() );
 			}
 		}
 
@@ -605,7 +623,8 @@ void hhPlayerView::DrawScreenBlobs( void ) {
 			fade = 1.0f;
 		}
 		if ( fade ) {
-			renderSystem->SetColor4( 1,1,1,fade );
+			const float alpha = cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ? fade * 0.55f : fade;
+			renderSystem->SetColor4( 1, 1, 1, alpha );
 			renderSystem->DrawStretchPic( blob->x, blob->y, blob->w, blob->h, blob->s1, blob->t1, blob->s2, blob->t2, blob->material );
 		}
 	}
@@ -645,7 +664,11 @@ void hhPlayerView::DrawViewOverlays( bool allowCapture ) {
 		if ( voRequiresScratchBuffer ) {
 			renderSystem->CaptureRenderToImage( "_scratch" );
 		}
-		renderSystem->SetColor4( viewOverlayColor[0], viewOverlayColor[1], viewOverlayColor[2], viewOverlayColor[3] );
+		idVec4 overlayColor = viewOverlayColor;
+		if ( cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ) {
+			overlayColor[3] = Min( overlayColor[3], 0.45f );
+		}
+		renderSystem->SetColor4( overlayColor[0], overlayColor[1], overlayColor[2], overlayColor[3] );
 		renderSystem->DrawStretchPic(0, 0, 640, 480, 0, 1, 1, 0, viewOverlayMaterial);
 	}
 	//HUMANHEAD END
@@ -730,7 +753,16 @@ float hhPlayerView::VRComfortVignette( float trackingYaw ) {
 	vrComfortYaw = trackingYaw;
 	vrComfortTime = now;
 	vrComfortGameTime = gameLocal.time;
-	const float speed = gameMoved ? player->GetPhysics()->GetLinearVelocity().Length() : 0.0f;
+	float speed = 0.0f;
+	if ( gameMoved ) {
+		const idPhysics *physics = player->GetPhysics();
+		const idVec3 &velocity = physics->GetLinearVelocity();
+		if ( static_cast<hhPlayer *>( player )->VRRoomScaleStepping() ) {
+			speed = idMath::Fabs( velocity * physics->GetGravityNormal() );
+		} else {
+			speed = velocity.Length();
+		}
+	}
 	const float target = setting > 0.0f ? VR_ComfortMotion( speed, turnRate ) : 0.0f;
 	vrComfort = VR_ComfortEase( vrComfort, target, seconds );
 	return vrComfort * setting;
@@ -768,6 +800,10 @@ bool hhPlayerView::GetVRAimMarker( const vrFrameState_t &frame, const idVec3 &he
 	}
 	marker.target = trace.endpos;
 	marker.hit = trace.fraction < 1.0f;
+	// If the held muzzle pokes past a very close surface, collapse the beam start to the hit so it never points backwards
+	if ( ( marker.target - start ) * aimAxis[0] < ( marker.muzzle - start ) * aimAxis[0] ) {
+		marker.muzzle = marker.target;
+	}
 
 	// round a corner the hand can see what the head can't
 	marker.hidden = false;
@@ -799,11 +835,13 @@ bool hhPlayerView::VRView( idUserInterface *hud, const renderView_t *view, const
 	}
 	hhPlayer *hhplayer = static_cast<hhPlayer *>( player );
 
-	// the tracking space: at the eye, in the player's gravity frame
-	const idVec3 eyeOrigin = hhplayer->GetEyePosition();
+	// the tracking space: at the lifted eye, in the player's gravity frame
 	const idMat3 eyeAxis = hhplayer->GetEyeAxis();
+	const idVec3 eyeOrigin = hhplayer->GetEyePosition() + eyeAxis[2] * hhplayer->VRCrouchLift( frame );
 	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
 	const idVec3 correction = VR_HeadOffsetCorrection( frame );
+
+	cvarSystem->SetCVarBool( "vr_weaponPistolGrip", hhplayer->IsVRPistolGrip() );
 
 	// the listener follows the tracked head, and the vignette centres on
 	// where it looks, in both eyes
@@ -844,9 +882,10 @@ bool hhPlayerView::VRView( idUserInterface *hud, const renderView_t *view, const
 		VR_PoseToWorld( end, vec3_origin, trackingYaw, pointerEnd, endAxis );
 		pointerEnd = eyeOrigin + pointerEnd * eyeAxis;
 	}
-	const int aimLaser = frame.aimLaser;
 	const float zoomScale = VRZoomScale();
-	const float vignette = VRComfortVignette( trackingYaw );
+	// While zoomed, downgrade a laser beam to a dot so magnification never draws a fat ribbon in the eye
+	const int aimLaser = ( zoomScale < 1.0f && frame.aimLaser == VR_AIM_LASER_BEAM ) ? VR_AIM_LASER_DOT : frame.aimLaser;
+	const float vignette = VRComfortVignette( gameLocal.isMultiplayer ? frame.bodyYaw : trackingYaw );
 	const bool viewEffects = !g_skipViewEffects.GetBool();
 	if ( viewEffects ) {
 		UpdateViewOverlays();
@@ -910,7 +949,58 @@ bool hhPlayerView::VRView( idUserInterface *hud, const renderView_t *view, const
 	renderSystem->SetVRRenderTarget( -1 );
 
 	// the virtual screen, in front of the eyes: the screen blobs here, then
-	// the HUD the caller draws
+	// the HUD the caller draws (suppressed while a session menu owns the virtual screen)
+	if ( !frame.menuUp && viewEffects && !player->spectating && !pm_thirdPerson.GetBool() ) {
+		DrawScreenBlobs();
+	}
+	return true;
+}
+
+//------------------------------------------------------
+// StereoView
+//	openPR06: desktop stereoscopic 3D (r_stereo3D / r_stereoExternalPanel).
+//	Renders each eye with Stereo_BuildEyeView onto the stereo eye targets,
+//	then draws 2D overlays/HUD onto the screen layer.
+//------------------------------------------------------
+bool hhPlayerView::StereoView( idUserInterface *hud, const renderView_t *view ) {
+	const bool wantStereo = cvarSystem->GetCVarInteger( "r_stereo3D" ) > 0
+		|| cvarSystem->GetCVarBool( "r_stereoExternalPanel" );
+	if ( !wantStereo || view == NULL || !renderSystem->SetVRRenderTarget( 0 ) ) {
+		return false;
+	}
+	hhPlayer *hhplayer = static_cast<hhPlayer *>( player );
+	const float separation = cvarSystem->GetCVarFloat( "r_stereoSeparation" );
+	const float convergence = cvarSystem->GetCVarFloat( "r_stereoConvergence" );
+	const bool viewEffects = !g_skipViewEffects.GetBool();
+	if ( viewEffects ) {
+		UpdateViewOverlays();
+	}
+	const bool spiritWalking = viewEffects && hhplayer->IsSpiritWalking();
+	if ( spiritWalking && !spiritMaterial ) {
+		spiritMaterial = declManager->FindMaterial( player->spawnArgs.GetString( "mtr_spiritwalk" ) );
+	}
+	gameSoundWorld->PlaceListener( view->vieworg, view->viewaxis, player->entityNumber + 1, gameLocal.time, hud ? hud->State().GetString( "location" ) : "Undefined" );
+	const idMat3 shake = ShakeAxis();
+	for ( int eye = 0; eye < 2; eye++ ) {
+		if ( eye > 0 && !renderSystem->SetVRRenderTarget( eye ) ) {
+			break;
+		}
+		renderView_t eyeView = *view;
+		eyeView.viewaxis = eyeView.viewaxis * shake;
+		Stereo_BuildEyeView( eye, separation, convergence, eyeView );
+		gameRenderWorld->RenderScene( &eyeView );
+		if ( viewEffects && !player->spectating ) {
+			DrawViewOverlays( false );
+			if ( spiritWalking && spiritMaterial != NULL ) {
+				renderSystem->SetColor4( 1, 1, 1, 1 );
+				renderSystem->DrawStretchPic( 0, 0, 640, 480, 0, 1, 1, 0, spiritMaterial );
+			}
+		}
+		if ( viewEffects ) {
+			ScreenFade();
+		}
+	}
+	renderSystem->SetVRRenderTarget( -1 );
 	if ( viewEffects && !player->spectating && !pm_thirdPerson.GetBool() ) {
 		DrawScreenBlobs();
 	}
@@ -1153,11 +1243,16 @@ void hhPlayerView::RenderPlayerView( idUserInterface *hud ) {
 	// not HUD quads constrained to the UI viewport safe-area.
 	renderSystem->SetUseUIViewportFor2D( false );
 
-	// openPR06 VR: the eyes take the first-person view while a headset presents
+	// openPR06 VR & desktop stereo 3D: the eyes take the first-person view while active
 	vrFrameState_t vrFrame;
 	float vrTrackingYaw = 0.0f;
 	vrAimMarked = false;
-	if ( GetVRView( vrFrame, vrTrackingYaw ) && VRView( hud, view, vrFrame, vrTrackingYaw ) ) {
+	const bool vrRendered = GetVRView( vrFrame, vrTrackingYaw ) && VRView( hud, view, vrFrame, vrTrackingYaw );
+	if ( vrRendered ) {
+		if ( !g_skipViewEffects.GetBool() ) {
+			ApplyLetterBox( view );
+		}
+	} else if ( StereoView( hud, view ) ) {
 		if ( !g_skipViewEffects.GetBool() ) {
 			ApplyLetterBox( view );
 		}
@@ -1179,8 +1274,8 @@ void hhPlayerView::RenderPlayerView( idUserInterface *hud ) {
 
 	renderSystem->SetUseUIViewportFor2D( previousUseUIViewportFor2D );
 
-	// HUMANHEAD: Draw the HUD after all over overlay effects.
-	if (hud) {
+	// HUMANHEAD: Draw the HUD after all over overlay effects (suppressed while VR session menu owns the screen).
+	if ( hud && !( vrRendered && vrFrame.menuUp ) ) {
 		hud->SetStateBool("letterbox", bLetterBox);
 		player->DrawHUD( hud );
 	}

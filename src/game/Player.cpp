@@ -4280,6 +4280,11 @@ void idPlayer::UpdateDeltaViewAngles( const idAngles &angles ) {
 	for( int i = 0; i < 3; i++ ) {
 		delta[ i ] = angles[ i ] - SHORT2ANGLE( usercmd.angles[ i ] );
 	}
+	// openPR06 VR: tracked aim owns pitch and roll directly, never accumulate a pitch/roll offset
+	if ( ( usercmd.buttons & BUTTON_VRAIM ) != 0 ) {
+		delta.pitch = 0.0f;
+		delta.roll = 0.0f;
+	}
 	SetDeltaViewAngles( delta );
 }
 
@@ -4291,6 +4296,17 @@ idPlayer::SetViewAngles
 void idPlayer::SetViewAngles( const idAngles &angles ) {
 	UpdateDeltaViewAngles( angles );
 	viewAngles = angles;
+	if ( IsType( hhPlayer::Type ) ) {
+		hhPlayer *hhplayer = static_cast<hhPlayer *>( this );
+		hhplayer->ResetVRModelYaw();
+		float handFromHead = 0.0f;
+		if ( !gameLocal.isClient && ( usercmd.buttons & BUTTON_VRAIM ) != 0 && hhplayer->GetVRHandFromHead( handFromHead ) ) {
+			idAngles delta = deltaViewAngles;
+			delta.yaw = idMath::AngleNormalize180( delta.yaw + handFromHead );
+			SetDeltaViewAngles( delta );
+			viewAngles.yaw = idMath::AngleNormalize180( viewAngles.yaw + handFromHead );
+		}
+	}
 }
 
 /*
@@ -5792,8 +5808,15 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 			damage = 1;
 		}
 
-		// openPR06 VR: a hit shakes both hands, harder for bigger hits
-		static_cast<hhPlayer *>( this )->VRVibrate( true, true, Min( 1.0f, 0.3f + static_cast<float>( damage ) / 50.0f ), 90 );
+		// openPR06 VR & PAD-08: a hit shakes both hands / gamepad motors, weighted to the hit side
+		{
+			float hitSide = NAN;
+			if ( dir.LengthSqr() > 0.0001f ) {
+				const idVec3 toSource = -dir;
+				hitSide = idMath::ClampFloat( -1.0f, 1.0f, -( toSource * viewAxis[1] ) );
+			}
+			static_cast<hhPlayer *>( this )->VRVibrate( true, true, Min( 1.0f, 0.3f + static_cast<float>( damage ) / 50.0f ), 90, hitSide );
+		}
 
 		int oldHealth = health;
 		health -= damage;

@@ -866,10 +866,10 @@ void idThread::Error( const char *fmt, ... ) const {
 	char	text[ 1024 ];
 
 	va_start( argptr, fmt );
-	vsprintf( text, fmt, argptr );
+	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
 
-	interpreter.Error( text );
+	interpreter.Error( "%s", text );
 }
 
 /*
@@ -882,10 +882,10 @@ void idThread::Warning( const char *fmt, ... ) const {
 	char	text[ 1024 ];
 
 	va_start( argptr, fmt );
-	vsprintf( text, fmt, argptr );
+	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
 
-	interpreter.Warning( text );
+	interpreter.Warning( "%s", text );
 }
 
 /*
@@ -1769,7 +1769,7 @@ idThread::Event_GetTraceEntity
 ================
 */
 void idThread::Event_GetTraceEntity( void ) {
-	if ( trace.fraction < 1.0f ) {
+	if ( trace.fraction < 1.0f && trace.c.entityNum >= 0 && trace.c.entityNum < MAX_GENTITIES ) {
 		ReturnEntity( gameLocal.entities[ trace.c.entityNum ] );
 	} else {
 		ReturnEntity( ( idEntity * )NULL );
@@ -1782,9 +1782,9 @@ idThread::Event_GetTraceJoint
 ================
 */
 void idThread::Event_GetTraceJoint( void ) {
-	if ( trace.fraction < 1.0f && trace.c.id < 0 ) {
+	if ( trace.fraction < 1.0f && trace.c.id < 0 && trace.c.entityNum >= 0 && trace.c.entityNum < MAX_GENTITIES ) {
 		idAFEntity_Base *af = static_cast<idAFEntity_Base *>( gameLocal.entities[ trace.c.entityNum ] );
-		if ( af && af->IsType( idAFEntity_Base::Type ) && af->IsActiveAF() ) {
+		if ( af && af->IsType( idAFEntity_Base::Type ) && af->IsActiveAF() && af->GetAnimator() ) {
 			ReturnString( af->GetAnimator()->GetJointName( CLIPMODEL_ID_TO_JOINT_HANDLE( trace.c.id ) ) );
 			return;
 		}
@@ -1798,9 +1798,9 @@ idThread::Event_GetTraceBody
 ================
 */
 void idThread::Event_GetTraceBody( void ) {
-	if ( trace.fraction < 1.0f && trace.c.id < 0 ) {
+	if ( trace.fraction < 1.0f && trace.c.id < 0 && trace.c.entityNum >= 0 && trace.c.entityNum < MAX_GENTITIES ) {
 		idAFEntity_Base *af = static_cast<idAFEntity_Base *>( gameLocal.entities[ trace.c.entityNum ] );
-		if ( af && af->IsType( idAFEntity_Base::Type ) && af->IsActiveAF() ) {
+		if ( af && af->IsType( idAFEntity_Base::Type ) && af->IsActiveAF() && af->GetAFPhysics() ) {
 			int bodyId = af->BodyForClipModelId( trace.c.id );
 			idAFBody *body = af->GetAFPhysics()->GetBody( bodyId );
 			if ( body ) {
@@ -2080,7 +2080,9 @@ idThread::Event_DebugLine
 ================
 */
 void idThread::Event_DebugLine( const idVec3 &color, const idVec3 &start, const idVec3 &end, const float lifetime ) {
-	gameRenderWorld->DebugLine( idVec4( color.x, color.y, color.z, 0.0f ), start, end, SEC2MS( lifetime ) );
+	if ( gameRenderWorld ) {
+		gameRenderWorld->DebugLine( idVec4( color.x, color.y, color.z, 0.0f ), start, end, SEC2MS( lifetime ) );
+	}
 }
 
 /*
@@ -2089,7 +2091,9 @@ idThread::Event_DebugArrow
 ================
 */
 void idThread::Event_DebugArrow( const idVec3 &color, const idVec3 &start, const idVec3 &end, const int size, const float lifetime ) {
-	gameRenderWorld->DebugArrow( idVec4( color.x, color.y, color.z, 0.0f ), start, end, size, SEC2MS( lifetime ) );
+	if ( gameRenderWorld ) {
+		gameRenderWorld->DebugArrow( idVec4( color.x, color.y, color.z, 0.0f ), start, end, size, SEC2MS( lifetime ) );
+	}
 }
 
 /*
@@ -2098,7 +2102,9 @@ idThread::Event_DebugCircle
 ================
 */
 void idThread::Event_DebugCircle( const idVec3 &color, const idVec3 &origin, const idVec3 &dir, const float radius, const int numSteps, const float lifetime ) {
-	gameRenderWorld->DebugCircle( idVec4( color.x, color.y, color.z, 0.0f ), origin, dir, radius, numSteps, SEC2MS( lifetime ) );
+	if ( gameRenderWorld ) {
+		gameRenderWorld->DebugCircle( idVec4( color.x, color.y, color.z, 0.0f ), origin, dir, radius, numSteps, SEC2MS( lifetime ) );
+	}
 }
 
 /*
@@ -2107,7 +2113,9 @@ idThread::Event_DebugBounds
 ================
 */
 void idThread::Event_DebugBounds( const idVec3 &color, const idVec3 &mins, const idVec3 &maxs, const float lifetime ) {
-	gameRenderWorld->DebugBounds( idVec4( color.x, color.y, color.z, 0.0f ), idBounds( mins, maxs ), vec3_origin, SEC2MS( lifetime ) );
+	if ( gameRenderWorld ) {
+		gameRenderWorld->DebugBounds( idVec4( color.x, color.y, color.z, 0.0f ), idBounds( mins, maxs ), vec3_origin, SEC2MS( lifetime ) );
+	}
 }
 
 /*
@@ -2116,7 +2124,10 @@ idThread::Event_DrawText
 ================
 */
 void idThread::Event_DrawText( const char *text, const idVec3 &origin, float scale, const idVec3 &color, const int align, const float lifetime ) {
-	gameRenderWorld->DrawText( text, origin, scale, idVec4( color.x, color.y, color.z, 0.0f ), gameLocal.GetLocalPlayer()->viewAngles.ToMat3(), align, SEC2MS( lifetime ) );
+	idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+	if ( gameRenderWorld && localPlayer ) {
+		gameRenderWorld->DrawText( text, origin, scale, idVec4( color.x, color.y, color.z, 0.0f ), localPlayer->viewAngles.ToMat3(), align, SEC2MS( lifetime ) );
+	}
 }
 
 /*

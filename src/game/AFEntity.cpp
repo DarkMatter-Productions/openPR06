@@ -2491,8 +2491,8 @@ void idAFEntity_SteamPipe::Spawn( void ) {
 	steamBodyName = spawnArgs.GetString( "steamBody", "" );
 	steamForce = spawnArgs.GetFloat( "steamForce", "2000" );
 	steamUpForce = spawnArgs.GetFloat( "steamUpForce", "10" );
-	steamDir = af.GetPhysics()->GetAxis( steamBody )[2];
 	steamBody = af.GetPhysics()->GetBodyId( steamBodyName );
+	steamDir = af.GetPhysics()->GetAxis( steamBody )[2];
 	force.SetPosition( af.GetPhysics(), steamBody, af.GetPhysics()->GetOrigin( steamBody ) );
 	force.SetForce( steamDir * -steamForce );
 
@@ -2621,7 +2621,9 @@ void idAFEntity_ClawFourFingers::Restore( idRestoreGame *savefile ) {
 
 	for ( i = 0; i < 4; i++ ) {
 		fingers[i] = static_cast<idAFConstraint_Hinge *>(af.GetPhysics()->GetConstraint( clawConstraintNames[i] ));
-		fingers[i]->Restore( savefile );
+		if ( fingers[i] ) {
+			fingers[i]->Restore( savefile );
+		}
 	}
 
 	SetCombatModel();

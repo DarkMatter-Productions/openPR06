@@ -568,7 +568,7 @@ hhBeamSystem *hhWeaponSoulStripper::SpawnCanisterBeam( const char *bottom, const
 	GetJointWorldTransform( dict->GetString(top), boneOrigin, boneAxis);
 
 	system->SetTargetLocation( boneOrigin );
-	system->GetRenderEntity()->weaponDepthHack = true;
+	system->GetRenderEntity()->weaponDepthHack = !( owner.IsValid() && owner->IsVRHandAiming() );
 	system->GetRenderEntity()->allowSurfaceInViewID = owner->entityNumber+1;
 	system->fl.neverDormant = true;
 
@@ -592,7 +592,7 @@ idEntity *hhWeaponSoulStripper::SpawnCanisterSprite( const char *attach, const c
 	if ( ent ) {
 		ent->MoveToJoint( this, jointName );
 		ent->BindToJoint( this, jointName, false );
-		ent->GetRenderEntity()->weaponDepthHack = true;
+		ent->GetRenderEntity()->weaponDepthHack = !( owner.IsValid() && owner->IsVRHandAiming() );
 	}
 
 	return ent;
@@ -615,7 +615,7 @@ hhEntityFx*	hhWeaponSoulStripper::SpawnCanisterFx( const char *attach, const idS
 	fxInfo.SetEntity( this );
 	fxInfo.SetBindBone( jointName );
 	fx = SpawnFxLocal( name, boneOrigin, boneAxis, &fxInfo, true );
-	fx->GetRenderEntity()->weaponDepthHack = true;
+	fx->GetRenderEntity()->weaponDepthHack = !( owner.IsValid() && owner->IsVRHandAiming() );
 	fx->GetRenderEntity()->allowSurfaceInViewID = owner->entityNumber+1;
 	//don't attach canister fx to snapshotOwner, since they are local and temporary
 	/*

@@ -1466,9 +1466,12 @@ idPhysics_RigidBody::SetPushed
 ================
 */
 void idPhysics_RigidBody::SetPushed( int deltaTime ) {
+	if ( deltaTime <= 0 ) {
+		return;
+	}
 	idRotation rotation;
 
-	rotation = ( saved.i.orientation * current.i.orientation ).ToRotation();
+	rotation = ( saved.i.orientation.Transpose() * current.i.orientation ).ToRotation();
 
 	// velocity with which the af is pushed
 	current.pushVelocity.SubVec3(0) += ( current.i.position - saved.i.position ) / ( deltaTime * idMath::M_MS2SEC );
@@ -1596,48 +1599,65 @@ idPhysics_RigidBody::ReadFromSnapshot
 void idPhysics_RigidBody::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	idCQuat quat, localQuat;
 
-	//HUMANHEAD rww - we need to gravity direction on the client now
+	// Read all fields into temporaries first to keep the bit stream aligned
+	// even if a corrupt packet contains non-finite values or overflows.
 	idVec3 newGrav;
 	newGrav.x = msg.ReadFloat();
 	newGrav.y = msg.ReadFloat();
 	newGrav.z = msg.ReadFloat();
 
-	SetGravity(newGrav);
-	//HUMANHEAD END
-
-	dropToFloor = !!msg.ReadBits(1); //HUMANHEAD rww
-
-	current.atRest = msg.ReadLong();
-	current.i.position[0] = msg.ReadFloat();
-	current.i.position[1] = msg.ReadFloat();
-	current.i.position[2] = msg.ReadFloat();
+	const bool newDropToFloor = !!msg.ReadBits(1);
+	rigidBodyPState_t next = current;
+	next.atRest = msg.ReadLong();
+	next.i.position[0] = msg.ReadFloat();
+	next.i.position[1] = msg.ReadFloat();
+	next.i.position[2] = msg.ReadFloat();
 	quat.x = msg.ReadFloat();
 	quat.y = msg.ReadFloat();
 	quat.z = msg.ReadFloat();
-	current.i.linearMomentum[0] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.i.linearMomentum[1] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.i.linearMomentum[2] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.i.angularMomentum[0] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.i.angularMomentum[1] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.i.angularMomentum[2] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
-	current.localOrigin[0] = msg.ReadDeltaFloat( current.i.position[0] );
-	current.localOrigin[1] = msg.ReadDeltaFloat( current.i.position[1] );
-	current.localOrigin[2] = msg.ReadDeltaFloat( current.i.position[2] );
+	next.i.linearMomentum[0] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.i.linearMomentum[1] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.i.linearMomentum[2] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.i.angularMomentum[0] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.i.angularMomentum[1] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.i.angularMomentum[2] = msg.ReadFloat( RB_MOMENTUM_EXPONENT_BITS, RB_MOMENTUM_MANTISSA_BITS );
+	next.localOrigin[0] = msg.ReadDeltaFloat( next.i.position[0] );
+	next.localOrigin[1] = msg.ReadDeltaFloat( next.i.position[1] );
+	next.localOrigin[2] = msg.ReadDeltaFloat( next.i.position[2] );
 	localQuat.x = msg.ReadDeltaFloat( quat.x );
 	localQuat.y = msg.ReadDeltaFloat( quat.y );
 	localQuat.z = msg.ReadDeltaFloat( quat.z );
-	current.pushVelocity[0] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[1] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[2] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
-	current.externalForce[0] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
-	current.externalForce[1] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
-	current.externalForce[2] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
-	current.externalTorque[0] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
-	current.externalTorque[1] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
-	current.externalTorque[2] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.pushVelocity[0] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
+	next.pushVelocity[1] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
+	next.pushVelocity[2] = msg.ReadDeltaFloat( 0.0f, RB_VELOCITY_EXPONENT_BITS, RB_VELOCITY_MANTISSA_BITS );
+	next.externalForce[0] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.externalForce[1] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.externalForce[2] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.externalTorque[0] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.externalTorque[1] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
+	next.externalTorque[2] = msg.ReadDeltaFloat( 0.0f, RB_FORCE_EXPONENT_BITS, RB_FORCE_MANTISSA_BITS );
 
-	current.i.orientation = quat.ToMat3();
-	current.localAxis = localQuat.ToMat3();
+	auto vecFinite = []( const idVec3 &v ) {
+		return !FLOAT_IS_NAN( v.x ) && !FLOAT_IS_INF( v.x )
+			&& !FLOAT_IS_NAN( v.y ) && !FLOAT_IS_INF( v.y )
+			&& !FLOAT_IS_NAN( v.z ) && !FLOAT_IS_INF( v.z );
+	};
+	if ( msg.IsReadOverflowed() || !vecFinite( newGrav ) || !vecFinite( next.i.position )
+			|| !vecFinite( next.i.linearMomentum ) || !vecFinite( next.i.angularMomentum )
+			|| !vecFinite( next.localOrigin ) || !vecFinite( next.pushVelocity.SubVec3( 0 ) )
+			|| !vecFinite( next.externalForce ) || !vecFinite( next.externalTorque )
+			|| FLOAT_IS_NAN( quat.x ) || FLOAT_IS_NAN( quat.y ) || FLOAT_IS_NAN( quat.z )
+			|| FLOAT_IS_NAN( localQuat.x ) || FLOAT_IS_NAN( localQuat.y ) || FLOAT_IS_NAN( localQuat.z ) ) {
+		return;
+	}
+
+	SetGravity( newGrav );
+	dropToFloor = newDropToFloor;
+	current = next;
+	idQuat q = quat.ToQuat(); q.Normalize();
+	idQuat lq = localQuat.ToQuat(); lq.Normalize();
+	current.i.orientation = q.ToMat3();
+	current.localAxis = lq.ToMat3();
 
 	if ( clipModel ) {
 		clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );

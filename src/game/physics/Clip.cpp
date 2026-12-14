@@ -1887,7 +1887,7 @@ int idClip::Contents( const idVec3 &start, const idClipModel *mdl, const idMat3 
 		traceBounds[1] = trm->bounds[1] + start;
 	}
 
-	num = GetTraceClipModels( traceBounds, -1, passEntity, clipModelList );
+	num = GetTraceClipModels( traceBounds, contentMask, passEntity, clipModelList );
 
 	for ( i = 0; i < num; i++ ) {
 		touch = clipModelList[i];

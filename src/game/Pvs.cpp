@@ -65,6 +65,10 @@ idPVS::idPVS( void ) {
 
 	numAreas = 0;
 	numPortals = 0;
+	areaVisBytes = 0;
+	areaVisLongs = 0;
+	portalVisBytes = 0;
+	portalVisLongs = 0;
 
 	connectedAreas = NULL;
 	areaQueue = NULL;
@@ -988,8 +992,16 @@ void idPVS::Shutdown( void ) {
 		for ( int i = 0; i < MAX_CURRENT_PVS; i++ ) {
 			delete[] currentPVS[i].pvs;
 			currentPVS[i].pvs = NULL;
+			currentPVS[i].handle.i = -1;
+			currentPVS[i].handle.h = 0;
 		}
 	}
+	numAreas = 0;
+	numPortals = 0;
+	areaVisBytes = 0;
+	areaVisLongs = 0;
+	portalVisBytes = 0;
+	portalVisLongs = 0;
 }
 
 /*

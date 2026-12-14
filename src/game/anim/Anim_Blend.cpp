@@ -1277,7 +1277,7 @@ bool idAnimBlend::SetSyncedAnimWeight( int num, float weight ) {
 		return false;
 	}
 
-	if ( ( num < 0 ) || ( num > anim->NumAnims() ) ) {
+	if ( ( num < 0 ) || ( num >= anim->NumAnims() ) || ( num >= ANIM_MaxSyncedAnims ) ) {
 		return false;
 	}
 
@@ -2049,7 +2049,7 @@ void idAnimBlend::BlendDeltaRotation( int fromtime, int totime, idQuat &blendDel
 				q1.Slerp( q1, q3, lerp );
 
 				anim->GetOriginRotation( q3, i, time2, cycle );
-				q2.Slerp( q1, q3, lerp );
+				q2.Slerp( q2, q3, lerp );
 			}
 		}
 	}
@@ -2220,9 +2220,16 @@ const jointInfo_t *idDeclModelDef::FindJoint( const char *name ) const {
 	if ( !modelHandle ) {
 		return NULL;
 	}
+	if ( !modelHandle->IsLoaded() ) {
+		Touch();
+	}
 	
 	joint = modelHandle->GetJoints();
-	for( i = 0; i < joints.Num(); i++, joint++ ) {
+	const int count = Min( joints.Num(), modelHandle->NumJoints() );
+	if ( joint == NULL || count <= 0 ) {
+		return NULL;
+	}
+	for( i = 0; i < count; i++, joint++ ) {
 		if ( !joint->name.Icmp( name ) ) {
 			return &joints[ i ];
 		}
@@ -2264,10 +2271,13 @@ void idDeclModelDef::GetJointList( const char *jointnames, idList<jointHandle_t>
 	if ( !modelHandle ) {
 		return;
 	}
+	if ( !modelHandle->IsLoaded() ) {
+		Touch();
+	}
 
 	jointList.Clear();
 
-	num = modelHandle->NumJoints();
+	num = Min( joints.Num(), modelHandle->NumJoints() );
 
 	// scan through list of joints and add each to the joint list
 	pos = jointnames;
@@ -2364,6 +2374,12 @@ idDeclModelDef::GetDefaultPose
 =====================
 */
 const idJointQuat *idDeclModelDef::GetDefaultPose( void ) const {
+	if ( !modelHandle ) {
+		return NULL;
+	}
+	if ( !modelHandle->IsLoaded() ) {
+		Touch();
+	}
 	return modelHandle->GetDefaultPose();
 }
 
@@ -2376,6 +2392,10 @@ void idDeclModelDef::SetupJoints( int *numJoints, idJointMat **jointList, idBoun
 	int					num;
 	const idJointQuat	*pose;
 	idJointMat			*list;
+
+	if ( modelHandle && !modelHandle->IsLoaded() ) {
+		Touch();
+	}
 
 	if ( !modelHandle || modelHandle->IsDefaultModel() ) {
 		Mem_Free16( (*jointList) );
@@ -2396,7 +2416,7 @@ void idDeclModelDef::SetupJoints( int *numJoints, idJointMat **jointList, idBoun
 	pose = GetDefaultPose();
 
 	// convert the joint quaternions to joint matrices
-	SIMDProcessor->ConvertJointQuatsToJointMats( list, pose, joints.Num() );
+	SIMDProcessor->ConvertJointQuatsToJointMats( list, pose, Min( num, joints.Num() ) );
 
 	// check if we offset the model by the origin joint
 	if ( removeOriginOffset ) {
@@ -2502,6 +2522,9 @@ bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims ) {
 			return false;
 		}
 
+		if ( modelHandle && !modelHandle->IsLoaded() ) {
+			Touch();
+		}
 		md5anim->CheckModelHierarchy( modelHandle );
 
 		if ( numAnims > 0 ) {
@@ -2772,6 +2795,7 @@ bool idDeclModelDef::Parse( const char *text, const int textLength, bool noCachi
 				return false;
 			} else {
 				CopyDecl( copy );
+				Touch();
 				numDefaultAnims = anims.Num();
 			}
 		} else if ( token == "skin" ) {
@@ -3163,7 +3187,7 @@ idDeclModelDef::GetJoint
 =====================
 */
 const jointInfo_t *idDeclModelDef::GetJoint( int jointHandle ) const {
-	if ( ( jointHandle < 0 ) || ( jointHandle > joints.Num() ) ) {
+	if ( ( jointHandle < 0 ) || ( jointHandle >= joints.Num() ) ) {
 		gameLocal.Error( "idDeclModelDef::GetJoint : joint handle out of range" );
 	}
 	return &joints[ jointHandle ];
@@ -3180,12 +3204,18 @@ const char *idDeclModelDef::GetJointName( int jointHandle ) const {
 	if ( !modelHandle ) {
 		return NULL;
 	}
+	if ( !modelHandle->IsLoaded() ) {
+		Touch();
+	}
 	
-	if ( ( jointHandle < 0 ) || ( jointHandle > joints.Num() ) ) {
+	if ( ( jointHandle < 0 ) || ( jointHandle >= joints.Num() ) || ( jointHandle >= modelHandle->NumJoints() ) ) {
 		gameLocal.Error( "idDeclModelDef::GetJointName : joint handle out of range" );
 	}
 
 	joint = modelHandle->GetJoints();
+	if ( joint == NULL ) {
+		return NULL;
+	}
 	return joint[ jointHandle ].name.c_str();
 }
 

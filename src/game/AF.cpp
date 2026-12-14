@@ -82,8 +82,7 @@ void idAF::Restore( idRestoreGame *savefile ) {
 
 	if ( self ) {
 		SetAnimator( self->GetAnimator() );
-		Load( self, name );
-		if ( hasBindConstraints ) {
+		if ( Load( self, name ) && hasBindConstraints ) {
 			AddBindConstraints();
 		}
 	}
@@ -93,8 +92,10 @@ void idAF::Restore( idRestoreGame *savefile ) {
 	if ( self ) {
 		if ( isActive ) {
 			// clear all animations
-			animator->ClearAllAnims( gameLocal.time, 0 );
-			animator->ClearAllJoints();
+			if ( animator ) {
+				animator->ClearAllAnims( gameLocal.time, 0 );
+				animator->ClearAllJoints();
+			}
 
 			// switch to articulated figure physics
 			self->RestorePhysics( &physicsObj );

@@ -168,6 +168,10 @@ public:
 	virtual bool				PlayerIsDeathwalking( void ) = 0;
 	virtual unsigned int		GetTimePlayed( void ) = 0;
 	virtual void				ClearTimePlayed( void ) = 0;
+
+	// openPR06: appended after Prey's v7 methods so GAME_API_VERSION stays 7
+	// and every v7 vtable slot keeps its offset.
+	virtual bool				InCinematic( void ) const { return false; }
 };
 
 extern idGame *					game;
@@ -286,6 +290,11 @@ public:
 	virtual int					MapGetEntitiesMatchingClassWithString( const char *classname, const char *match, const char *list[], const int max ) const;
 	virtual void				MapRemoveEntity( const char *name ) const;
 	virtual void				MapEntityTranslate( const char *name, const idVec3 &v ) const;
+
+	// openPR06: appended after Prey's v7 methods so GAME_API_VERSION stays 7
+	// and every v7 vtable slot keeps its offset.
+	virtual void				FlushUnusedAnims( void );
+	virtual int					GetGameTime( void ) const;
 
 };
 

@@ -675,7 +675,7 @@ HUMANHEAD: aob
 ================
 */
 ID_INLINE idStr idProgram::GetReturnedString( void ) {
-	return idStr( *returnDef->value.stringPtr );
+	return idStr( returnStringDef->value.stringPtr );
 }
 
 /*

@@ -1925,8 +1925,15 @@ void idRestoreGame::ReadClipModel( idClipModel *&clipModel ) {
 
 	ReadBool( restoreClipModel );
 	if ( restoreClipModel ) {
-		clipModel = new idClipModel();
-		clipModel->Restore( this );
+		idClipModel *cm = new idClipModel();
+		try {
+			cm->Restore( this );
+		} catch ( ... ) {
+			delete cm;
+			clipModel = NULL;
+			throw;
+		}
+		clipModel = cm;
 	} else {
 		clipModel = NULL;
 	}

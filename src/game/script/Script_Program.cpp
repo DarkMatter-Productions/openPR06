@@ -730,9 +730,10 @@ idVarDef::SetObject
 */
 void idVarDef::SetObject( idScriptObject *object ) {
 	assert( typeDef );
-	initialized = initialized;
+	initialized = initializedVariable;
 	assert( typeDef->Inherits( &type_object ) );
-	*value.objectPtrPtr = object;
+	assert( object == NULL );
+	*value.entityNumberPtr = 0;
 }
 
 /*
@@ -1700,21 +1701,24 @@ idVarDef *idProgram::AllocDef( idTypeDef *type, const char *name, idVarDef *scop
 		//
 		// global variable
 		//
+		const int globalSize = ( !constant && def->TypeDef()->Inherits( &type_object ) )
+			? Max( def->TypeDef()->Size(), type_object.Size() )
+			: def->TypeDef()->Size();
 		def->value.bytePtr = &variables[ numVariables ];
-		numVariables += def->TypeDef()->Size();
+		numVariables += globalSize;
 		if ( numVariables > sizeof( variables ) ) {
 			throw idCompileError( va( "Exceeded global memory size (%d bytes)", sizeof( variables ) ) );
 		}
 
 #ifdef _HH_GLOBAL_COUNTER //HUMANHEAD rww
 		if (globalOutputFile) {
-			globalOutputFile->Printf("%i. (%ib)		%s\r\n", globalOutputUnique, def->TypeDef()->Size(), def->Name());
+			globalOutputFile->Printf("%i. (%ib)		%s\r\n", globalOutputUnique, globalSize, def->Name());
 			globalOutputUnique++;
-			globalOutputRunningSize += def->TypeDef()->Size();
+			globalOutputRunningSize += globalSize;
 		}
 #endif //HUMANHEAD END
 
-		memset( def->value.bytePtr, 0, def->TypeDef()->Size() );
+		memset( def->value.bytePtr, 0, globalSize );
 	}
 
 	return def;

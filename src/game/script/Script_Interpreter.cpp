@@ -218,7 +218,10 @@ bool idInterpreter::GetRegisterValue( const char *name, idStr &out, int scopeDep
 	
 	if ( scopeDepth == -1 ) {
 		scopeDepth = callStackDepth;
-	}	
+	}
+	if ( scopeDepth < 0 || scopeDepth > callStackDepth ) {
+		return false;
+	}
 	
 	if ( scopeDepth == callStackDepth ) {
 		func = currentFunction;
@@ -782,6 +785,9 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 
 	format = evdef->GetArgFormat();
 	for( j = 0, i = 0, pos = type_object.Size(); ( pos < argsize ) || ( format[ i ] != 0 ); i++ ) {
+		if ( i >= D_EVENT_MAXARGS ) {
+			Error( "Too many arguments for event '%s'", evdef->GetName() );
+		}
 		switch( format[ i ] ) {
 		case D_EVENT_INTEGER :
 			var.intPtr = ( int * )&localstack[ start + pos ];
@@ -790,6 +796,7 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 
 		case D_EVENT_FLOAT :
 			var.intPtr = ( int * )&localstack[ start + pos ];
+			data[ i ] = 0;
 			( *( float * )&data[ i ] ) = *var.floatPtr;
 			break;
 
@@ -809,6 +816,7 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 				Warning( "Entity not found for event '%s'. Terminating thread.", evdef->GetName() );
 				threadDying = true;
 				PopParms( argsize );
+				eventEntity = NULL;
 				return;
 			}
 			break;
@@ -929,14 +937,18 @@ void idInterpreter::CallSysEvent( const function_t *func, int argsize ) {
 
 	format = evdef->GetArgFormat();
 	for( j = 0, i = 0, pos = 0; ( pos < argsize ) || ( format[ i ] != 0 ); i++ ) {
+		if ( i >= D_EVENT_MAXARGS ) {
+			Error( "Too many arguments for sys event '%s'", evdef->GetName() );
+		}
 		switch( format[ i ] ) {
 		case D_EVENT_INTEGER :
 			source.intPtr = ( int * )&localstack[ start + pos ];
-			*( int * )&data[ i ] = int( *source.floatPtr );
+			data[ i ] = int( *source.floatPtr );
 			break;
 
 		case D_EVENT_FLOAT :
 			source.intPtr = ( int * )&localstack[ start + pos ];
+			data[ i ] = 0;
 			*( float * )&data[ i ] = *source.floatPtr;
 			break;
 
@@ -1594,11 +1606,16 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			var_b = GetVariable( st->b );
 
-			if ( *var_a.floatPtr == 0.0f ) {
-				Warning( "Divide by zero" );
-				*var_b.floatPtr = *var_a.floatPtr;
-			} else {
-				*var_b.floatPtr = static_cast<int>( *var_b.floatPtr ) % static_cast<int>( *var_a.floatPtr );
+			{
+				const int divisor = static_cast<int>( *var_a.floatPtr );
+				if ( divisor == 0 ) {
+					Warning( "Divide by zero" );
+					*var_b.floatPtr = *var_a.floatPtr;
+				} else if ( divisor == -1 ) {
+					*var_b.floatPtr = 0.0f;
+				} else {
+					*var_b.floatPtr = static_cast<int>( *var_b.floatPtr ) % divisor;
+				}
 			}
 
 			//HUMANHEAD rww - float debugging

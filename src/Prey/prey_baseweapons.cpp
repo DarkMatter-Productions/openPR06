@@ -112,6 +112,8 @@ hhWeapon::hhWeapon() {
 	//HUMANHEAD END
 	vrHoldKnown = false;
 	vrHoldGrip.Zero();
+	vrHoldGripLeft.Zero();
+	vrHoldNativeLeft = false;
 
 	Clear();
 }
@@ -722,7 +724,7 @@ in the first frame of the idle animation; a model without one is gripped
 behind and under its barrel joint.
 ================
 */
-void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip ) {
+void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip, bool leftHand ) {
 	barrel.Set( 1.0f, 0.0f, 0.0f );
 	if ( !vrHoldKnown ) {
 		vrHoldKnown = true;
@@ -730,7 +732,7 @@ void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip ) {
 		vrHoldGrip.Set( 13.0f, -5.0f, -7.0f );
 		idAnimator *animator = GetAnimator();
 		const idDict *weaponDict = dict != NULL ? dict : &spawnArgs;
-		const bool leftHanded = !idStr::Icmp( weaponDict->GetString( "joint_attach" ), "Lattach_gun" );
+		vrHoldNativeLeft = !idStr::Icmp( weaponDict->GetString( "joint_attach" ), "Lattach_gun" );
 		const idRenderModel *model = animator != NULL ? animator->ModelHandle() : NULL;
 		const int idleAnim = animator != NULL ? animator->GetAnim( "idle" ) : 0;
 		const idAnim *idle = idleAnim ? animator->GetAnim( idleAnim ) : NULL;
@@ -741,7 +743,7 @@ void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip ) {
 			idJointMat *joints = ( idJointMat * )_alloca16( numJoints * sizeof( joints[0] ) );
 			gameEdit->ANIM_CreateAnimFrame( model, md5, numJoints, joints, 0,
 				animator->ModelDef()->GetVisualOffset(), animator->RemoveOrigin() );
-			const jointHandle_t wrist = animator->GetJointHandle( leftHanded ? "L_Wrist" : "R_Wrist" );
+			const jointHandle_t wrist = animator->GetJointHandle( vrHoldNativeLeft ? "L_Wrist" : "R_Wrist" );
 			const jointHandle_t barrelJoint = fireController != NULL ? fireController->GetBarrelJointView() : INVALID_JOINT;
 			if ( wrist != INVALID_JOINT && wrist < numJoints ) {
 				vrHoldGrip = joints[ wrist ].ToVec3();
@@ -750,9 +752,13 @@ void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip ) {
 				vrHoldGrip.Set( Max( 4.0f, muzzle.x - 10.0f ), muzzle.y, muzzle.z - 3.0f );
 			}
 		}
+		vrHoldGripLeft = vrHoldGrip;
+		if ( !vrHoldNativeLeft ) {
+			vrHoldGripLeft.y = -vrHoldGrip.y;
+		}
 		gameLocal.DPrintf( "VR hold %s: grip %s\n", weaponDict->GetString( "classname" ), vrHoldGrip.ToString( 1 ) );
 	}
-	grip = vrHoldGrip;
+	grip = ( leftHand && !vrHoldNativeLeft ) ? vrHoldGripLeft : vrHoldGrip;
 }
 
 /*
@@ -772,7 +778,8 @@ bool hhWeapon::GetVRMuzzle( const idVec3 &weaponOrigin, const idMat3 &weaponAxis
 	if ( joint == INVALID_JOINT || animator == NULL || !animator->GetJointTransform( joint, gameLocal.time, jointOrigin, jointAxis ) ) {
 		return false;
 	}
-	muzzle = weaponOrigin + jointOrigin * weaponAxis;
+	const float scale = owner.IsValid() ? owner->GetVRWeaponScale() : 1.0f;
+	muzzle = weaponOrigin + ( jointOrigin * scale ) * weaponAxis;
 	return true;
 }
 
@@ -790,8 +797,9 @@ void hhWeapon::PresentVRHold( const idVec3 &origin, const idMat3 &axis ) {
 	if ( modelDefHandle == -1 || IsHidden() ) {
 		return;
 	}
+	const float scale = owner.IsValid() ? owner->GetVRWeaponScale() : 1.0f;
 	renderEntity.origin = origin;
-	renderEntity.axis = axis;
+	renderEntity.axis = axis * scale;
 	gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 }
 
@@ -819,6 +827,9 @@ hhWeapon::Raise
 void hhWeapon::Raise( void ) {
 	WEAPON_RAISEWEAPON = true;
 	WEAPON_ASIDEWEAPON = false;
+	if ( owner.IsValid() ) {
+		owner->VRVibrate( true, false, 0.22f, 28 );
+	}
 }
 
 /*
@@ -888,6 +899,9 @@ hhWeapon::Reload
 */
 void hhWeapon::Reload( void ) {
 	WEAPON_RELOAD = true;
+	if ( owner.IsValid() ) {
+		owner->VRVibrate( true, false, 0.28f, 35 );
+	}
 }
 
 /*
@@ -2401,7 +2415,8 @@ HUMANHEAD: aob
 */
 void hhWeapon::SetViewAnglesSensitivity( float fov ) {
 	if( owner.IsValid() ) {
-		owner->SetViewAnglesSensitivity( fov / g_fov.GetFloat() );
+		const float baseFov = idMath::ClampFloat( 50.0f, 140.0f, g_fov.GetFloat() );
+		owner->SetViewAnglesSensitivity( fov / baseFov );
 	}
 }
 
