@@ -2262,6 +2262,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 	int					matrix[2][3];
 	newShaderStage_t	newStage;
 	bool				stageHasShaderTokens;
+	bool				blendShader;
 
 	if ( numStages >= MAX_SHADER_STAGES ) {
 		SetMaterialFlag( MF_DEFAULTED );
@@ -2281,6 +2282,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 
 	imageName[0] = 0;
 	stageHasShaderTokens = false;
+	blendShader = false;
 
 	memset( &newStage, 0, sizeof( newStage ) );
 
@@ -2334,6 +2336,15 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 
 		// image options
 		if ( !token.Icmp( "blend" ) ) {
+			// Prey: "blend shader" is what makes retail draw the stage's program
+			// once per light (SL_SHADER); see the program check after the loop.
+			idToken blendMode;
+			if ( src.ReadToken( &blendMode ) ) {
+				if ( !blendMode.Icmp( "shader" ) ) {
+					blendShader = true;
+				}
+				src.UnreadToken( &blendMode );
+			}
 			ParseBlend( src, ss );
 			continue;
 		}
@@ -2949,6 +2960,17 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 		return;
 	}
 
+
+	// Retail Prey draws a program stage once per light only when the stage
+	// says "blend shader" (SL_SHADER in idMaterial::ParseBlend). Every other
+	// program stage is an ambient stage, drawn once with the screen in
+	// program.env[0] and [1]. The source scan alone also flags membrane.vfp:
+	// it samples texture units 2 and 3, but they hold _currentRender and a
+	// specular map, not a light. Drawn per light, the rocket launcher's and
+	// the sphere boss's membranes read a light's colours as screen scales.
+	if ( !blendShader ) {
+		newStage.interactionProgram = false;
+	}
 
 	// if we are using newStage, allocate a copy of it
 	if ( newStage.fragmentProgram || newStage.vertexProgram || newStage.glslProgram ) {
