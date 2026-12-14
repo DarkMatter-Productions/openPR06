@@ -19,7 +19,9 @@ the death menu.
   front of the map's area tree: the plane z = 100000, the area above it.
 - Collision: AppendMap loads the level's .cm under its own name, and the
   current map's "dw_" model names find its models.
-- Game: a save from before has one area fewer and still loads.
+- Game: within one build, a save made without the level appended has one
+  area fewer and still loads; a save load frees the level's map file once
+  LoadMap has appended its collision.
 """
 from __future__ import annotations
 
@@ -196,7 +198,12 @@ def check_game(failures: list[str]) -> None:
     require(failures, restore is not None, "Game_local.cpp has no InitFromSaveGame")
     if restore is not None:
         require(failures, "num == numAreas - 1" in restore and "AppendedMapName()" in restore,
-                "a save from before the deathwalk level was appended no longer loads")
+                "a save made without the deathwalk level appended no longer loads")
+        load_map = restore.find("LoadMap( mapName, 0 );")
+        freed = restore.find("delete additionalMapFile;", load_map)
+        require(failures, load_map >= 0 and freed > load_map
+                and restore.find("additionalMapFile = NULL;", freed) > freed,
+                "InitFromSaveGame leaks the deathwalk level's map file: only SpawnAppendedMapEntities frees it")
         require(failures, "new idLocationEntity *[ numAreas ]" in restore,
                 "locationEntities is not sized for the appended area")
 
