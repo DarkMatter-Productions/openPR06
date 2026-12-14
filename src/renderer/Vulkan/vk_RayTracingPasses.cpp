@@ -2137,7 +2137,9 @@ static void VK_RT_ExtractGBufMaterial( const drawSurf_t *ds, const idMaterial *m
 		out.roughness = 0.34f;
 		out.metallic = 0.12f;
 	}
-	if ( VK_RayTracing_MaterialIsSky( mat ) ) {
+	const bool isDirectNonMirrorSubview = ( mat->GetSort() == SS_SUBVIEW )
+		&& ( ( matCls & RT_CLASS_NON_MIRROR_SUBVIEW ) != 0u );
+	if ( VK_RayTracing_MaterialIsSky( mat ) || isDirectNonMirrorSubview ) {
 		out.matFlags |= RT_MAT_SKY;
 	}
 
@@ -2747,6 +2749,15 @@ bool VK_RT_RenderGBuffer( const viewDef_t *viewDef ) {
 					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) continue;
 
 			const uint8_t cls = VK_RT_ClassifyMaterial( mat );
+			if ( ( cls & RT_CLASS_NON_MIRROR_SUBVIEW ) != 0u ) {
+				// Direct Prey portals & skybox portals write RT_MAT_SKY ("no surface" + depth)
+				// into the RT G-buffer so they occlude walls behind the aperture and let
+				// rt_composite preserve the pre-rendered subview pixels in both Mode 1 and Mode 2.
+				if ( mat->GetSort() == SS_SUBVIEW ) {
+					drawOneSurf( ds, false, false );
+				}
+				continue;
+			}
 			const bool isFadingDecal = ( ds->decalColorCache != NULL );
 			const bool isDecal = isFadingDecal
 				|| ( mat->GetSort() >= SS_DECAL && mat->GetSort() < SS_FAR );

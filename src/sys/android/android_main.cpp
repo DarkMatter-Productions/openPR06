@@ -328,7 +328,10 @@ void idSysLocal::OpenURL( const char *url, bool quit ) {
 
 const char *Sys_DefaultCachePath( void ) {
 	static idStr cachepath;
-	const char *cacheRoot = getenv( "OPENQ4_ANDROID_CACHE_ROOT" );
+	const char *cacheRoot = getenv( "OPENPR06_ANDROID_CACHE_ROOT" );
+	if ( cacheRoot == NULL || cacheRoot[0] != '/' ) {
+		cacheRoot = getenv( "OPENQ4_ANDROID_CACHE_ROOT" );
+	}
 	if ( cacheRoot != NULL && cacheRoot[0] == '/' ) {
 		cachepath = cacheRoot;
 		while ( cachepath.Length() > 1 && cachepath[cachepath.Length() - 1] == '/' ) {

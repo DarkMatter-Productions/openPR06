@@ -1819,7 +1819,8 @@ uint8_t VK_RT_ClassifyMaterial( const idMaterial *material ) {
 		} else if ( st->texture.dynamic == DI_REMOTE_RENDER ) {
 			hasNonMirrorSubview = true;
 			hasLiveScreenStage = true;
-		} else if ( st->texture.dynamic == DI_XRAY_RENDER || st->texture.dynamic == DI_REFRACTION_RENDER ) {
+		} else if ( st->texture.dynamic == DI_XRAY_RENDER || st->texture.dynamic == DI_REFRACTION_RENDER
+				|| st->texture.dynamic == DI_PORTAL_RENDER || st->texture.dynamic == DI_SKYBOX_RENDER ) {
 			hasNonMirrorSubview = true;
 		}
 		if ( st->texture.cinematic != NULL ) {
@@ -1840,6 +1841,12 @@ uint8_t VK_RT_ClassifyMaterial( const idMaterial *material ) {
 	if ( ( hasMirrorStage || isStockSubviewMirror ) && !hasNonMirrorSubview
 			&& material->GetEntityGui() == 0 && material->GlobalGui() == NULL ) {
 		cls |= RT_CLASS_MIRROR;
+	}
+	// Non-mirror Prey portal / skybox subviews stay out of the RT acceleration
+	// structure and G-buffer so raster portal subviews render unoccluded.
+	if ( !material->IsPortalSky() && ( ( material->GetSort() == SS_SUBVIEW && material->GetSubviewClass() != SC_MIRROR )
+			|| ( hasNonMirrorSubview && !hasLiveScreenStage ) ) ) {
+		cls |= RT_CLASS_NON_MIRROR_SUBVIEW;
 	}
 	if ( hasLiveScreenStage ) {
 		cls |= RT_CLASS_LIVE_SCREEN;
@@ -3152,7 +3159,9 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 			isAmbient ? ambientLights : lights );
 	}
 	const rtSceneSet_t *sceneSet = viewDef->rtSceneSet;
-	vkRT.viewHasPortalSky = ( sceneSet != NULL && sceneSet->hasPortalSky );
+	vkRT.viewHasPortalSky = ( sceneSet != NULL && sceneSet->hasPortalSky )
+		|| viewDef->numDirectSubviews > 0
+		|| viewDef->skyboxSubview != NULL;
 	if ( sceneSet != NULL ) {
 		vkRT.lastFrontEndMsec = sceneSet->cpuBuildMsec;
 		for ( int i = 0; i < sceneSet->numExtraLights; ++i ) {
@@ -3250,10 +3259,11 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 		if ( static_cast<uint64_t>( instances.size() ) >= maxInstCap ) {
 			return;
 		}
-		// Skies stay out of the BLAS, cube-texgen domes included: a ray that leaves the
-		// level misses and samples the sky (RT_SampleSky) instead of hitting a dark dome,
-		// and shadow rays toward distant lights are not blocked by it.
-		if ( shader->IsPortalSky() || VK_RayTracing_MaterialIsSky( shader ) || shader->GetSort() >= SS_POST_PROCESS ) {
+		// Skies and non-mirror subview portals stay out of the BLAS: a ray that
+		// leaves the level misses and samples the sky (RT_SampleSky), and Prey
+		// portal/skybox openings must never become phantom solid RT blockers.
+		if ( shader->IsPortalSky() || VK_RayTracing_MaterialIsSky( shader ) || shader->GetSort() >= SS_POST_PROCESS
+				|| ( VK_RT_ClassifyMaterial( shader ) & RT_CLASS_NON_MIRROR_SUBVIEW ) != 0u ) {
 			return;
 		}
 		// Skip decals, pure particle/beam/flare sprites, MF_NEED_CURRENT_RENDER distort surfaces,
@@ -4487,7 +4497,8 @@ void VK_RayTracing_PrebuildWorldBLAS( const idRenderWorldLocal *world ) {
 			if ( tri->verts == NULL || tri->deformedSurface || tri->numVerts <= 0 || tri->numIndexes < 3 ) {
 				continue;
 			}
-			if ( shader->IsPortalSky() || VK_RayTracing_MaterialIsSky( shader ) || shader->GetSort() >= SS_POST_PROCESS ) {
+			if ( shader->IsPortalSky() || VK_RayTracing_MaterialIsSky( shader ) || shader->GetSort() >= SS_POST_PROCESS
+					|| ( VK_RT_ClassifyMaterial( shader ) & RT_CLASS_NON_MIRROR_SUBVIEW ) != 0u ) {
 				continue;
 			}
 			const float sort = shader->GetSort();

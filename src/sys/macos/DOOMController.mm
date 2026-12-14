@@ -438,22 +438,22 @@ const char *Sys_DefaultSavePath(void) {
 const char *Sys_DefaultCachePath(void) {
 	static idStr cachepath;
 #if defined( ID_DEMO_BUILD )
-	sprintf( cachepath, "%s/Library/Caches/openQ4 Demo", [NSHomeDirectory() cString] );
+	sprintf( cachepath, "%s/Library/Caches/openPR06 Demo", [NSHomeDirectory() cString] );
 #else
-	sprintf( cachepath, "%s/Library/Caches/openQ4", [NSHomeDirectory() cString] );
+	sprintf( cachepath, "%s/Library/Caches/openPR06", [NSHomeDirectory() cString] );
 #endif
 	return cachepath.c_str();
 }
 
 const char *Sys_DefaultPicturesPath(void) {
 	static idStr picturesPath;
-	sprintf( picturesPath, "%s/Pictures/openQ4", [NSHomeDirectory() cString] );
+	sprintf( picturesPath, "%s/Pictures/openPR06", [NSHomeDirectory() cString] );
 	return picturesPath.c_str();
 }
 
 const char *Sys_DefaultVideosPath(void) {
 	static idStr videosPath;
-	sprintf( videosPath, "%s/Movies/openQ4", [NSHomeDirectory() cString] );
+	sprintf( videosPath, "%s/Movies/openPR06", [NSHomeDirectory() cString] );
 	return videosPath.c_str();
 }
 

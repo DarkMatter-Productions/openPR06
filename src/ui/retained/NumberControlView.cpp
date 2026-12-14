@@ -140,7 +140,7 @@ VectorPath CornerMarkerPath() {
 	vp.commands.push_back(MakePathOp(PathOperation::Line, {{1, 0}, {1, 0}}));
 	vp.commands.push_back(MakePathOp(PathOperation::Close));
 	vp.fill.type = PaintType::Solid;
-	vp.fill.colour = {0.89, 0.537, 0.0, 1.0}; // Quake orange marker
+	vp.fill.colour = {0.702, 0.800, 0.902, 1.0}; // Prey steel-blue marker (#B3CCE6)
 	return vp;
 }
 std::vector<std::array<std::uint8_t, 4>> BuildGlyphColors(const TextRun& run, const ColoredString& parsed,
@@ -453,7 +453,7 @@ struct NumberControlView::Impl {
 		Property(root, "display", "none");
 		Property(root, "box-sizing", "border-box");
 
-		// Chamfered 45-degree Quake 4 instrument card frame.
+		// Prey steel-glass instrument card frame (docs/dev/prey-ui-visual-design.md).
 		if (auto* frame = makeEl(*root, "q4-vector")) {
 			colorUi.frame = frame->GetObserverPtr();
 			Property(frame, "position", "absolute");
@@ -463,13 +463,13 @@ struct NumberControlView::Impl {
 			if (host && statistics) {
 				Node cardNode;
 				cardNode.type = "vector";
-				cardNode.paths.push_back(ChamferedCardPath("card", 10.0, 3.0,
-					{0.025, 0.032, 0.022, 0.96}, {0.627, 0.627, 0.251, 0.95}, 1.5));
+				cardNode.paths.push_back(ChamferedCardPath("card", 8.0, 2.0,
+					{0.025, 0.032, 0.045, 0.96}, {0.702, 0.800, 0.902, 0.88}, 1.5));
 				static_cast<VectorElement*>(frame)->Configure(cardNode, *host, *statistics);
 			} else {
-				Property(frame, "background-color", "rgba(6,8,6,245)");
+				Property(frame, "background-color", "rgba(6,8,12,245)");
 				Property(frame, "border-width", "1px");
-				Property(frame, "border-color", "rgba(160,160,64,240)");
+				Property(frame, "border-color", "rgba(179,204,230,224)");
 			}
 		}
 
@@ -484,7 +484,7 @@ struct NumberControlView::Impl {
 				markNode.paths.push_back(CornerMarkerPath());
 				static_cast<VectorElement*>(marker)->Configure(markNode, *host, *statistics);
 			} else {
-				Property(marker, "background-color", "rgba(227,137,0,255)");
+				Property(marker, "background-color", "rgba(179,204,230,255)");
 			}
 		}
 
@@ -501,7 +501,7 @@ struct NumberControlView::Impl {
 			return el;
 		};
 
-		if (auto* title = makeLabel(*root, "lowpixel")) colorUi.title = title->GetObserverPtr();
+		if (auto* title = makeLabel(*root, "chain")) colorUi.title = title->GetObserverPtr();
 		if (auto* chip = makeEl(*root, "q4-node")) {
 			colorUi.activeChip = chip->GetObserverPtr();
 			Property(chip, "position", "absolute");
@@ -510,8 +510,8 @@ struct NumberControlView::Impl {
 			Property(chip, "border-color", "rgba(255,255,255,210)");
 			Property(chip, "pointer-events", "none");
 		}
-		if (auto* mode = makeLabel(*root, "lowpixel")) colorUi.modeLabel = mode->GetObserverPtr();
-		if (auto* budget = makeLabel(*root, "profont")) {
+		if (auto* mode = makeLabel(*root, "chain")) colorUi.modeLabel = mode->GetObserverPtr();
+		if (auto* budget = makeLabel(*root, "chain")) {
 			colorUi.budgetLabel = budget->GetObserverPtr();
 			Property(budget, "text-align", "right");
 		}
@@ -520,9 +520,9 @@ struct NumberControlView::Impl {
 		if (auto* track = makeEl(*root, "q4-node")) {
 			colorUi.barTrack = track->GetObserverPtr();
 			Property(track, "position", "absolute");
-			Property(track, "background-color", "rgba(9,12,8,240)");
+			Property(track, "background-color", "rgba(10,14,22,240)");
 			Property(track, "border-width", "1px");
-			Property(track, "border-color", "rgba(98,105,52,120)");
+			Property(track, "border-color", "rgba(111,134,161,150)");
 			Property(track, "box-sizing", "border-box");
 			Property(track, "pointer-events", "none");
 			if (auto* delta = makeEl(*track, "q4-node")) {
@@ -541,13 +541,13 @@ struct NumberControlView::Impl {
 			}
 		}
 
-		// Recessed inset trough for the 2x13 QL rainbow swatch matrix.
+		// Recessed inset trough for the 2x13 rainbow swatch matrix.
 		if (auto* box = makeEl(*root, "q4-node")) {
 			colorUi.matrixBox = box->GetObserverPtr();
 			Property(box, "position", "absolute");
-			Property(box, "background-color", "rgba(9,12,8,235)");
+			Property(box, "background-color", "rgba(10,14,22,235)");
 			Property(box, "border-width", "1px");
-			Property(box, "border-color", "rgba(98,105,52,140)");
+			Property(box, "border-color", "rgba(111,134,161,150)");
 			Property(box, "box-sizing", "border-box");
 		}
 		const auto& palette = RainbowPalette();
@@ -558,7 +558,7 @@ struct NumberControlView::Impl {
 			Property(swatch, "position", "absolute");
 			Property(swatch, "box-sizing", "border-box");
 			Property(swatch, "border-width", "1px");
-			Property(swatch, "border-color", "rgba(18,22,16,220)");
+			Property(swatch, "border-color", "rgba(16,22,32,220)");
 			Property(swatch, "background-color", RgbCss(palette[i], 255));
 			if (auto* inner = makeEl(*swatch, "q4-node")) {
 				colorUi.swatchInner[i] = inner->GetObserverPtr();
@@ -568,7 +568,7 @@ struct NumberControlView::Impl {
 			}
 		}
 
-		// Five tactical action buttons: DEFAULT, GRADIENT, ALL, CLEAR, DONE.
+		// Five action buttons: Default, Gradient, All, Clear, Done.
 		for (int i = 0; i < ColorEditorUi::kActionCount; ++i) {
 			auto* btn = makeEl(*root, "q4-node");
 			if (!btn) continue;
@@ -576,7 +576,7 @@ struct NumberControlView::Impl {
 			Property(btn, "position", "absolute");
 			Property(btn, "box-sizing", "border-box");
 			Property(btn, "border-width", "1px");
-			if (auto* lbl = makeLabel(*btn, "lowpixel")) {
+			if (auto* lbl = makeLabel(*btn, "chain")) {
 				colorUi.actionLabels[i] = lbl->GetObserverPtr();
 				Property(lbl, "left", "0px");
 				Property(lbl, "top", "0px");
@@ -761,11 +761,11 @@ struct NumberControlView::Impl {
 			bool primary;
 		};
 		const std::array<ActionDef, ColorEditorUi::kActionCount> defs{{
-			{ColorEditorHit::Kind::Default,   "#str_234143", "DEFAULT",  colorUi.defaultFits, activeIsDefault, false},
-			{ColorEditorHit::Kind::Gradient,  "#str_234144", "GRADIENT", colorUi.gradientFits, false, false},
-			{ColorEditorHit::Kind::SelectAll, "#str_234145", "ALL",      !parsed.visible.empty(), false, false},
-			{ColorEditorHit::Kind::Clear,     "#str_234146", "CLEAR",    colorUi.clearEnabled, false, false},
-			{ColorEditorHit::Kind::Done,      "#str_234147", "DONE",     true, false, true},
+			{ColorEditorHit::Kind::Default,   "#str_234143", "Default",  colorUi.defaultFits, activeIsDefault, false},
+			{ColorEditorHit::Kind::Gradient,  "#str_234144", "Gradient", colorUi.gradientFits, false, false},
+			{ColorEditorHit::Kind::SelectAll, "#str_234145", "All",      !parsed.visible.empty(), false, false},
+			{ColorEditorHit::Kind::Clear,     "#str_234146", "Clear",    colorUi.clearEnabled, false, false},
+			{ColorEditorHit::Kind::Done,      "#str_234147", "Done",     true, false, true},
 		}};
 		std::array<std::string, ColorEditorUi::kActionCount> actionText;
 		for (int i = 0; i < ColorEditorUi::kActionCount; ++i) {
@@ -920,7 +920,7 @@ struct NumberControlView::Impl {
 			changed |= Property(title, "height", Pixels(headerH));
 			changed |= Property(title, "font-size", Pixels(std::max(8.f, dp(titleFontDp))));
 			changed |= Property(title, "line-height", Pixels(headerH));
-			changed |= Property(title, "color", "rgba(220,226,200,235)");
+			changed |= Property(title, "color", "rgba(204,222,250,240)");
 			changed |= Text(title, titleStr);
 		}
 		const float chipSz = std::max(8.f, dp(10.f));
@@ -938,7 +938,7 @@ struct NumberControlView::Impl {
 		const float modeWpx = std::max(dp(48.f), budgetX - modeX - dp(6.f));
 		if (auto* mode = colorUi.modeLabel.get()) {
 			const char* modeColor = hoveredOverflow ? "rgba(228,109,86,255)" :
-				(hasSel ? "rgba(255,190,35,245)" : "rgba(181,199,132,235)");
+				(hasSel ? "rgba(255,255,255,245)" : "rgba(184,201,230,235)");
 			changed |= Property(mode, "left", Pixels(modeX));
 			changed |= Property(mode, "top", Pixels(dp(4.f)));
 			changed |= Property(mode, "width", Pixels(modeWpx));
@@ -951,7 +951,7 @@ struct NumberControlView::Impl {
 		if (auto* budget = colorUi.budgetLabel.get()) {
 			const double frac = maxBytes > 0 ? static_cast<double>(showProjection ? projectedBytes : usedBytes) / static_cast<double>(maxBytes) : 1.0;
 			const char* bColor = (hoveredOverflow || frac >= 1.0) ? "rgba(228,109,86,255)" :
-				(frac >= 0.85 || (showProjection && projectedBytes > usedBytes)) ? "rgba(227,137,0,255)" : "rgba(181,199,132,230)";
+				(frac >= 0.85 || (showProjection && projectedBytes > usedBytes)) ? "rgba(204,222,250,255)" : "rgba(184,201,230,230)";
 			changed |= Property(budget, "left", Pixels(budgetX));
 			changed |= Property(budget, "top", Pixels(dp(4.f)));
 			changed |= Property(budget, "width", Pixels(budgetWpx));
@@ -974,7 +974,7 @@ struct NumberControlView::Impl {
 			const float projFrac = maxBytes > 0 ? std::clamp(static_cast<float>(projectedBytes) / static_cast<float>(maxBytes), 0.f, 1.f) : 1.f;
 			if (auto* fill = colorUi.barFill.get()) {
 				const char* fillCol = curFrac >= 1.f ? "rgba(228,109,86,245)" :
-					(curFrac >= 0.85f ? "rgba(227,137,0,240)" : "rgba(139,150,75,235)");
+					(curFrac >= 0.85f ? "rgba(204,222,250,240)" : "rgba(111,134,161,235)");
 				changed |= Property(fill, "width", Pixels(std::round(trackInnerW * curFrac)));
 				changed |= Property(fill, "height", Pixels(trackInnerH));
 				changed |= Property(fill, "background-color", fillCol);
@@ -985,7 +985,7 @@ struct NumberControlView::Impl {
 					changed |= Property(delta, "width", Pixels(std::round(trackInnerW * projFrac)));
 					changed |= Property(delta, "height", Pixels(trackInnerH));
 					changed |= Property(delta, "background-color",
-						hoveredOverflow ? "rgba(228,109,86,210)" : "rgba(255,190,35,175)");
+						hoveredOverflow ? "rgba(228,109,86,210)" : "rgba(179,204,230,175)");
 				}
 			}
 		}
@@ -1019,10 +1019,10 @@ struct NumberControlView::Impl {
 			changed |= Property(swatch, "width", Pixels(chipWpx));
 			changed |= Property(swatch, "height", Pixels(chipHpx));
 			changed |= Property(swatch, "background-color", RgbCss(palette[i], fits ? 255 : 70));
-			const char* borderCol = !fits ? (hovered ? "rgba(228,109,86,220)" : "rgba(55,58,48,140)") :
+			const char* borderCol = !fits ? (hovered ? "rgba(228,109,86,220)" : "rgba(48,56,70,140)") :
 				pressed ? "rgba(255,255,255,255)" :
-				hovered ? "rgba(227,137,0,255)" :
-				active ? "rgba(255,255,255,245)" : "rgba(18,22,16,220)";
+				hovered ? "rgba(204,222,250,255)" :
+				active ? "rgba(255,255,255,245)" : "rgba(16,22,32,220)";
 			const char* borderW = (hovered || active || pressed) ? "2px" : "1px";
 			changed |= Property(swatch, "border-width", borderW);
 			changed |= Property(swatch, "border-color", borderCol);
@@ -1061,15 +1061,15 @@ struct NumberControlView::Impl {
 				const bool hovered = colorUi.hover.kind == d.kind;
 				const bool pressed = colorUi.pressed.kind == d.kind;
 				if (btn) {
-					const char* bg = !d.enabled ? "rgba(18,22,16,120)" :
-						pressed ? "rgba(227,137,0,175)" :
-						hovered ? "rgba(227,137,0,90)" :
-						d.primary ? "rgba(139,150,75,78)" :
-						d.accent ? "rgba(160,160,64,55)" : "rgba(139,150,75,30)";
-					const char* border = !d.enabled ? "rgba(98,105,52,70)" :
-						(hovered || pressed) ? "rgba(227,137,0,255)" :
-						d.primary ? "rgba(160,160,64,225)" :
-						d.accent ? "rgba(255,190,35,215)" : "rgba(139,150,75,130)";
+					const char* bg = !d.enabled ? "rgba(14,18,26,120)" :
+						pressed ? "rgba(111,134,161,195)" :
+						hovered ? "rgba(111,134,161,120)" :
+						d.primary ? "rgba(111,134,161,88)" :
+						d.accent ? "rgba(111,134,161,60)" : "rgba(111,134,161,32)";
+					const char* border = !d.enabled ? "rgba(111,134,161,70)" :
+						(hovered || pressed) ? "rgba(204,222,250,255)" :
+						d.primary ? "rgba(179,204,230,225)" :
+						d.accent ? "rgba(204,222,250,210)" : "rgba(111,134,161,140)";
 					changed |= Property(btn, "left", Pixels(bx));
 					changed |= Property(btn, "top", Pixels(rowY));
 					changed |= Property(btn, "width", Pixels(bw));
@@ -1078,9 +1078,9 @@ struct NumberControlView::Impl {
 					changed |= Property(btn, "border-color", border);
 				}
 				if (lbl) {
-					const char* textCol = !d.enabled ? "rgba(140,148,122,110)" :
+					const char* textCol = !d.enabled ? "rgba(166,186,212,100)" :
 						(hovered || pressed) ? "rgba(255,255,255,255)" :
-						d.primary ? "rgba(255,190,35,255)" : "rgba(232,236,218,235)";
+						d.primary ? "rgba(255,255,255,245)" : "rgba(191,209,255,235)";
 					changed |= Property(lbl, "width", Pixels(std::max(0.f, bw - 2.f)));
 					changed |= Property(lbl, "height", Pixels(std::max(0.f, actionH - 2.f)));
 					changed |= Property(lbl, "font-size", Pixels(std::max(8.f, dp(actionFontDp))));

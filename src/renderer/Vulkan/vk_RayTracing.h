@@ -300,8 +300,9 @@ static const uint8_t RT_CLASS_GLASS          = 1u << 0u;
 static const uint8_t RT_CLASS_WATER          = 1u << 1u;
 static const uint8_t RT_CLASS_METAL          = 1u << 2u;
 static const uint8_t RT_CLASS_MIRROR         = 1u << 3u;
-static const uint8_t RT_CLASS_LIT_DECAL      = 1u << 4u;
-static const uint8_t RT_CLASS_LIVE_SCREEN    = 1u << 5u;
+static const uint8_t RT_CLASS_LIT_DECAL         = 1u << 4u;
+static const uint8_t RT_CLASS_LIVE_SCREEN       = 1u << 5u;
+static const uint8_t RT_CLASS_NON_MIRROR_SUBVIEW = 1u << 6u;
 
 // Internal pass-layer hooks shared between vk_RayTracing.cpp and vk_RayTracingPasses.cpp
 VkDescriptorSetLayout	VK_RT_GetSceneSetLayout( void );

@@ -872,9 +872,9 @@ const char *Sys_DefaultCachePath( void ) {
 		candidate.AppendPath( "Library" );
 		candidate.AppendPath( "Caches" );
 #if defined( ID_DEMO_BUILD )
-		candidate.AppendPath( "openQ4 Demo" );
+		candidate.AppendPath( "openPR06 Demo" );
 #else
-		candidate.AppendPath( "openQ4" );
+		candidate.AppendPath( "openPR06" );
 #endif
 		cachepath = candidate;
 		return cachepath.c_str();
@@ -895,7 +895,7 @@ const char *Sys_DefaultPicturesPath( void ) {
 	if ( Sys_GetMacOSHomeDirectory( home ) ) {
 		picturesPath = home;
 		picturesPath.AppendPath( "Pictures" );
-		picturesPath.AppendPath( "openQ4" );
+		picturesPath.AppendPath( "openPR06" );
 		return picturesPath.c_str();
 	}
 #endif
@@ -915,7 +915,7 @@ const char *Sys_DefaultVideosPath( void ) {
 	if ( Sys_GetMacOSHomeDirectory( home ) ) {
 		videosPath = home;
 		videosPath.AppendPath( "Movies" );
-		videosPath.AppendPath( "openQ4" );
+		videosPath.AppendPath( "openPR06" );
 		return videosPath.c_str();
 	}
 #endif

@@ -21189,7 +21189,8 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 							&& shader->Deform() != DFRM_PARTICLE2
 							&& shader->Deform() != DFRM_FLARE
 							&& ( drawSurf->space == NULL || !drawSurf->space->surfaceGuiSpace )
-							&& !VK_RayTracing_MaterialIsSky( shader ) ) {
+							&& !VK_RayTracing_MaterialIsSky( shader )
+							&& ( VK_RT_ClassifyMaterial( shader ) & RT_CLASS_NON_MIRROR_SUBVIEW ) == 0u ) {
 						const bool wantBaked = !shader->HasPBR()
 								&& VK_PBR_BakedSurfaceOwned( viewDef, drawSurf );
 						const vkRTFrameSnapshot_t &rtSnap = VK_RT_FrameSnapshot();

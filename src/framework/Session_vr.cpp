@@ -69,10 +69,7 @@ const char *OfferBlocked( void ) {
 	if ( !VR_RuntimeInstalled() ) {
 		return "no OpenXR runtime is installed";
 	}
-	// openPR06: VR has no menu page yet (docs/user/vr.md: vr_enable at the
-	// console), so the question would send players to a Virtual Reality page
-	// that does not exist. vr_offer open still shows it.
-	return "openPR06 has no VR menu yet; VR Mode is vr_enable at the console";
+	return NULL;
 #endif
 }
 

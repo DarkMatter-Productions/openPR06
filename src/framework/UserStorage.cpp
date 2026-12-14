@@ -36,14 +36,14 @@ idCVar fs_portable(
 	"1 roots user data, captures, logs and caches in a 'user/' folder beside the executable (also enabled automatically when portable.txt sits beside the executable)" );
 idCVar fs_portableActive(
 	"fs_portableActive", "0", CVAR_SYSTEM | CVAR_ROM | CVAR_BOOL,
-	"1 while openQ4 is running in portable user-data mode" );
+	"1 while openPR06 is running in portable user-data mode" );
 idCVar fs_screenshotPath(
 	"fs_screenshotPath", "system", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
-	"where interactive screenshots are saved: 'system' (OS Pictures/openQ4, or user/screenshots in portable mode), 'savepath' (<fs_savepath>/<gamedir>/screenshots), or an absolute directory path",
+	"where interactive screenshots are saved: 'system' (OS Pictures/openPR06, or user/screenshots in portable mode), 'savepath' (<fs_savepath>/<gamedir>/screenshots), or an absolute directory path",
 	idCmdSystem::ArgCompletion_String<screenshotPathSuggestions> );
 idCVar fs_videoPath(
 	"fs_videoPath", "system", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
-	"where recorded videos are saved: 'system' (OS Videos/openQ4, or user/videos in portable mode), 'savepath' (<fs_savepath>/<gamedir>/videos), or an absolute directory path",
+	"where recorded videos are saved: 'system' (OS Videos/openPR06, or user/videos in portable mode), 'savepath' (<fs_savepath>/<gamedir>/videos), or an absolute directory path",
 	idCmdSystem::ArgCompletion_String<videoPathSuggestions> );
 idCVar r_screenshotNaming(
 	"r_screenshotNaming", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER | CVAR_NOCHEAT,
@@ -205,7 +205,7 @@ void UserStorage_Paths_f( const idCmdArgs &args ) {
 	const char *cacheRoot = cvarSystem->GetCVarString( "fs_cachepath" );
 	const char *baseRoot = cvarSystem->GetCVarString( "fs_basepath" );
 
-	common->Printf( "openQ4 paths (%s):\n",
+	common->Printf( "openPR06 paths (%s):\n",
 		g_portableActive ? "portable mode" : ( g_cliSavePathOverride ? "command-line fs_savepath" : "standard install" ) );
 	common->Printf( "  User Data   : %s\n", saveRoot );
 	common->Printf( "  Config      : %s\n", UserStorage_ResolveConfigDir().c_str() );
@@ -265,7 +265,7 @@ void UserStorage_ClearCache_f( const idCmdArgs &args ) {
 	UserStorage_ClearCache( result );
 	// files it could not remove are still cache, so only nothing at all is empty
 	if ( result.filesRemoved <= 0 && result.filesSkipped <= 0 ) {
-		common->Printf( "openQ4 cache is already empty.\n" );
+		common->Printf( "openPR06 cache is already empty.\n" );
 		return;
 	}
 	const idStr freedStr = UserStorage_FormatBytes( result.bytesFreed );
@@ -434,7 +434,7 @@ void UserStorage_NoteFilesystemInit( bool cliSavePathOverride, bool portableActi
 }
 
 void UserStorage_InitCommands( void ) {
-	cmdSystem->AddCommand( "paths", UserStorage_Paths_f, CMD_FL_SYSTEM, "prints resolved openQ4 user, media, log and cache directories" );
+	cmdSystem->AddCommand( "paths", UserStorage_Paths_f, CMD_FL_SYSTEM, "prints resolved openPR06 user, media, log and cache directories" );
 	cmdSystem->AddCommand( "openSaveFolder", UserStorage_OpenSaveFolder_f, CMD_FL_SYSTEM, "opens the savegames folder in the system file manager" );
 	cmdSystem->AddCommand( "openConfigFolder", UserStorage_OpenConfigFolder_f, CMD_FL_SYSTEM, "opens the configuration folder in the system file manager" );
 	cmdSystem->AddCommand( "openScreenshotsFolder", UserStorage_OpenScreenshotsFolder_f, CMD_FL_SYSTEM, "opens the screenshots folder in the system file manager" );
@@ -1027,7 +1027,7 @@ void UserStorage_NotifyCaptureSaved(
 	if ( !isVideo && r_screenshotSound.GetBool() && soundSystem != NULL ) {
 		idSoundWorld *world = soundSystem->GetPlayingSoundWorld();
 		if ( world != NULL ) {
-			world->PlayShaderDirectly( "main_menu_selection", 1 );
+			world->PlayShaderDirectly( "guisounds_menu_clickin", 1 );
 		}
 	}
 

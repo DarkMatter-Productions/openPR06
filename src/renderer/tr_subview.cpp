@@ -906,7 +906,9 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 				const shaderStage_t *st = shader->GetStage( si );
 				if ( st != NULL && ( st->texture.dynamic == DI_REMOTE_RENDER
 						|| st->texture.dynamic == DI_XRAY_RENDER
-						|| st->texture.dynamic == DI_REFRACTION_RENDER ) ) {
+						|| st->texture.dynamic == DI_REFRACTION_RENDER
+						|| st->texture.dynamic == DI_PORTAL_RENDER
+						|| st->texture.dynamic == DI_SKYBOX_RENDER ) ) {
 					rtOwnsThisMirror = false;
 					break;
 				}

@@ -3207,6 +3207,14 @@ void idSessionLocal::ReturnRetainedGame() {
 }
 
 #ifndef ID_DEDICATED
+static const char *Session_LocalizedOrFallback( const char *key, const char *fallback ) {
+	const char *text = common->GetLanguageDict()->GetString( key );
+	if ( text == NULL || text[0] == '\0' || !idStr::Icmp( text, key ) ) {
+		return fallback;
+	}
+	return text;
+}
+
 // The cache size is measured again only when asked (the page opening); other
 // refreshes reuse the last walk, which stats every cached file.
 static void Session_PublishRetainedStorage( idUserInterface *gui, bool remeasureCache = false ) {
@@ -3216,11 +3224,12 @@ static void Session_PublishRetainedStorage( idUserInterface *gui, bool remeasure
 	userStorageInfo_t info;
 	UserStorage_GetInfo( info, remeasureCache );
 	const char *modeKey = info.storageMode == 1 ? "#str_234208" : ( info.storageMode == 2 ? "#str_234209" : "#str_234207" );
-	const char *modeText = common->GetLanguageDict()->GetString( modeKey );
+	const char *modeFallback = info.storageMode == 1 ? "Portable Mode" : ( info.storageMode == 2 ? "Custom Save Path" : "Standard Install" );
+	const char *modeText = Session_LocalizedOrFallback( modeKey, modeFallback );
 	const idStr shortSave = UserStorage_FormatShortPath( info.saveRoot.c_str(), 42 );
 	const idStr summary = shortSave.IsEmpty()
-		? idStr( modeText != NULL ? modeText : "" )
-		: idStr( va( "%s  -  %s", modeText != NULL ? modeText : "", shortSave.c_str() ) );
+		? idStr( modeText )
+		: idStr( va( "%s  -  %s", modeText, shortSave.c_str() ) );
 
 	gui->SetStateString( "storage.modeLabel", modeKey );
 	gui->SetStateString( "storage.summary", summary.c_str() );
@@ -3235,8 +3244,9 @@ static void Session_PublishRetainedStorage( idUserInterface *gui, bool remeasure
 	const bool vrProfileActive = VRConfigProfile_IsActive();
 	const bool vrProfileEnabled = vr_separateConfig.GetBool();
 	const char *vrStatusKey = vrProfileActive ? "#str_234248" : ( vrProfileEnabled ? "#str_234249" : "#str_234250" );
-	const char *vrStatusText = common->GetLanguageDict()->GetString( vrStatusKey );
-	idStr vrSummary = ( vrStatusText != NULL && vrStatusText[0] != '\0' ) ? vrStatusText : "";
+	const char *vrStatusFallback = vrProfileActive ? "VR Active" : ( vrProfileEnabled ? "Ready" : "Shared" );
+	const char *vrStatusText = Session_LocalizedOrFallback( vrStatusKey, vrStatusFallback );
+	idStr vrSummary = vrStatusText;
 	if ( vrProfileEnabled ) {
 		const bool hasFile = VRConfigProfile_HasSavedOverlayFile();
 		vrSummary += va( " - %s%s", VR_CONFIG_FILE, hasFile ? "" : " (default)" );
@@ -3285,18 +3295,18 @@ static bool Session_HandleRetainedStorageRequest( idSessionLocal &sess, idUserIn
 		// files it could not remove (in use) are still cache: report the count
 		// cleared, even none, rather than an empty cache
 		if ( result.filesRemoved > 0 || result.filesSkipped > 0 ) {
-			const char *fmt = common->GetLanguageDict()->GetString( "#str_234224" );
+			const char *fmt = Session_LocalizedOrFallback( "#str_234224", "Cache cleared: %d files (%s freed)." );
 			const idStr freedStr = UserStorage_FormatBytes( result.bytesFreed );
 			idStr msg;
-			if ( fmt != NULL && strstr( fmt, "%d" ) != NULL && strstr( fmt, "%s" ) != NULL ) {
+			if ( strstr( fmt, "%d" ) != NULL && strstr( fmt, "%s" ) != NULL ) {
 				msg = va( fmt, result.filesRemoved, freedStr.c_str() );
 			} else {
 				msg = va( "Cache cleared: %d files (%s freed).", result.filesRemoved, freedStr.c_str() );
 			}
 			sess.PushRetainedNotice( msg.c_str(), RETAINED_NOTICE_CAPTURE, "", "", RETAINED_NOTICE_UNDO_NONE, false );
 		} else {
-			const char *emptyMsg = common->GetLanguageDict()->GetString( "#str_234225" );
-			sess.PushRetainedNotice( emptyMsg != NULL ? emptyMsg : "Cache is already empty.", RETAINED_NOTICE_CAPTURE, "", "", RETAINED_NOTICE_UNDO_NONE, false );
+			const char *emptyMsg = Session_LocalizedOrFallback( "#str_234225", "Cache is already empty." );
+			sess.PushRetainedNotice( emptyMsg, RETAINED_NOTICE_CAPTURE, "", "", RETAINED_NOTICE_UNDO_NONE, false );
 		}
 		return true;
 	}
@@ -5090,16 +5100,22 @@ static const char *const MAINMENU_RESET_GAME_CVARS[] = {
 	"g_decals", "g_showHud", "ui_showGun", "g_subtitles", "com_profanity", "g_crosshair", "g_useDDA",
 	// Feel
 	"m_pitch", "m_smooth", "sensitivity", "in_freelook", "in_toggleZoom",
-	// The retained page's General, HUD, Accessibility and System tabs
+	// The retained page's General, HUD, Accessibility, System, Files & Storage, and Virtual Reality tabs
 	"ui_autoSwitch", "g_fov", "cl_gunfov", "cl_gunfov_adjust", "g_showPlayerShadow", "g_bloodEffects", "g_ragdollDecals",
 	"g_showBrass", "g_muzzleFlash", "g_projectileLights", "g_tips", "com_showFPS", "ui_chatScale", "ui_chatLines",
 	"ui_chatAlpha", "ui_chatTime", "ui_subtitleUntranscribed", "g_doubleVision", "r_underwater", "ui_retainedReducedMotion",
-	"ui_retainedOpaqueBacking", "gui_textBackground", "ui_menuScene", "con_allowConsole", "r_screenshotFormat",
-	"com_skipLogoVideos", "com_updateCheck", "ui_weaponWheelOffset", "in_weaponWheelSensitivity"
+	"ui_retainedOpaqueBacking", "gui_textBackground", "ui_menuScene", "con_allowConsole", "ui_antialias", "ui_tooltips",
+	"r_screenshotFormat", "r_screenshotJpgQuality", "r_screenshotNaming", "r_screenshotCopyClipboard",
+	"r_screenshotNotice", "r_screenshotSound", "com_skipLogoVideos", "com_updateCheck",
+	"ui_weaponWheelOffset", "in_weaponWheelSensitivity",
+	"vr_enable", "vr_aimMode", "vr_leftHanded", "vr_turnMode", "vr_snapTurnAngle", "vr_moveDirection",
+	"vr_roomScale", "vr_aimLaser", "vr_hapticStrength", "vr_comfortVignette", "vr_physicalCrouch",
+	"vr_playSpace", "vr_weaponPitch", "vr_weaponYaw", "vr_hudWidth", "vr_hrtf", "vr_separateConfig"
 };
 
 // The retained page's Mouse and Controller tabs, beyond Feel's rows above.
 static const char *const MAINMENU_RESET_CONTROLS_CVARS[] = {
+	"m_invertLook", "in_grabKeyboard", "in_ignoreConsoleKey",
 	"in_alwaysRun", "in_toggleCrouch", "cl_mouseAccel", "cl_mouseAccelOffset", "cl_mouseAccelPower", "cl_mouseSensCap",
 	"in_joystick", "in_joystickSouthpaw", "in_joystickDeadZone", "in_joystickLookSensitivity", "in_joystickLookCurve",
 	"in_joystickMoveCurve", "in_joystickInvertLook", "in_promptStyle", "in_swapConfirmBack", "in_joystickTriggerThreshold",
@@ -5121,7 +5137,9 @@ static const char *const MAINMENU_RESET_VIDEO_CVARS[] = {
 	"r_hdrExposure", "r_motionBlur", "r_msaaAlphaToCoverage", "r_ssaoRadius", "r_ssaoIntensity",
 	"r_bloomRadius", "r_hdrWhitePoint", "r_hdrSaturation", "r_hdrContrast", "r_crtAmount", "r_crtChromatic",
 	// The retained page's rows beyond the stock ones
-	"r_resolutionScaleMode", "r_resolutionScaleSharpness", "r_shadowMapSize", "r_shadowMapFilterMode", "r_softParticles",
+	"r_resolutionScaleMode", "r_resolutionScaleSharpness", "r_shadowMapSize", "r_shadowMapFilterMode",
+	"r_shadowMapPointFilterMode", "r_shadowMapAdaptiveResolution", "image_mipStreaming", "r_softParticles",
+	"r_hdrOutput", "r_hdrOutputPeak", "r_hdrOutputPaperWhite", "r_hdrOutputSDRCurve",
 	"r_temporalAA", "r_bloomThreshold", "r_motionBlurStrength", "r_glowStrength", "r_depthOfField", "r_depthOfFieldRadius"
 };
 
@@ -9117,23 +9135,24 @@ bool idSessionLocal::RetainedHomeInputBlocked() const {
 void idSessionLocal::UpdateRetainedHome() {
 #ifndef ID_DEDICATED
 	{
-		if ( guiActive != NULL && ( guiActive == guiSystem || guiActive == guiRetainedAudio || guiActive == guiRetainedControls || guiActive == guiRetainedGame ) ) {
+		if ( guiActive != NULL && ( guiActive == guiSystem || guiActive == guiRetainedAudio || guiActive == guiRetainedControls || guiActive == guiRetainedGame || guiActive == guiRetainedSettingsPage ) ) {
 			static unsigned int lastVRProfileRevision = 0;
 			const bool vrProfileActive = VRConfigProfile_IsActive();
 			const unsigned int vrProfileRevision = VRConfigProfile_GetRevision();
+			const bool hasStoragePanel = ( guiActive == guiRetainedGame || guiActive == guiRetainedSettingsPage );
 			if ( guiActive->State().GetBool( "vrProfile.active" ) != vrProfileActive ) {
 				guiActive->SetStateBool( "vrProfile.active", vrProfileActive );
-				if ( guiActive == guiRetainedGame ) {
+				if ( hasStoragePanel ) {
 					lastVRProfileRevision = vrProfileRevision;
-					Session_PublishRetainedStorage( guiRetainedGame );
+					Session_PublishRetainedStorage( guiActive );
 				}
 				guiActive->StateChanged( common->GetPresentationTime() );
-			} else if ( guiActive == guiRetainedGame ) {
+			} else if ( hasStoragePanel ) {
 				const char *expectedKey = vrProfileActive ? "#str_234248" : ( vr_separateConfig.GetBool() ? "#str_234249" : "#str_234250" );
 				if ( vrProfileRevision != lastVRProfileRevision ||
 					 idStr::Icmp( guiActive->State().GetString( "vrProfile.statusLabel" ), expectedKey ) != 0 ) {
 					lastVRProfileRevision = vrProfileRevision;
-					Session_PublishRetainedStorage( guiRetainedGame );
+					Session_PublishRetainedStorage( guiActive );
 					guiActive->StateChanged( common->GetPresentationTime() );
 				}
 			}
@@ -9157,13 +9176,17 @@ void idSessionLocal::UpdateRetainedHome() {
 				Session_PublishRetainedStorage( guiRetainedGame );
 				guiRetainedGame->StateChanged( common->GetPresentationTime() );
 			}
+			if ( guiRetainedSettingsPage != NULL ) {
+				Session_PublishRetainedStorage( guiRetainedSettingsPage );
+				guiRetainedSettingsPage->StateChanged( common->GetPresentationTime() );
+			}
 			if ( updated ) {
 				// the CVar holds the folder as an engine OS path; the picker's text is UTF-8
 				const idStr storedPath = cvarSystem->GetCVarString(
 					browseTag == USER_STORAGE_BROWSE_SCREENSHOTS ? "fs_screenshotPath" : "fs_videoPath" );
-				const char *fmt = common->GetLanguageDict()->GetString( "#str_234226" );
+				const char *fmt = Session_LocalizedOrFallback( "#str_234226", "Folder updated: %s" );
 				const idStr shortPath = UserStorage_FormatShortPath( storedPath.c_str(), 36 );
-				const idStr msg = ( fmt != NULL && strstr( fmt, "%s" ) != NULL )
+				const idStr msg = ( strstr( fmt, "%s" ) != NULL )
 					? idStr( va( fmt, shortPath.c_str() ) )
 					: idStr( va( "Folder updated: %s", shortPath.c_str() ) );
 				const bool canOpen = UserStorage_CanOpenFileManager();
@@ -9683,6 +9706,9 @@ void idSessionLocal::HandleRetainedSessionRequest( idUserInterface *gui, const c
 	if ( request != NULL && gui != NULL && gui == guiActive && Session_VRRequest( gui, request ) ) {
 		if ( gui == guiRetainedGame ) {
 			PublishRetainedGame( gui );
+		} else if ( gui == guiRetainedSettingsPage ) {
+			Session_PublishRetainedStorage( gui );
+			gui->StateChanged( common->GetPresentationTime() );
 		}
 		return;
 	}
@@ -10237,6 +10263,8 @@ bool idSessionLocal::BeginRetainedPage( const char *request ) {
 		retainedControlsCaptured = -1;
 		PublishRetainedControls( page );
 		Session_PublishRetainedProfiles( page );
+		// Files & Storage and sparse VR profile state (remeasured once on open).
+		Session_PublishRetainedStorage( page, true );
 		page->StateChanged( common->GetPresentationTime() );
 	} else {
 		PublishRetainedLoadPage( page, 0, NULL );
@@ -11618,6 +11646,7 @@ bool idSessionLocal::OpenRetainedSettingsPage( const char *section ) {
 		page->SetStateBool( va( "from_%s", RETAINED_SETTINGS_SECTIONS[ i ].section ),
 			section != NULL && !idStr::Icmp( section, RETAINED_SETTINGS_SECTIONS[ i ].section ) );
 	}
+	Session_PublishRetainedStorage( page, true );
 	page->StateChanged( common->GetPresentationTime() );
 	SetGUI( page, NULL );
 	return true;
@@ -11651,6 +11680,15 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 	{
 		if ( !idStr::Icmp( request, "settingsBack" ) ) {
 			LeaveRetainedPage( gui );
+			return;
+		}
+		const int noticeSlot = request == NULL ? -1 : !idStr::Icmp( request, "noticeAction0" ) ? 0 :
+			!idStr::Icmp( request, "noticeAction1" ) ? 1 : !idStr::Icmp( request, "noticeAction2" ) ? 2 : -1;
+		if ( noticeSlot >= 0 ) {
+			HandleRetainedNoticeAction( gui, noticeSlot );
+			return;
+		}
+		if ( Session_HandleRetainedStorageRequest( *this, gui, request ) ) {
 			return;
 		}
 		// The Controls tab's binding rows: Accept waits for a key, which
@@ -13867,13 +13905,13 @@ void idSessionLocal::NotifyCaptureSaved( bool isVideo, const char *osPath, const
 		return;
 	}
 	const char *fmtKey = isVideo ? "#str_234155" : "#str_234154";
-	const char *fmt = common->GetLanguageDict()->GetString( fmtKey );
+	const char *fmt = Session_LocalizedOrFallback( fmtKey, isVideo ? "Video saved: %s" : "Screenshot saved: %s" );
 	const char *label = ( displayName != NULL && displayName[0] != '\0' ) ? displayName : ( osPath != NULL ? osPath : "" );
 	idStr message;
-	if ( fmt != NULL && strstr( fmt, "%s" ) != NULL ) {
+	if ( strstr( fmt, "%s" ) != NULL ) {
 		message = va( fmt, label );
 	} else {
-		message = va( "%s %s", fmt != NULL ? fmt : ( isVideo ? "Video saved:" : "Screenshot saved:" ), label );
+		message = va( "%s %s", fmt, label );
 	}
 
 	const bool canOpen = UserStorage_CanOpenFileManager() && osPath != NULL && osPath[0] != '\0';

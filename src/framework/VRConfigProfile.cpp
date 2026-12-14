@@ -25,7 +25,7 @@ version.
 #include <string>
 
 idCVar vr_separateConfig( "vr_separateConfig", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
-	"1 = keep VR graphics, renderer, audio device, comfort settings and JOY* controller binds in openQ4_vr.cfg separate from flatscreen openQ4Config.cfg; 0 = share one config across VR and desktop" );
+	"1 = keep VR graphics, renderer, audio device, comfort settings and JOY* controller binds in openPR06_vr.cfg separate from flatscreen openPR06Config.cfg; 0 = share one config across VR and desktop" );
 
 extern bool Common_HasStartupVariable( const char *match );
 extern bool Common_ReadSettingsFile( const char *filename, std::string &outBytes );
@@ -413,7 +413,7 @@ void VRConfigProfile_WriteOverlay( idFile *f ) {
 	if ( f == NULL || cvarSystem == NULL ) {
 		return;
 	}
-	f->Printf( "// openQ4 VR settings profile overlay (%s)\n", VR_CONFIG_FILE );
+	f->Printf( "// openPR06 VR settings profile overlay (%s)\n", VR_CONFIG_FILE );
 	f->Printf( "// Shared settings remain in %s\n", CONFIG_FILE );
 
 	for ( int j = 0; j < kJoyKeyCount; ++j ) {

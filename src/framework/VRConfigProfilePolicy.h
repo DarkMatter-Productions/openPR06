@@ -24,7 +24,7 @@ version.
 namespace openq4 {
 namespace vr_profile {
 
-inline constexpr const char *kVRConfigFilename = "openQ4_vr.cfg";
+inline constexpr const char *kVRConfigFilename = "openPR06_vr.cfg";
 inline constexpr const char *kVRAutoexecFilename = "autoexec_vr.cfg";
 
 inline char ASCIILower( const char c ) noexcept {
@@ -124,17 +124,17 @@ inline constexpr std::array<const char *, 84> kVRScopedCVars = {{
 	"s_deviceName",
 	"s_openALHRTF",
 	// Comfort, gameplay feel & presentation
-	"g_screenShake",
+	"g_doubleVision",
+	"r_underwater",
 	"ui_cinematicShake",
-	"g_viewKick",
-	"g_weaponMuzzleKick",
 	"ui_autoSwitch",
 	"ui_autoReload",
 	"in_toggleCrouch",
 	"in_alwaysRun",
-	"g_crosshairCustom",
-	"g_crosshairSize",
-	"g_crosshairColor",
+	"g_crosshair",
+	"g_showHud",
+	"r_shadowMapAdaptiveResolution",
+	"image_mipStreaming",
 	"ui_hudLayout",
 	"ui_hudScale",
 	"ui_hudOpacity"
@@ -146,11 +146,11 @@ struct FirstTimeVRDefault {
 };
 
 // Safe first-time VR comfort and compatibility overrides applied only when no
-// openQ4_vr.cfg exists yet (and never overriding explicit CLI +set values).
+// openPR06_vr.cfg exists yet (and never overriding explicit CLI +set values).
 inline constexpr std::array<FirstTimeVRDefault, 8> kFirstTimeVRDefaults = {{
-	{ "g_screenShake", "0" },
+	{ "g_doubleVision", "0" },
+	{ "r_underwater", "0" },
 	{ "ui_cinematicShake", "0" },
-	{ "g_viewKick", "0" },
 	{ "r_crt", "0" },
 	{ "r_stereo3D", "0" },
 	{ "r_motionBlur", "0" },

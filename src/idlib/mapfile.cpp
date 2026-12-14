@@ -38,7 +38,9 @@ ID_INLINE unsigned int StringCRC( const char *str ) {
 ID_INLINE unsigned int StringCRCLength( const char *str, int len ) {
 	unsigned int crc = 0;
 	for ( int i = 0; i < len; i++ ) {
-		crc ^= str[i] << ( i & 3 );
+		// idToken::AppendDirty normalizes backslashes to forward slashes during lexing.
+		const char ch = ( str[i] == '\\' ) ? '/' : str[i];
+		crc ^= ch << ( i & 3 );
 	}
 	return crc;
 }
@@ -869,8 +871,10 @@ struct FastMapTextScanner {
 
 					key.Empty();
 					key.Append( kStart, kLen );
+					key.BackSlashesToSlashes();
 					value.Empty();
 					value.Append( vStart, vLen );
+					value.BackSlashesToSlashes();
 					value.StripTrailingWhitespace();
 					key.StripTrailingWhitespace();
 					mapEnt->epairs.Set( key, value );
@@ -891,12 +895,16 @@ struct FastMapTextScanner {
 				}
 			}
 
+#ifndef HUMANHEAD
 			if ( ( primCount & 1 ) != 0 ) {
 				const char *modelStr = mapEnt->epairs.GetString( "model" );
 				if ( modelStr != NULL ) {
 					entCrc ^= StringCRC( modelStr );
 				}
 			}
+#else
+			(void)primCount;
+#endif
 			totalCrc ^= entCrc;
 			entitiesOut.Append( mapEnt );
 		}
@@ -1689,12 +1697,16 @@ idMapEntity *idMapEntity::ParseEntitiesOnly( Lexer &src, bool worldSpawn, int ve
 		}
 	} while ( 1 );
 
+#ifndef HUMANHEAD
 	if ( ( primCount & 1 ) != 0 ) {
 		const char *modelStr = mapEnt->epairs.GetString( "model" );
 		if ( modelStr != NULL ) {
 			entCrc ^= StringCRC( modelStr );
 		}
 	}
+#else
+	(void)primCount;
+#endif
 	entityGeometryCRC = entCrc;
 	return mapEnt;
 }

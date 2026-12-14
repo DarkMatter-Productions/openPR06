@@ -477,7 +477,8 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		// openPR06: Prey's ui_autoSwitch is a Boolean, where Quake 4's took 0 to 2.
 		{"in_freeLook",{1}},{"ui_autoReload",{1}},{"ui_autoSwitch",{1}},{"in_toggleZoom",{1}},{"pm_zoomedSlow",{0,1,100,true}},
 		{"g_decals",{1}},{"ui_showGun",{1}},{"g_simpleItems",{0,0,5,true,{},{0,1,2,3,4,5}}},
-		{"m_pitch",{2,0,0,false,{"0.022","-0.022"}}},{"m_smooth",{0,1,8,true}},
+		{"m_pitch",{2,0,0,false,{"0.022","-0.022"}}},{"m_invertLook",{0,0,3,true,{},{0,1,2,3}}},{"m_smooth",{0,1,8,true}},
+		{"in_grabKeyboard",{1}},{"in_ignoreConsoleKey",{1}},
 		{"sensitivity",{0,0.01,30,false}},{"m_cpi",{0,0,32000,false}},{"m_filter",{0,0,31,true}},{"cl_mouseAccel",{0,-5,5,false}},
 		{"cl_mouseAccelOffset",{0,0,50,false}},{"cl_mouseAccelPower",{0,1,8,false}},{"cl_mouseSensCap",{0,0,100,false}},
 		{"in_joystick",{1}},{"in_joystickSouthpaw",{0,0,1,true,{},{0,1}}},{"in_joystickDeadZone",{0,0,0.95,false}},
@@ -508,7 +509,7 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"in_joystickPlayerLight",{1}},{"in_joystickLowBatteryNotice",{0,0,100,true}},
 		// SYSTEM's HDR Output rows (VK-08, tools/ui/retained_system.py): Vulkan
 		// follows them at once, as the calibration screen they are set by needs.
-		{"r_hdrOutput",{0,0,1,true,{},{0,1}}},{"r_hdrOutputPeak",{0,0,4000,true,{},{0,400,600,800,1000,1500,2000,4000}}},
+		{"r_hdrOutput",{0,0,2,true,{},{0,1,2}}},{"r_hdrOutputPeak",{0,0,4000,true,{},{0,400,600,800,1000,1500,2000,4000}}},
 		{"r_hdrOutputPaperWhite",{0,0,400,true,{},{0,80,120,160,200,250,300,400}}},
 		{"r_hdrOutputSDRCurve",{0,0,1,true,{},{0,1}}},{"r_hdrOutputCalibration",{0,0,2,true,{},{0,1,2}}},
 		// SYSTEM's EXPERIMENTAL tab: the renderer's opt-in previews, which it
@@ -530,7 +531,7 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"ui_subtitles",{1}},{"ui_subtitleScale",{0,1,2,false}},{"ui_subtitleBackground",{0,0,1,false}},
 		{"ui_subtitleSpeakers",{1}},{"ui_subtitleUntranscribed",{1}},
 		{"g_corpseSink",{0,0,2,true,{},{0,1,2}}},{"con_allowConsole",{0,0,1,true,{},{0,1}}},
-		{"r_screenshotFormat",{0,0,2,true,{},{0,1,2}}},
+		{"r_screenshotFormat",{0,0,2,true,{},{0,1,2}}},{"r_screenshotJpgQuality",{0,1,100,true}},
 		{"r_screenshotNaming",{0,0,1,true,{},{0,1}}},{"r_screenshotCopyClipboard",{1}},
 		{"r_screenshotNotice",{1}},{"r_screenshotSound",{1}},
 		{"g_autoSkipCinematics",{1}},{"ui_cinematicShake",{0,0,1,false}},{"g_screenShake",{0,0,1,false}},{"g_enhancedPhysics",{1}},
@@ -572,7 +573,9 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"ui_chatScale",{0,0.75,2,false}},{"ui_chatLines",{0,2,16,true}},{"ui_chatAlpha",{0,0,1,false}},{"ui_chatTime",{0,0,60,false}},
 		{"ui_subtitleUntranscribed",{1}},{"g_doubleVision",{1}},{"r_underwater",{1}},{"ui_retainedReducedMotion",{1}},
 		{"gui_textBackground",{0,0,1,false}},{"ui_menuScene",{1}},{"com_skipLogoVideos",{1}},{"com_updateCheck",{1}},
-		{"r_shadowMapSize",{0,512,4096,true,{},{512,1024,2048,4096}}},{"r_shadowMapFilterMode",{0,0,2,true,{},{0,1,2}}},
+		{"r_shadowMapSize",{0,512,4096,true,{},{512,1024,2048,4096}}},{"r_shadowMapFilterMode",{0,0,3,true,{},{0,1,2,3}}},
+		{"r_shadowMapPointFilterMode",{0,0,2,true,{},{0,1,2}}},{"r_shadowMapAdaptiveResolution",{1}},
+		{"image_mipStreaming",{1}},{"ui_antialias",{1}},
 		// Soft Particles: -1 automatic (on from the Performance preset up), 0 off, 1 on.
 		{"r_softParticles",{0,-1,1,true,{},{-1,0,1}}},{"r_temporalAA",{0,0,2,true,{},{0,1,2}}},{"r_resolutionScaleMode",{0,0,3,true,{},{0,1,2,3}}},
 		{"r_resolutionScaleSharpness",{0,0,1.5,false}},{"r_bloomThreshold",{0,0,16,false}},{"r_motionBlurStrength",{0,0,2,false}},

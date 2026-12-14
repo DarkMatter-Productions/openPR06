@@ -511,7 +511,7 @@ inline bool FormatCaptureFilename(
 		ok = AppendCString( out, outSize, pos, cleanPrefix ) &&
 			AppendCString( out, outSize, pos, "_menu" );
 	} else {
-		ok = AppendCString( out, outSize, pos, "openq4" );
+		ok = AppendCString( out, outSize, pos, "openpr06" );
 	}
 
 	ok = ok &&

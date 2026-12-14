@@ -527,7 +527,7 @@ static idStr Video_DefaultName() {
 	map.StripPath();
 	map.StripFileExtension();
 	if ( !sessLocal.mapSpawned || map.Length() == 0 ) {
-		map = "openq4";
+		map = "openpr06";
 	}
 	const time_t now = time( NULL );
 	struct tm local;

@@ -627,9 +627,9 @@ const char *Sys_DefaultCachePath( void ) {
 		cachepath = xdgCacheHome;
 		cachepath.StripTrailing( '/' );
 #if defined( ID_DEMO_BUILD )
-		cachepath += "/openq4-demo";
+		cachepath += "/openpr06-demo";
 #else
-		cachepath += "/openq4";
+		cachepath += "/openpr06";
 #endif
 		return cachepath.c_str();
 	}
@@ -639,9 +639,9 @@ const char *Sys_DefaultCachePath( void ) {
 		cachepath = home;
 		cachepath.StripTrailing( '/' );
 #if defined( ID_DEMO_BUILD )
-		cachepath += "/.cache/openq4-demo";
+		cachepath += "/.cache/openpr06-demo";
 #else
-		cachepath += "/.cache/openq4";
+		cachepath += "/.cache/openpr06";
 #endif
 		return cachepath.c_str();
 	}
@@ -662,7 +662,7 @@ const char *Sys_DefaultPicturesPath( void ) {
 	if ( folder != NULL && folder[0] == '/' ) {
 		picturesPath = folder;
 		picturesPath.StripTrailing( '/' );
-		picturesPath += "/openQ4";
+		picturesPath += "/openPR06";
 		return picturesPath.c_str();
 	}
 #endif
@@ -670,14 +670,14 @@ const char *Sys_DefaultPicturesPath( void ) {
 	if ( xdgPictures != NULL && xdgPictures[0] == '/' ) {
 		picturesPath = xdgPictures;
 		picturesPath.StripTrailing( '/' );
-		picturesPath += "/openQ4";
+		picturesPath += "/openPR06";
 		return picturesPath.c_str();
 	}
 	const char *home = getenv( "HOME" );
 	if ( home != NULL && home[0] == '/' ) {
 		picturesPath = home;
 		picturesPath.StripTrailing( '/' );
-		picturesPath += "/Pictures/openQ4";
+		picturesPath += "/Pictures/openPR06";
 		return picturesPath.c_str();
 	}
 	picturesPath.Clear();
@@ -696,7 +696,7 @@ const char *Sys_DefaultVideosPath( void ) {
 	if ( folder != NULL && folder[0] == '/' ) {
 		videosPath = folder;
 		videosPath.StripTrailing( '/' );
-		videosPath += "/openQ4";
+		videosPath += "/openPR06";
 		return videosPath.c_str();
 	}
 #endif
@@ -704,14 +704,14 @@ const char *Sys_DefaultVideosPath( void ) {
 	if ( xdgVideos != NULL && xdgVideos[0] == '/' ) {
 		videosPath = xdgVideos;
 		videosPath.StripTrailing( '/' );
-		videosPath += "/openQ4";
+		videosPath += "/openPR06";
 		return videosPath.c_str();
 	}
 	const char *home = getenv( "HOME" );
 	if ( home != NULL && home[0] == '/' ) {
 		videosPath = home;
 		videosPath.StripTrailing( '/' );
-		videosPath += "/Videos/openQ4";
+		videosPath += "/Videos/openPR06";
 		return videosPath.c_str();
 	}
 	videosPath.Clear();

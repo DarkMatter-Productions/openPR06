@@ -21,7 +21,7 @@ class idStr;
 
 extern idCVar vr_separateConfig;
 
-#define VR_CONFIG_FILE		"openQ4_vr.cfg"
+#define VR_CONFIG_FILE		"openPR06_vr.cfg"
 #define VR_AUTOEXEC_FILE	"autoexec_vr.cfg"
 
 // Registers vr_profile console command; safe on dedicated servers (no-op).

@@ -216,7 +216,9 @@ levelLoadResourceType_t ClassifyPath( const std::string &path ) {
 		return LEVEL_LOAD_RESOURCE_SKIN;
 	}
 	if ( extension == ".mtr" || extension == ".def" || extension == ".snd" ||
-		extension == ".fx" || extension == ".af" || extension == ".pda" ) {
+		extension == ".sndshd" || extension == ".fx" || extension == ".af" ||
+		extension == ".pda" || extension == ".prt" || extension == ".beam" ||
+		extension == ".lipsync" ) {
 		return LEVEL_LOAD_RESOURCE_DECL;
 	}
 	return LEVEL_LOAD_RESOURCE_RAW;
