@@ -11,7 +11,7 @@
     </string-array>
     <string name="setup_title">openPR06 setup</string>
     <string name="setup_language">Language</string>
-    <string name="setup_sample">Prepare your game files, then return to the front line.</string>
+    <string name="setup_sample">Prepare your game files, then return to the Sphere.</string>
     <string name="setup_continue">Continue</string>
     <string name="setup_data">Game data</string>
     <string name="setup_data_help">Choose the base folder from your own PREY installation. openPR06 copies and checks the archives; the original files stay where they are. A folder inside Downloads or a connected USB drive is suitable. Game data is not included in this app.</string>

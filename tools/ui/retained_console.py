@@ -500,9 +500,13 @@ def console_document() -> dict:
     doc.declare("con.open", "boolean", False)
     ruler = _group("con-ruler", {**_absolute(left=0, top=0, width=RULER, height=RULER),
                                  "pointer-events": _keyword("none")}, [])
+    safe = _group("con-safe", {**_absolute(left=0, top=0, right=0, bottom=0), "pointer-events": _keyword("none")},
+                  [notify(doc), panel(doc)])
+    for edge, prop in (("safeLeft", "left"), ("safeTop", "top"), ("safeRight", "right"), ("safeBottom", "bottom")):
+        doc.bind(f"con-safe.{prop}", "con-safe", prop, S(f"view.{edge}"))
     root = _group("screen", {
         **_absolute(left=0, top=0), "width": _length(100, "%"), "height": _length(100, "%"),
         "font-family": _font("profont"), "font-size": _length(LOG_FONT),
         "color": _colour([0.86, 0.90, 0.96, 0.94]), "pointer-events": _keyword("none"),
-    }, [ruler, notify(doc), panel(doc)])
+    }, [ruler, safe])
     return doc.build(root)

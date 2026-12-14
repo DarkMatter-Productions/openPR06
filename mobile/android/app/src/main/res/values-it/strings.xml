@@ -3,7 +3,7 @@
     <string name="app_name_emulator">openPR06 Emulatore</string>
     <string name="setup_title">Configurazione openPR06</string>
     <string name="setup_language">Lingua</string>
-    <string name="setup_sample">Prepara i file di gioco, poi torna in partita.</string>
+    <string name="setup_sample">Prepara i file di gioco, poi torna sulla Sfera.</string>
     <string name="setup_continue">Continua</string>
     <string name="setup_data">Dati di gioco</string>
     <string name="setup_data_help">Scegli la cartella base dalla tua installazione di PREY. openPR06 copia e verifica gli archivi; i file originali restano dove sono. È adatta una cartella dentro Download o un’unità USB collegata. I dati di gioco non sono inclusi in questa app.</string>

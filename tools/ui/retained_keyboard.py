@@ -8,6 +8,8 @@ that appears while typing into guis/console.rui.
 """
 from __future__ import annotations
 
+import retained_key_glyphs as glyphs
+
 COLUMNS, ROWS = 11, 4
 KEYS = COLUMNS * ROWS
 CANVAS_W = 960.0
@@ -34,24 +36,25 @@ KEY_TINT_HOT = [1.0, 1.0, 1.0, 1.0]
 
 SPACE, DONE, SHIFT, DELETE = "#str_232771", "#str_232772", "#str_232773", "#str_232774"
 COMPLETE = "#str_233605"
+HINT = 14.0                                   # dp: controller shortcut badge on function & console keys
 
 FUNCTIONS = (
-    ("shift", "oskShift", 86.0, SHIFT, "onSectionPrevious"),
-    ("layer", "oskLayer", 70.0, None, "onSectionNext"),
-    ("space", "oskSpace", 120.0, SPACE, "onTertiary"),
-    ("left", "oskLeft", 50.0, None, "onTabPrevious"),
-    ("right", "oskRight", 50.0, None, "onTabNext"),
-    ("delete", "oskBackspace", 100.0, DELETE, "onSecondary"),
-    ("done", "oskDone", 90.0, DONE, "onMenuButton"),
+    ("shift", "oskShift", 86.0, SHIFT, ("trigger", 0), "onSectionPrevious"),
+    ("layer", "oskLayer", 70.0, None, ("trigger", 1), "onSectionNext"),
+    ("space", "oskSpace", 120.0, SPACE, ("face", "north"), "onTertiary"),
+    ("left", "oskLeft", 50.0, None, ("bumper", 0), "onTabPrevious"),
+    ("right", "oskRight", 50.0, None, ("bumper", 1), "onTabNext"),
+    ("delete", "oskBackspace", 100.0, DELETE, ("face", "west"), "onSecondary"),
+    ("done", "oskDone", 90.0, DONE, ("special", "menu"), "onMenuButton"),
 )
-assert abs(sum(w for _i, _v, w, _k, _e in FUNCTIONS) + (len(FUNCTIONS) - 1) * GAP - INNER_W) < 0.01
+assert abs(sum(w for _i, _v, w, _k, _g, _e in FUNCTIONS) + (len(FUNCTIONS) - 1) * GAP - INNER_W) < 0.01
 
 CONSOLE_KEYS = (
-    ("complete", "oskComplete", 182.0, COMPLETE, "onLeftStick", None),
-    ("older", "oskOlder", 98.0, None, "onRightStick", (False, 1)),
-    ("newer", "oskNewer", 98.0, None, None, (True, 1)),
-    ("pageup", "oskPageUp", 98.0, None, None, (False, 2)),
-    ("pagedown", "oskPageDown", 98.0, None, None, (True, 2)),
+    ("complete", "oskComplete", 182.0, COMPLETE, ("special", "left-stick"), "onLeftStick", None),
+    ("older", "oskOlder", 98.0, None, ("special", "right-stick"), "onRightStick", (False, 1)),
+    ("newer", "oskNewer", 98.0, None, None, None, (True, 1)),
+    ("pageup", "oskPageUp", 98.0, None, None, None, (False, 2)),
+    ("pagedown", "oskPageDown", 98.0, None, None, None, (True, 2)),
 )
 assert abs(sum(k[2] for k in CONSOLE_KEYS) + (len(CONSOLE_KEYS) - 1) * GAP - INNER_W) < 0.01
 
@@ -120,6 +123,7 @@ class _OskDoc:
     def __init__(self, ident: str):
         self.ident = ident
         self.state: dict[str, dict] = {}
+        self.symbols: dict[str, list] = {}
         self.actions: dict[str, dict] = {}
         self.events: dict[str, list] = {}
         self.timelines: list[dict] = []
@@ -129,8 +133,13 @@ class _OskDoc:
         self.actions[verb] = {"operation": "session.menu", "arguments": {"command": verb}}
         return verb
 
-    def bind(self, ident: str, node: str, prop: str, expr) -> None:
-        self.bindings.append({"id": ident, "node": node, "property": prop, "value": expr})
+    def bind(self, ident_or_node: str, node_or_prop: str, prop_or_expr, expr=None) -> None:
+        if expr is None:
+            node, prop, val = ident_or_node, node_or_prop, prop_or_expr
+            ident = f"{node}.{prop}"
+        else:
+            ident, node, prop, val = ident_or_node, node_or_prop, prop_or_expr, expr
+        self.bindings.append({"id": ident, "node": node, "property": prop, "value": val})
 
     def states(self, ident: str, table: dict) -> dict:
         out = {}
@@ -145,7 +154,7 @@ class _OskDoc:
     def build(self, root: dict) -> dict:
         for edge in ("safeLeft", "safeTop", "safeRight", "safeBottom"):
             self.state[f"view.{edge}"] = {"type": "number", "initial": 0, "view": edge}
-        return {
+        out = {
             "format": "retained-ui",
             "version": 1,
             "id": self.ident,
@@ -157,11 +166,35 @@ class _OskDoc:
             "timelines": self.timelines,
             "root": root,
         }
+        if self.symbols:
+            out["symbols"] = self.symbols
+        return out
 
 
-def key_label(ident: str, key: str, width: float, size: float) -> dict:
+def _shortcut_hint(doc: _OskDoc, ident: str, glyph_spec: tuple, left: float = 4.0, top: float | None = None) -> dict:
+    kind, val = glyph_spec
+    kwargs = {"size_dp": HINT}
+    if kind == "face":
+        kwargs["face"] = val
+    elif kind == "bumper":
+        kwargs["shoulder"] = val
+    elif kind == "trigger":
+        kwargs["shoulder"] = val
+        kwargs["trigger"] = True
+    elif kind == "special":
+        kwargs["special"] = val
+    y = (KEY_H - HINT) / 2 if top is None else top
+    return _group(f"{ident}-hint", {
+        **_absolute(left=left, top=y, width=HINT * 1.8, height=HINT),
+        "display": _keyword("flex"), "flex-direction": _keyword("row"),
+        "align-items": _keyword("center"), "opacity": _number(0.82),
+        "pointer-events": _keyword("none"),
+    }, [glyphs.prompt_glyph(doc, f"{ident}-glyph", **kwargs)])
+
+
+def key_label(ident: str, key: str, width: float, size: float, left: float = 0.0) -> dict:
     return _label(f"{ident}-label", key, {
-        **_absolute(left=0, top=0, width=width, height=KEY_H),
+        **_absolute(left=left, top=0, width=width - left, height=KEY_H),
         "font-family": _font("chain"), "font-size": _length(size), "line-height": _length(KEY_H),
         "color": _colour(KEY_TINT), "text-align": _keyword("center"), "white-space": _keyword("pre"),
         "overflow": _keyword("hidden"), "pointer-events": _keyword("none"),
@@ -264,18 +297,20 @@ def keyboard_document() -> dict:
                              {"label": SPACE, "event": f"oskKey{index}"}))
 
     left, top = PAD, PAD + ROWS * (KEY_H + GAP)
-    for name, verb, width, key, shortcut in FUNCTIONS:
+    for name, verb, width, key, glyph_spec, shortcut in FUNCTIONS:
         ident = f"osk-{name}"
         doc.session(verb)
         doc.events[f"{verb}Pressed"] = [{"op": "action", "action": verb}]
         doc.events[shortcut] = [{"op": "action", "action": verb}]
+        hint = _shortcut_hint(doc, ident, glyph_spec, left=2.0 if name in ("left", "right") else 5.0,
+                              top=2.0 if name in ("left", "right") else None)
         if name in ("left", "right"):
             parts = [arrow(ident, width, name == "right")]
         elif key is None:
-            parts = [key_label(ident, PLACEHOLDER, width, 14)]
+            parts = [key_label(ident, PLACEHOLDER, width, 14, HINT + 6)]
             doc.bind(f"{ident}-label.text", f"{ident}-label", "text", {"state": "osk.layerName"})
         else:
-            parts = [key_label(ident, key, width, 13)]
+            parts = [key_label(ident, key, width, 13, HINT + 6)]
             if name == "done":
                 parts[0]["properties"]["display"] = _keyword("block")
                 parts.append(enter_arrow(ident, width))
@@ -283,19 +318,21 @@ def keyboard_document() -> dict:
                          {"op": "select", "args": [console, "none", "block"]})
                 doc.bind(f"{ident}-enter.display", f"{ident}-enter", "display",
                          {"op": "select", "args": [console, "block", "none"]})
-        keys.append(key_node(doc, ident, left, top, width, parts,
+        keys.append(key_node(doc, ident, left, top, width, [*parts, hint],
                              {"label": key or SPACE, "event": f"{verb}Pressed"},
                              worded=name not in ("left", "right"), selectable=(name == "shift")))
         left += width + GAP
 
     left, top = PAD, PAD + (ROWS + 1) * (KEY_H + GAP)
-    for name, verb, width, key, shortcut, arrow_shape in CONSOLE_KEYS:
+    for name, verb, width, key, glyph_spec, shortcut, arrow_shape in CONSOLE_KEYS:
         ident = f"osk-{name}"
         doc.session(verb)
         doc.events[f"{verb}Pressed"] = [{"op": "action", "action": verb}]
         if shortcut:
             doc.events[shortcut] = [{"op": "if", "condition": console, "then": [{"op": "action", "action": verb}]}]
-        parts = [chevrons(ident, width, *arrow_shape)] if arrow_shape else [key_label(ident, key, width, 13)]
+        parts = [chevrons(ident, width, *arrow_shape)] if arrow_shape else [key_label(ident, key, width, 13, HINT + 6)]
+        if glyph_spec is not None:
+            parts.append(_shortcut_hint(doc, ident, glyph_spec, left=5.0))
         node = key_node(doc, ident, left, top, width, parts,
                         {"label": key or SPACE, "event": f"{verb}Pressed"}, worded=key is not None)
         node["properties"]["display"] = _keyword("none")
@@ -326,8 +363,11 @@ def keyboard_document() -> dict:
         **_absolute(top=0, width=CANVAS_W, height=720), "left": _length(50, "%"),
         "margin-left": _length(-CANVAS_W / 2),
     }, [panel])
+    safe = _group("osk-safe", {**_absolute(left=0, top=0, right=0, bottom=0), "pointer-events": _keyword("none")}, [stage])
+    for edge, prop in (("safeLeft", "left"), ("safeTop", "top"), ("safeRight", "right"), ("safeBottom", "bottom")):
+        doc.bind(f"osk-safe.{prop}", "osk-safe", prop, {"state": f"view.{edge}"})
     root = _group("screen", {
         **_absolute(left=0, top=0), "width": _length(100, "%"), "height": _length(100, "%"),
         "font-family": _font("chain"), "font-size": _length(15), "color": _colour(KEY_TINT),
-    }, [stage])
+    }, [safe])
     return doc.build(root)

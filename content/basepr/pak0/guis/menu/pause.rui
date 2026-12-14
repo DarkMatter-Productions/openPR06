@@ -1163,6 +1163,54 @@
    "value": {"op": "select", "args": [{"state": "prompt.touch"}, "none", "flex"]}
   },
   {
+   "id": "pause-level-text-shadow.text",
+   "node": "pause-level-text-shadow",
+   "property": "text",
+   "value": {"state": "pause_level"}
+  },
+  {
+   "id": "pause-level-text.text",
+   "node": "pause-level-text",
+   "property": "text",
+   "value": {"state": "pause_level"}
+  },
+  {
+   "id": "pause-detail-text-shadow.text",
+   "node": "pause-detail-text-shadow",
+   "property": "text",
+   "value": {"state": "pause_detail"}
+  },
+  {
+   "id": "pause-detail-text.text",
+   "node": "pause-detail-text",
+   "property": "text",
+   "value": {"state": "pause_detail"}
+  },
+  {
+   "id": "pause-stats-text-shadow.text",
+   "node": "pause-stats-text-shadow",
+   "property": "text",
+   "value": {
+    "op": "select",
+    "args": [{"op": "!=", "args": [{"state": "pause_stats"}, ""]}, {"state": "pause_stats"}, {"state": "pause_saved"}]
+   }
+  },
+  {
+   "id": "pause-stats-text.text",
+   "node": "pause-stats-text",
+   "property": "text",
+   "value": {
+    "op": "select",
+    "args": [{"op": "!=", "args": [{"state": "pause_stats"}, ""]}, {"state": "pause_stats"}, {"state": "pause_saved"}]
+   }
+  },
+  {
+   "id": "pause-status.display",
+   "node": "pause-status",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "pause_level"}, ""]}, "block", "none"]}
+  },
+  {
    "id": "home.display",
    "node": "home",
    "property": "display",
@@ -1239,6 +1287,18 @@
   },
   {"id": "notice-0-text.text", "node": "notice-0-text", "property": "text", "value": {"state": "notice.0.text"}},
   {
+   "id": "notice-0-text-shadow.width",
+   "node": "notice-0-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.0.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-0-text.width",
+   "node": "notice-0-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.0.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
    "id": "notice-0-action-label.text",
    "node": "notice-0-action-label",
    "property": "text",
@@ -1300,6 +1360,18 @@
   },
   {"id": "notice-1-text.text", "node": "notice-1-text", "property": "text", "value": {"state": "notice.1.text"}},
   {
+   "id": "notice-1-text-shadow.width",
+   "node": "notice-1-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.1.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-1-text.width",
+   "node": "notice-1-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.1.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
    "id": "notice-1-action-label.text",
    "node": "notice-1-action-label",
    "property": "text",
@@ -1360,6 +1432,18 @@
    "value": {"state": "notice.2.text"}
   },
   {"id": "notice-2-text.text", "node": "notice-2-text", "property": "text", "value": {"state": "notice.2.text"}},
+  {
+   "id": "notice-2-text-shadow.width",
+   "node": "notice-2-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.2.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-2-text.width",
+   "node": "notice-2-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.2.action"}, ""]}, 255.0, 363.0]}
+  },
   {
    "id": "notice-2-action-label.text",
    "node": "notice-2-action-label",
@@ -5125,101 +5209,6 @@
    ]
   },
   {
-   "id": "link_credits.default",
-   "durationMs": 1,
-   "tracks": [
-    {
-     "node": "link_credits-label",
-     "property": "color",
-     "keys": [
-      {"atMs": 0, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}},
-      {"atMs": 1, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}}
-     ]
-    },
-    {
-     "node": "link_credits-rim",
-     "property": "opacity",
-     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
-    }
-   ]
-  },
-  {
-   "id": "link_credits.hover",
-   "durationMs": 1,
-   "tracks": [
-    {
-     "node": "link_credits-label",
-     "property": "color",
-     "keys": [
-      {"atMs": 0, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}},
-      {"atMs": 1, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}}
-     ]
-    },
-    {
-     "node": "link_credits-rim",
-     "property": "opacity",
-     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
-    }
-   ]
-  },
-  {
-   "id": "link_credits.focus",
-   "durationMs": 1,
-   "tracks": [
-    {
-     "node": "link_credits-label",
-     "property": "color",
-     "keys": [
-      {"atMs": 0, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}},
-      {"atMs": 1, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}}
-     ]
-    },
-    {
-     "node": "link_credits-rim",
-     "property": "opacity",
-     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
-    }
-   ]
-  },
-  {
-   "id": "link_credits.pressed",
-   "durationMs": 60,
-   "tracks": [
-    {
-     "node": "link_credits-label",
-     "property": "color",
-     "keys": [
-      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
-      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
-     ]
-    },
-    {
-     "node": "link_credits-rim",
-     "property": "opacity",
-     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 60, "value": {"type": "number", "value": 0}}]
-    }
-   ]
-  },
-  {
-   "id": "link_credits.disabled",
-   "durationMs": 1,
-   "tracks": [
-    {
-     "node": "link_credits-label",
-     "property": "color",
-     "keys": [
-      {"atMs": 0, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 0.3]}},
-      {"atMs": 1, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 0.3]}}
-     ]
-    },
-    {
-     "node": "link_credits-rim",
-     "property": "opacity",
-     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
-    }
-   ]
-  },
-  {
    "id": "link_vr_setup.default",
    "durationMs": 1,
    "tracks": [
@@ -5309,6 +5298,101 @@
     },
     {
      "node": "link_vr_setup-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "link_credits.default",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "link_credits-label",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}}
+     ]
+    },
+    {
+     "node": "link_credits-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "link_credits.hover",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "link_credits-label",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "link_credits-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "link_credits.focus",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "link_credits-label",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.8, 0.902, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "link_credits-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "link_credits.pressed",
+   "durationMs": 60,
+   "tracks": [
+    {
+     "node": "link_credits-label",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "link_credits-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 60, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "link_credits.disabled",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "link_credits-label",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 0.3]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.702, 0.8, 0.902, 0.3]}}
+     ]
+    },
+    {
+     "node": "link_credits-rim",
      "property": "opacity",
      "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
     }
@@ -7232,7 +7316,7 @@
           "disabled": "nav_resume.disabled"
          },
          "event": "pickResume",
-         "navigation": {"up": "link_credits", "down": "nav_quitgame", "right": "link_credits"}
+         "navigation": {"up": "link_vr_setup", "down": "nav_quitgame", "right": "link_vr_setup"}
         }
        },
        {
@@ -7325,7 +7409,7 @@
           "disabled": "nav_quitgame.disabled"
          },
          "event": "pickQuitGame",
-         "navigation": {"up": "nav_resume", "down": "nav_savegame", "right": "link_credits"}
+         "navigation": {"up": "nav_resume", "down": "nav_savegame", "right": "link_vr_setup"}
         }
        },
        {
@@ -7418,7 +7502,7 @@
           "disabled": "nav_savegame.disabled"
          },
          "event": "pickSaveGame",
-         "navigation": {"up": "nav_quitgame", "down": "nav_loadgame", "right": "link_credits"}
+         "navigation": {"up": "nav_quitgame", "down": "nav_loadgame", "right": "link_vr_setup"}
         }
        },
        {
@@ -7511,7 +7595,7 @@
           "disabled": "nav_loadgame.disabled"
          },
          "event": "pickLoadGame",
-         "navigation": {"up": "nav_savegame", "down": "nav_options", "right": "link_credits"}
+         "navigation": {"up": "nav_savegame", "down": "nav_options", "right": "link_vr_setup"}
         }
        },
        {
@@ -7604,7 +7688,7 @@
           "disabled": "nav_options.disabled"
          },
          "event": "pickOptions",
-         "navigation": {"up": "nav_loadgame", "down": "nav_exit", "right": "link_credits"}
+         "navigation": {"up": "nav_loadgame", "down": "nav_exit", "right": "link_vr_setup"}
         }
        },
        {
@@ -7697,8 +7781,166 @@
           "disabled": "nav_exit.disabled"
          },
          "event": "pickExit",
-         "navigation": {"up": "nav_options", "down": "link_credits", "right": "link_credits"}
+         "navigation": {"up": "nav_options", "down": "link_vr_setup", "right": "link_vr_setup"}
         }
+       },
+       {
+        "id": "pause-status",
+        "type": "group",
+        "properties": {
+         "position": {"type": "keyword", "value": "absolute"},
+         "left": {"type": "length", "value": 519.0, "unit": "dp"},
+         "top": {"type": "length", "value": 534.0, "unit": "dp"},
+         "width": {"type": "length", "value": 381.0, "unit": "dp"},
+         "height": {"type": "length", "value": 87.0, "unit": "dp"},
+         "background-color": {"type": "color", "value": [0.02, 0.03, 0.045, 0.64]},
+         "border-width": {"type": "length", "value": 1.125, "unit": "dp"},
+         "border-color": {"type": "color", "value": [0.3294, 0.3961, 0.4745, 0.72]},
+         "box-sizing": {"type": "keyword", "value": "border-box"},
+         "pointer-events": {"type": "keyword", "value": "none"},
+         "display": {"type": "keyword", "value": "none"}
+        },
+        "children": [
+         {
+          "id": "pause-status-accent",
+          "type": "group",
+          "properties": {
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 0.0, "unit": "dp"},
+           "top": {"type": "length", "value": 0.0, "unit": "dp"},
+           "width": {"type": "length", "value": 3.75, "unit": "dp"},
+           "height": {"type": "length", "value": 87.0, "unit": "dp"},
+           "background-color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]},
+           "pointer-events": {"type": "keyword", "value": "none"}
+          }
+         },
+         {
+          "id": "pause-level-text-shadow",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 19.5, "unit": "dp"},
+           "top": {"type": "length", "value": 3.115, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 27.0, "unit": "dp"},
+           "font-family": {"type": "font", "value": "menu"},
+           "font-size": {"type": "length", "value": 22.133, "unit": "dp"},
+           "line-height": {"type": "length", "value": 27.0, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+          }
+         },
+         {
+          "id": "pause-level-text",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 18.0, "unit": "dp"},
+           "top": {"type": "length", "value": 1.615, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 27.0, "unit": "dp"},
+           "font-family": {"type": "font", "value": "menu"},
+           "font-size": {"type": "length", "value": 22.133, "unit": "dp"},
+           "line-height": {"type": "length", "value": 27.0, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0.702, 0.8, 0.902, 0.9]}
+          }
+         },
+         {
+          "id": "pause-detail-text-shadow",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 19.5, "unit": "dp"},
+           "top": {"type": "length", "value": 33.636, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "font-family": {"type": "font", "value": "chain"},
+           "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
+           "line-height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+          }
+         },
+         {
+          "id": "pause-detail-text",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 18.0, "unit": "dp"},
+           "top": {"type": "length", "value": 32.136, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "font-family": {"type": "font", "value": "chain"},
+           "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
+           "line-height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+          }
+         },
+         {
+          "id": "pause-stats-text-shadow",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 19.5, "unit": "dp"},
+           "top": {"type": "length", "value": 57.708, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "font-family": {"type": "font", "value": "chain"},
+           "font-size": {"type": "length", "value": 16.79, "unit": "dp"},
+           "line-height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+          }
+         },
+         {
+          "id": "pause-stats-text",
+          "type": "text",
+          "properties": {
+           "text": {"type": "text", "value": "#str_20128"},
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 18.0, "unit": "dp"},
+           "top": {"type": "length", "value": 56.208, "unit": "dp"},
+           "width": {"type": "length", "value": 354.0, "unit": "dp"},
+           "height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "font-family": {"type": "font", "value": "chain"},
+           "font-size": {"type": "length", "value": 16.79, "unit": "dp"},
+           "line-height": {"type": "length", "value": 22.5, "unit": "dp"},
+           "text-align": {"type": "keyword", "value": "left"},
+           "white-space": {"type": "keyword", "value": "nowrap"},
+           "pointer-events": {"type": "keyword", "value": "none"},
+           "overflow": {"type": "keyword", "value": "hidden"},
+           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+           "color": {"type": "color", "value": [0.651, 0.7294, 0.8314, 1.0]}
+          }
+         }
+        ]
        },
        {
         "id": "bottom",
@@ -7768,6 +8010,97 @@
            "pointer-events": {"type": "keyword", "value": "none"},
            "image-scale-x": {"type": "number", "value": -1},
            "image-scale-y": {"type": "number", "value": -1}
+          }
+         },
+         {
+          "id": "link_vr_setup",
+          "type": "group",
+          "properties": {
+           "position": {"type": "keyword", "value": "absolute"},
+           "left": {"type": "length", "value": 42.0, "unit": "dp"},
+           "top": {"type": "length", "value": 6.0, "unit": "dp"},
+           "width": {"type": "length", "value": 213.0, "unit": "dp"},
+           "height": {"type": "length", "value": 37.5, "unit": "dp"},
+           "display": {"type": "keyword", "value": "none"}
+          },
+          "children": [
+           {
+            "id": "link_vr_setup-rim",
+            "type": "vector",
+            "properties": {
+             "position": {"type": "keyword", "value": "absolute"},
+             "left": {"type": "length", "value": 24.0, "unit": "dp"},
+             "top": {"type": "length", "value": 32.25, "unit": "dp"},
+             "width": {"type": "length", "value": 165.0, "unit": "dp"},
+             "height": {"type": "length", "value": 3.0, "unit": "dp"},
+             "opacity": {"type": "number", "value": 0},
+             "pointer-events": {"type": "keyword", "value": "none"}
+            },
+            "paths": [
+             {
+              "id": "rail",
+              "commands": [{"id": "p0", "op": "move", "points": [[0.0, 1.5]]}, {"id": "p1", "op": "line", "points": [[165.0, 1.5]]}],
+              "stroke": {
+               "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+               "widthDp": 1.5,
+               "minimumPixels": 1,
+               "join": "miter",
+               "cap": "butt"
+              }
+             }
+            ]
+           },
+           {
+            "id": "link_vr_setup-label-shadow",
+            "type": "text",
+            "properties": {
+             "text": {"type": "text", "value": "#str_233500"},
+             "position": {"type": "keyword", "value": "absolute"},
+             "left": {"type": "length", "value": 1.5, "unit": "dp"},
+             "top": {"type": "length", "value": -4.209, "unit": "dp"},
+             "width": {"type": "length", "value": 213.0, "unit": "dp"},
+             "height": {"type": "length", "value": 37.5, "unit": "dp"},
+             "font-family": {"type": "font", "value": "menu"},
+             "font-size": {"type": "length", "value": 26.712, "unit": "dp"},
+             "line-height": {"type": "length", "value": 37.5, "unit": "dp"},
+             "text-align": {"type": "keyword", "value": "center"},
+             "white-space": {"type": "keyword", "value": "nowrap"},
+             "pointer-events": {"type": "keyword", "value": "none"},
+             "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+            }
+           },
+           {
+            "id": "link_vr_setup-label",
+            "type": "text",
+            "properties": {
+             "text": {"type": "text", "value": "#str_233500"},
+             "position": {"type": "keyword", "value": "absolute"},
+             "left": {"type": "length", "value": 0.0, "unit": "dp"},
+             "top": {"type": "length", "value": -5.709, "unit": "dp"},
+             "width": {"type": "length", "value": 213.0, "unit": "dp"},
+             "height": {"type": "length", "value": 37.5, "unit": "dp"},
+             "font-family": {"type": "font", "value": "menu"},
+             "font-size": {"type": "length", "value": 26.712, "unit": "dp"},
+             "line-height": {"type": "length", "value": 37.5, "unit": "dp"},
+             "text-align": {"type": "keyword", "value": "center"},
+             "white-space": {"type": "keyword", "value": "nowrap"},
+             "pointer-events": {"type": "keyword", "value": "none"},
+             "color": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}
+            }
+           }
+          ],
+          "control": {
+           "role": "button",
+           "label": "#str_233500",
+           "states": {
+            "default": "link_vr_setup.default",
+            "hover": "link_vr_setup.hover",
+            "focus": "link_vr_setup.focus",
+            "pressed": "link_vr_setup.pressed",
+            "disabled": "link_vr_setup.disabled"
+           },
+           "event": "pickVrSetup",
+           "navigation": {"up": "nav_exit", "down": "nav_resume", "left": "nav_exit", "right": "link_credits"}
           }
          },
          {
@@ -7857,98 +8190,7 @@
             "disabled": "link_credits.disabled"
            },
            "event": "pickCredits",
-           "navigation": {"up": "nav_exit", "down": "nav_resume", "left": "nav_exit", "right": "link_vr_setup"}
-          }
-         },
-         {
-          "id": "link_vr_setup",
-          "type": "group",
-          "properties": {
-           "position": {"type": "keyword", "value": "absolute"},
-           "left": {"type": "length", "value": 465.0, "unit": "dp"},
-           "top": {"type": "length", "value": 6.0, "unit": "dp"},
-           "width": {"type": "length", "value": 180.0, "unit": "dp"},
-           "height": {"type": "length", "value": 37.5, "unit": "dp"},
-           "display": {"type": "keyword", "value": "none"}
-          },
-          "children": [
-           {
-            "id": "link_vr_setup-rim",
-            "type": "vector",
-            "properties": {
-             "position": {"type": "keyword", "value": "absolute"},
-             "left": {"type": "length", "value": 12.0, "unit": "dp"},
-             "top": {"type": "length", "value": 32.25, "unit": "dp"},
-             "width": {"type": "length", "value": 156.0, "unit": "dp"},
-             "height": {"type": "length", "value": 3.0, "unit": "dp"},
-             "opacity": {"type": "number", "value": 0},
-             "pointer-events": {"type": "keyword", "value": "none"}
-            },
-            "paths": [
-             {
-              "id": "rail",
-              "commands": [{"id": "p0", "op": "move", "points": [[0.0, 1.5]]}, {"id": "p1", "op": "line", "points": [[156.0, 1.5]]}],
-              "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
-               "widthDp": 1.5,
-               "minimumPixels": 1,
-               "join": "miter",
-               "cap": "butt"
-              }
-             }
-            ]
-           },
-           {
-            "id": "link_vr_setup-label-shadow",
-            "type": "text",
-            "properties": {
-             "text": {"type": "text", "value": "#str_233500"},
-             "position": {"type": "keyword", "value": "absolute"},
-             "left": {"type": "length", "value": 1.5, "unit": "dp"},
-             "top": {"type": "length", "value": -4.209, "unit": "dp"},
-             "width": {"type": "length", "value": 180.0, "unit": "dp"},
-             "height": {"type": "length", "value": 37.5, "unit": "dp"},
-             "font-family": {"type": "font", "value": "menu"},
-             "font-size": {"type": "length", "value": 26.712, "unit": "dp"},
-             "line-height": {"type": "length", "value": 37.5, "unit": "dp"},
-             "text-align": {"type": "keyword", "value": "center"},
-             "white-space": {"type": "keyword", "value": "nowrap"},
-             "pointer-events": {"type": "keyword", "value": "none"},
-             "color": {"type": "color", "value": [0, 0, 0, 0.95]}
-            }
-           },
-           {
-            "id": "link_vr_setup-label",
-            "type": "text",
-            "properties": {
-             "text": {"type": "text", "value": "#str_233500"},
-             "position": {"type": "keyword", "value": "absolute"},
-             "left": {"type": "length", "value": 0.0, "unit": "dp"},
-             "top": {"type": "length", "value": -5.709, "unit": "dp"},
-             "width": {"type": "length", "value": 180.0, "unit": "dp"},
-             "height": {"type": "length", "value": 37.5, "unit": "dp"},
-             "font-family": {"type": "font", "value": "menu"},
-             "font-size": {"type": "length", "value": 26.712, "unit": "dp"},
-             "line-height": {"type": "length", "value": 37.5, "unit": "dp"},
-             "text-align": {"type": "keyword", "value": "center"},
-             "white-space": {"type": "keyword", "value": "nowrap"},
-             "pointer-events": {"type": "keyword", "value": "none"},
-             "color": {"type": "color", "value": [0.702, 0.8, 0.902, 1.0]}
-            }
-           }
-          ],
-          "control": {
-           "role": "button",
-           "label": "#str_233500",
-           "states": {
-            "default": "link_vr_setup.default",
-            "hover": "link_vr_setup.hover",
-            "focus": "link_vr_setup.focus",
-            "pressed": "link_vr_setup.pressed",
-            "disabled": "link_vr_setup.disabled"
-           },
-           "event": "pickVrSetup",
-           "navigation": {"up": "nav_exit", "down": "nav_resume", "left": "link_credits", "right": "link_credits"}
+           "navigation": {"up": "nav_exit", "down": "nav_resume", "left": "link_vr_setup", "right": "link_vr_setup"}
           }
          }
         ]
@@ -15110,7 +15352,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -15131,7 +15373,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -15582,7 +15824,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -15603,7 +15845,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -16054,7 +16296,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -16075,7 +16317,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},

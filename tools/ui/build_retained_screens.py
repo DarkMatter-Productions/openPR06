@@ -34,10 +34,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retained_console                       # noqa: E402
+import retained_controller_test               # noqa: E402
+import retained_demos                         # noqa: E402
 import retained_key_glyphs as glyphs          # noqa: E402
 import retained_keyboard                      # noqa: E402
 import retained_options_tree as options_tree  # noqa: E402
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import loading_notch as notch  # noqa: E402  (the loading screen's name notch, shared with its stock textures)
 OUT = ROOT / "content" / "basepr" / "pak0" / "guis"
 
@@ -1086,8 +1087,8 @@ def home_document(ident: str, in_game: bool) -> dict:
         ]
         doc.events["pickVrSetup"] = [{"op": "action", "action": click}, {"op": "call", "event": "vrSetupModalShow"}]
         links = [
+            ("link_vr_setup", "#str_233500", (28, 4, 142, 25), "pickVrSetup"),
             ("link_credits", "#str_20017", (170, 4, 140, 25), act("pickCredits", "credits")),
-            ("link_vr_setup", "#str_233500", (310, 4, 120, 25), "pickVrSetup"),
         ]
         frames = [
             confirm_frame(doc, "quitgame", "#str_20332", heading=None, prompt_ty=65, yes_action="quitToMenu",
@@ -1164,8 +1165,27 @@ def home_document(ident: str, in_game: bool) -> dict:
                          right=CANVAS_W - (bx + bw - CLAW_W), bottom=by + 7)
     # The navigation and the bottom bar hide the moment a frame starts to grow
     # and show again when it is back in the bar (section 8).
+    home_children = [arc(), *entries]
+    if in_game:
+        # Subtle Prey steel-glass chapter, difficulty, and play-time card in
+        # the open lower-right bay above the bottom bar riser.
+        pause_card = shown_when(doc, group("pause-status", {
+            **absolute(346, 356, 254, 58), "background-color": colour([0.02, 0.03, 0.045, 0.64]),
+            "border-width": ul(0.75), "border-color": colour(rgb("#546579", 0.72)),
+            "box-sizing": keyword("border-box"), **PASSIVE}, [
+            box_fill("pause-status-accent", (0, 0, 2.5, 58), RAIL),
+            *bound(doc, label("pause-level-text", PLACEHOLDER, (10, 4, 236, 18), DISPLAY, 0.29, TEXT_NAV,
+                              align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "pause_level"),
+            *bound(doc, label("pause-detail-text", PLACEHOLDER, (10, 22, 236, 15), BODY, 0.24, TEXT_VALUE,
+                              align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "pause_detail"),
+            *bound(doc, label("pause-stats-text", PLACEHOLDER, (10, 38, 236, 15), BODY, 0.22, TEXT_LIST,
+                              align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                   {"op": "select", "args": [{"op": "!=", "args": [{"state": "pause_stats"}, ""]},
+                                             {"state": "pause_stats"}, {"state": "pause_saved"}]}),
+        ]), {"op": "!=", "args": [{"state": "pause_level"}, ""]})
+        home_children.append(pause_card)
     home = group("home", {**absolute(0, 0, CANVAS_W, CANVAS_H), "opacity": number(1), "display": keyword("block")},
-                 [arc(), *entries, bottom, riser])
+                 [*home_children, bottom, riser])
     doc.bind("home", "display", {"op": "select", "args": [
         {"op": "||", "args": [{"state": "page.open"}, {"state": "home.released"}]}, "none", "block"]})
     # The stock menu shows its navigation at once as the backdrop fades in
@@ -1651,15 +1671,21 @@ def load_game_document() -> dict:
     doc.bind("load-shot", "image", {"state": "load.shot"})
     info_x, info_y = page_x + 415, page_y + 125
     info = group("load-info", absolute(info_x, info_y, 135, 120), [
-        *bound(doc, label("load-date", PLACEHOLDER, (0, 45, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5), "load.date"),
-        *bound(doc, label("load-time", PLACEHOLDER, (0, 60, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5), "load.time"),
-        shown_when(doc, group("load-played", absolute(0, 85, 135, 30), [
+        shown_when(doc, group("load-skill", absolute(0, 14, 135, 18), bound(doc, label(
+            "load-skill-text", PLACEHOLDER, (0, 0, 135, 18), BODY, 0.28, TEXT_NAV, shadow=True, centre=True,
+            overflow=keyword("hidden"), **ELLIPSIS), "load.skill")), {"op": "!=", "args": [{"state": "load.skill"}, ""]}),
+        *bound(doc, label("load-date", PLACEHOLDER, (0, 42, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5), "load.date"),
+        *bound(doc, label("load-time", PLACEHOLDER, (0, 58, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5), "load.time"),
+        shown_when(doc, group("load-played", absolute(0, 82, 135, 30), [
             *label("load-played-title", "#str_41164", (0, 0, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5),
             *bound(doc, label("load-played-value", PLACEHOLDER, (0, 15, 135, 15), BODY, 0.30, TEXT_VALUE, shadow=True, ty=-5),
                    "load.played"),
         ]), {"op": "!=", "args": [{"state": "load.played"}, ""]}),
     ])
     shown_when(doc, info, chosen)
+    empty = shown_when(doc, group("load-empty", {**absolute(page_x + 14, page_y + 152, 236, 30), **PASSIVE},
+                                  label("load-empty-text", "#str_122478", (0, 0, 236, 30), BODY, 0.32, TEXT_LIST,
+                                        centre=True, shadow=True)), {"op": "==", "args": [{"state": "load.count"}, 0]})
     load = button(doc, "load_go", "#str_20131", (page_x + 430, page_y + 250, 105, 25), event="loadRequested", scale=0.33,
                   enabled=chosen, context={"state": "load.context"}, prompt=PROMPT_LOAD)
     delete = button(doc, "load_delete", "#str_20132", (page_x + 430, page_y + 280, 105, 25), event="deleteRequested",
@@ -1683,7 +1709,7 @@ def load_game_document() -> dict:
     focus = [{"op": "focus", "control": "page_back"},
              {"op": "if", "condition": {"op": ">", "args": [{"state": "load.count"}, 0]},
               "then": [{"op": "focus", "control": "row-0"}]}]
-    contents = [box_fill("load-wash", (page_x, page_y, 555, 370), PAGE_WASH), *table, shot,
+    contents = [box_fill("load-wash", (page_x, page_y, 555, 370), PAGE_WASH), *table, empty, shot,
                 picture_frame("load-shot-frame", shot_box), info, load, delete, open_folder, error]
     page = full_page(doc, "#str_20127", contents, "loadBack", focus, foot=page_foot(doc, [remove, accept_prompt(doc, baseline=FOOT_BASELINE)]),
                      back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
@@ -2066,6 +2092,8 @@ OPTION_ENABLED = {
     "r_stereoconvergence": {"op": "!=", "args": [{"state": "cv.r_stereo3D"}, 0]},
     "r_stereoswapeyes": {"op": "!=", "args": [{"state": "cv.r_stereo3D"}, 0]},
     "r_ssaomethod": {"state": "cv.r_ssao"},
+    "r_shadowmappointlights": {"state": "cv.r_useShadowMap"},
+    "r_shadowmaphashedalpha": {"state": "cv.r_useShadowMap"},
     "r_volumetricresolution": {"state": "cv.r_rendererFroxelVolumetrics"},
     "r_dynamicresolutionminscale": {"state": "cv.r_rendererDynamicResolution"},
 }
@@ -2548,7 +2576,7 @@ def setting_row(doc: Document, ident: str, row: dict, origin, *, check_enabled: 
 
 
 def number_field(doc: Document, ident: str, label_key: str, cvar: str | None, box, minimum: int, maximum: int, *,
-                 verb: tuple | None = None) -> dict:
+                 verb: tuple | None = None, tooltip: str | None = None) -> dict:
     """A typed whole number (the stock editDef of a size row): a field on
     prey.list.wash in prey.text.value. Accept or typing opens it and Enter
     commits it; focus draws its outline in prey.rail. `verb` is (state,
@@ -2588,9 +2616,12 @@ def number_field(doc: Document, ident: str, label_key: str, cvar: str | None, bo
     rim = box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0))
     ids = doc.states(ident, {state_name: [(f"{ident}-rim", "opacity", number(on))] for state_name, on in
                              (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))}, enter=1, leave=1)
+    spec = {"role": "number", "label": label_key, "action": action, "value": {"state": state}, "minimum": minimum,
+            "maximum": maximum, "exponent": False, "maxBytes": 32, "integer": True, "parts": parts, "states": ids}
+    if tooltip:
+        spec["tooltip"] = tooltip
     return group(ident, absolute(x, y, w, h), [box_fill(f"{ident}-wash", (0, 0, w, h), LIST_WASH), rim, viewport, validation],
-                 control={"role": "number", "label": label_key, "action": action, "value": {"state": state}, "minimum": minimum,
-                          "maximum": maximum, "exponent": False, "maxBytes": 32, "integer": True, "parts": parts, "states": ids})
+                 control=spec)
 
 
 def plain_row(ident: str, row: dict, origin) -> tuple[dict, list[dict]]:
@@ -2612,7 +2643,8 @@ def size_row(doc: Document, ident: str, row: dict, origin) -> tuple[dict, str]:
     for field in row["fields"]:
         name = OPTION_SETTINGS[field["cvar"].lower()][0]
         low = 240 if name.endswith("Height") else 320
-        fields.append(number_field(doc, f"opt_{field['cvar'].lower()}", row["label"], field["cvar"], field["rect"], low, 16384))
+        fields.append(number_field(doc, f"opt_{field['cvar'].lower()}", row["label"], field["cvar"], field["rect"], low, 16384,
+                                   tooltip=row.get("tip")))
     (ax, ay, aw, ah), (bx2, _, _, _) = row["fields"][0]["rect"], row["fields"][1]["rect"]
     mid_x, mid_y = (ax + aw + bx2) / 2, ay + ah / 2
     cross = vector(f"{ident}-by", {**absolute(mid_x - 3, mid_y - 3, 6, 6), **PASSIVE}, [
@@ -2629,7 +2661,7 @@ def detect_box(doc: Document, row: dict, origin) -> tuple[dict, str]:
     plate = segments("video-detect-plate", (0, 0, w, h), MENU_ART + "text_titlebox_left", MENU_ART + "text_titlebox",
                      MENU_ART + "text_titlebox_right", h / 2)
     press = button(doc, "video_detect", row["button"], row["button_rect"], action=doc.session("videoDetect"),
-                   scale=row.get("button_scale", 0.33))
+                   scale=row.get("button_scale", 0.33), **({"tooltip": row["tip"]} if row.get("tip") else {}))
     caption = label("video-detect-label", row["label"], row["label_rect"], BODY, row.get("label_scale", 0.33), TEXT_LABEL,
                     shadow=True, ty=row["label_ty"], align=row.get("label_align", "center"), centre=row.get("centre", False))
     return group("video-detect", absolute(origin[0] + x, origin[1] + y, w, h), [plate, *caption, press]), "video_detect"
@@ -2780,9 +2812,10 @@ def bind_row(doc: Document, row: dict, origin) -> dict:
     ]
     rim_ids = doc.states(ident, {name: [(f"{ident}-rim", "opacity", number(on))] for name, on in
                                  (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))}, enter=1, leave=1)
-    return group(ident, {**absolute(origin[0] + x, origin[1] + y, w, h), "opacity": number(1)}, children,
-                 control={"role": "button", "label": row["label"], "action": "controlsBind", "prompt": VERB_CHANGE,
-                          "states": rim_ids})
+    spec = {"role": "button", "label": row["label"], "action": "controlsBind", "prompt": VERB_CHANGE, "states": rim_ids}
+    if row.get("tip"):
+        spec["tooltip"] = row["tip"]
+    return group(ident, {**absolute(origin[0] + x, origin[1] + y, w, h), "opacity": number(1)}, children, control=spec)
 
 
 def session_controls_bindings() -> list[str]:
@@ -3299,16 +3332,17 @@ def foot_prompt(doc: Document, ident: str, x: float, glyph: dict, verb_key: str 
 # The Options page's tooltip card (section 12.5): the runtime writes the
 # rested row's tooltip to TIP_STATE and places TIP_CARD (Document.h's
 # TooltipSpec); `ui_tooltips 0` keeps it hidden.
-TIP_STATE, TIP_ENABLED, TIP_CARD, TIP_ENTER = "tooltip.text", "tooltip.enabled", "tooltip", "tooltip.enter"
+TIP_STATE, TIP_ENABLED, TIP_CARD = "tooltip.text", "tooltip.enabled", "tooltip"
+TIP_ENTER, TIP_LEAVE = "tooltip.enter", "tooltip.leave"
 TIP_TEXT_W, TIP_PAD_X, TIP_PAD_Y = 214, 6, 4     # u: the text's widest line, and the body's padding
 
 
 def tooltip_card(doc: Document) -> dict:
     """A row's tooltip: the choice list's black body and prey.separator
     outline around the text in the rows' body face and prey.text.label,
-    sized to the text and wrapping at a column's width. It fades in over
-    the stock hover transition and does not move, as only the navigation
-    moves on hover (section 7)."""
+    sized to the text and wrapping at a column's width. It fades in and out
+    over the stock hover transitions and does not move, as only the
+    navigation moves on hover (section 7)."""
     doc.state[TIP_STATE] = {"type": "string", "initial": ""}
     doc.state[TIP_ENABLED] = {"type": "boolean", "initial": True, "cvar": "ui_tooltips"}
     em = EM * OPT_SCALE
@@ -3320,6 +3354,7 @@ def tooltip_card(doc: Document) -> dict:
     doc.bind(TIP_CARD, "display", {"op": "select", "args": [
         {"op": "&&", "args": [{"state": TIP_ENABLED}, {"op": "!=", "args": [{"state": TIP_STATE}, ""]}]}, "block", "none"]})
     doc.timeline(TIP_ENTER, HOVER_IN_MS, [track(TIP_CARD, "opacity", [(0, number(0)), (HOVER_IN_MS, number(1))])])
+    doc.timeline(TIP_LEAVE, HOVER_OUT_MS, [track(TIP_CARD, "opacity", [(0, number(1)), (HOVER_OUT_MS, number(0))])])
     return group(TIP_CARD, {**absolute(left=0, top=0), "width": keyword("auto"), "max-width": ul(TIP_TEXT_W + 2 * TIP_PAD_X),
                             "padding-left": ul(TIP_PAD_X), "padding-right": ul(TIP_PAD_X), "padding-top": ul(TIP_PAD_Y),
                             "padding-bottom": ul(TIP_PAD_Y + 1), "background-color": colour([0, 0, 0, 0.96]),
@@ -3571,7 +3606,9 @@ def options_document() -> dict:
                         if field["cvar"].lower() not in reset})
     if unreset:
         raise SystemExit("settings.rui: no Reset Defaults list in src/framework/Session_menu.cpp names " + ", ".join(unreset))
-    dialogs = [reset_dialog(doc), vr_setup_modal(doc), video_confirm_modal(doc), hdr_calibration_overlay(doc)]
+    dialogs = [reset_dialog(doc), vr_setup_modal(doc), video_confirm_modal(doc),
+               retained_controller_test.controller_test_modal(sys.modules[__name__], doc),
+               hdr_calibration_overlay(doc)]
 
     # Subtle steel-glass badge tucked into the empty top-left header bay above
     # the tab book (left of tabs-previous) whenever the sparse VR config
@@ -3611,7 +3648,7 @@ def options_document() -> dict:
                      back_stock_scale=0.36)
     # The tooltip card over everything, the root's last child.
     result = page_document(doc, page, [*dialogs, tooltip_card(doc)])
-    result["tooltip"] = {"state": TIP_STATE, "card": TIP_CARD, "enter": TIP_ENTER}
+    result["tooltip"] = {"state": TIP_STATE, "card": TIP_CARD, "enter": TIP_ENTER, "leave": TIP_LEAVE}
     return result
 
 
@@ -4101,6 +4138,7 @@ MP_FIND_COLUMNS = (   # header rect, key, sort verb, the row's cell (state field
     ((361, 7, 95, 25), "#str_20175", "joinSortGameType", ("type", 357, 93, "left")),
     ((458, 7, 106, 25), "#str_20176", "joinSortMap", ("map", 454, 88, "left")),
 )
+MP_FIND_SORTS = (6, 7, 1, 2, 0, 3, 4)        # serverSort_t enum values for MP_FIND_COLUMNS
 LOCK_ICON = MENU_ART + "icons/locked"                # MFS_Header3 and the list's mtr_locked
 SWITCH_GLIDE_MS = 140                        # the switch's thumb crossing to the other side
 
@@ -4215,6 +4253,20 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             cell.append(_mp_star_icon("find-head-fav", (head[0] + 1, head[1] + 6, 13, 13), TEXT_HOVER))
         elif index == 1:
             cell.append(tex("find-head-lock", LOCK_ICON, (head[0], head[1] + 6, 13, 13)))
+        sort_id = MP_FIND_SORTS[index]
+        is_sort = {"op": "==", "args": [{"state": "join.sort"}, sort_id]}
+        if index < 2:
+            # Narrow icon columns mark active sort with a crisp steel-blue rail bar along the bottom edge.
+            cell.append(shown_when(doc, box_fill(f"find-head{index}-sort", (head[0] + 1, head[1] + head[3] - 2.5, head[2] - 2, 2), RAIL),
+                                   is_sort))
+        else:
+            cx, cy = head[0] + head[2] - 9, head[1] + 10
+            asc_arrow = vector(f"find-head{index}-asc", {**absolute(cx, cy, 6, 5), **PASSIVE}, [
+                poly("tri", [(3.0 * U, 0.5 * U), (5.5 * U, 4.5 * U), (0.5 * U, 4.5 * U)], fill=solid(RAIL))])
+            desc_arrow = vector(f"find-head{index}-desc", {**absolute(cx, cy, 6, 5), **PASSIVE}, [
+                poly("tri", [(0.5 * U, 0.5 * U), (5.5 * U, 0.5 * U), (3.0 * U, 4.5 * U)], fill=solid(RAIL))])
+            cell.append(shown_when(doc, asc_arrow, {"op": "&&", "args": [is_sort, {"state": "join.ascending"}]}))
+            cell.append(shown_when(doc, desc_arrow, {"op": "&&", "args": [is_sort, {"op": "!", "args": [{"state": "join.ascending"}]}]}))
         if verb:
             doc.events[f"{verb}Pick"] = [{"op": "action", "action": tick}, {"op": "action", "action": doc.session(verb)}]
             rim = box_fill(f"find_head{index}-rim", (0, 0, head[2], head[3]), [0, 0, 0, 0], border=RAIL, opacity=number(0))
@@ -4278,8 +4330,12 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     nodes.append(two_way_switch(doc, "find_source", place((406, 210, 140, 22)), "#str_20179", ("#str_20180", "#str_20181"),
                                 "join.lan", ("joinSourceInternet", "joinSourceLan")))
 
-    # The tabs below: Selected Server, Filters and IP Connect.
+    # The tabs below: Selected Server, Filters and IP Connect, with scan status in the left bay.
     bx, by = px + 9, py + 235
+    nodes.append(shown_when(doc, group("find-status", {**absolute(bx + 2, by + 1, 114, 18), **PASSIVE},
+                                       bound(doc, label("find-status-text", PLACEHOLDER, (0, 0, 114, 18), BODY, 0.23, TEXT_LIST,
+                                                        align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                                             "join.status")), {"op": "!=", "args": [{"state": "join.status"}, ""]}))
     lower = (bx, by + 20, 553, 106)
     doc.state["find.tab"] = {"type": "number", "initial": 0}
     furniture, tabs = mp_top_tabs(doc, "find_lower", lower, (bx + 120, by, 433, 20), ["#str_20182", "#str_20192", "#str_20201"],
@@ -4454,9 +4510,17 @@ def multiprey_document() -> dict:
              for index, nodes in enumerate((settings_nodes, create_nodes, find_nodes))]
     # The outline goes over the pages and under the tabs, as Options draws it.
     contents = [*mp_page_shade("book", MP_BOOK), *books, *furniture, *tabs]
+    click = doc.session("soundClick")
+    doc.events["pickDemos"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("multiplayerDemos")}]
+    demos_link = link(doc, "page_demos", "#str_41500", (476, 432, 102, 19), event="pickDemos", scale=OPT_FOOT_SCALE, ty=-6,
+                      stock_scale=0.36, navigation={"left": "page_back", "right": "page_demos"})
+    foot = (back_glyph(doc, 40, 432),
+            prompt_row(doc, "prompts", [accept_prompt(doc, baseline=FOOT_BASELINE)], right=156, top=432),
+            demos_link)
     page = full_page(doc, "#str_20135", contents, "multiplayerBack",
                      [{"op": "setState", "values": {"tab.top": MP_FIND_TAB}}, {"op": "focus", "control": find_first}],
-                     alpha=0.5, foot=page_foot(doc, [accept_prompt(doc, baseline=FOOT_BASELINE)]), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
+                     alpha=0.5, foot=foot, back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE,
+                     back_navigation={"left": "page_back", "right": "page_demos"})
     return page_document(doc, page, [])
 
 
@@ -5523,9 +5587,12 @@ def notice_slots(doc: Document) -> list[dict]:
         for kind, builder in symbols:
             node = builder(f"{ident}-symbol-{kind}")
             marks.append(shown_when(doc, node, {"op": "==", "args": [{"state": f"{key}.kind"}, kind]}))
-        msg_nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (24, 0, w - 30 - act_w, h), BODY, 0.25, TEXT_LABEL,
+        msg_nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (24, 0, w - 30, h), BODY, 0.25, TEXT_LABEL,
                                      align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
                           f"{key}.text")
+        has_action = {"op": "!=", "args": [{"state": f"{key}.action"}, ""]}
+        for node in msg_nodes:
+            doc.bind(node["id"], "width", {"op": "select", "args": [has_action, round((w - 30 - act_w) * U, 3), round((w - 30) * U, 3)]})
         action_id = f"{ident}-action"
         verb = doc.session(f"noticeAction{slot}")
         act_fill = box_fill(f"{action_id}-fill", (0, 0, act_w, h - 4), rgb(PLATE_BUTTON, 0.45), border=RAIL, opacity=number(0.85))
@@ -5761,6 +5828,7 @@ DOCUMENTS = {
     "loading/loading.rui": loading_document,
     "menu/msgbox.rui": message_box_document,
     "menu/multiplayer.rui": multiprey_document,
+    "menu/demos.rui": lambda: retained_demos.demos_document(sys.modules[__name__]),
     "menu/mp_escape.rui": card_document,
     "menu/mp_chat.rui": chat_document,
     "menu/connecting.rui": connecting_document,

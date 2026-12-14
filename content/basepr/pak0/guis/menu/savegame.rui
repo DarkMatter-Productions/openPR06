@@ -3522,6 +3522,18 @@
   },
   {"id": "notice-0-text.text", "node": "notice-0-text", "property": "text", "value": {"state": "notice.0.text"}},
   {
+   "id": "notice-0-text-shadow.width",
+   "node": "notice-0-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.0.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-0-text.width",
+   "node": "notice-0-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.0.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
    "id": "notice-0-action-label.text",
    "node": "notice-0-action-label",
    "property": "text",
@@ -3583,6 +3595,18 @@
   },
   {"id": "notice-1-text.text", "node": "notice-1-text", "property": "text", "value": {"state": "notice.1.text"}},
   {
+   "id": "notice-1-text-shadow.width",
+   "node": "notice-1-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.1.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-1-text.width",
+   "node": "notice-1-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.1.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
    "id": "notice-1-action-label.text",
    "node": "notice-1-action-label",
    "property": "text",
@@ -3643,6 +3667,18 @@
    "value": {"state": "notice.2.text"}
   },
   {"id": "notice-2-text.text", "node": "notice-2-text", "property": "text", "value": {"state": "notice.2.text"}},
+  {
+   "id": "notice-2-text-shadow.width",
+   "node": "notice-2-text-shadow",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.2.action"}, ""]}, 255.0, 363.0]}
+  },
+  {
+   "id": "notice-2-text.width",
+   "node": "notice-2-text",
+   "property": "width",
+   "value": {"op": "select", "args": [{"op": "!=", "args": [{"state": "notice.2.action"}, ""]}, 255.0, 363.0]}
+  },
   {
    "id": "notice-2-action-label.text",
    "node": "notice-2-action-label",
@@ -30050,7 +30086,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -30071,7 +30107,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -30522,7 +30558,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -30543,7 +30579,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -30994,7 +31030,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 40.5, "unit": "dp"},
        "top": {"type": "length", "value": 0.6, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
@@ -31015,7 +31051,7 @@
        "position": {"type": "keyword", "value": "absolute"},
        "left": {"type": "length", "value": 39.0, "unit": "dp"},
        "top": {"type": "length", "value": -0.9, "unit": "dp"},
-       "width": {"type": "length", "value": 255.0, "unit": "dp"},
+       "width": {"type": "length", "value": 363.0, "unit": "dp"},
        "height": {"type": "length", "value": 31.5, "unit": "dp"},
        "font-family": {"type": "font", "value": "chain"},
        "font-size": {"type": "length", "value": 19.08, "unit": "dp"},
