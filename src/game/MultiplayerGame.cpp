@@ -5,6 +5,7 @@
 #pragma hdrstop
 
 #include "Game_local.h"
+#include "../sound/VoicePacket.h"
 
 #if INGAME_DEBUGGER_ENABLED //HUMANHEAD rww - make debugger work in mp too
 	#include "../Prey/sys_debugger.h"
@@ -504,6 +505,7 @@ void idMultiplayerGame::Clear() {
 	voteValue.Clear();
 	voteString.Clear();
 	startFragLimit = -1;
+	ResetVoiceState( -1 );
 }
 
 /*
@@ -2015,6 +2017,7 @@ void idMultiplayerGame::Run() {
 	CheckVote();
 
 	CheckRespawns();
+	XmitVoiceData();
 
 	if ( nextState != INACTIVE && gameLocal.time > nextStateSwitch ) {
 		NewState( nextState );
@@ -3853,6 +3856,9 @@ idMultiplayerGame::DropWeapon
 */
 void idMultiplayerGame::DropWeapon( int clientNum ) {
 	assert( !gameLocal.isClient );
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
 	idEntity *ent = gameLocal.entities[ clientNum ];
 	if ( !ent || !ent->IsType( idPlayer::Type ) ) {
 		return;
@@ -4196,6 +4202,9 @@ void idMultiplayerGame::CastVote( int clientNum, bool castVote ) {
 	}
 
 	// sanity
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
 	if ( vote == VOTE_NONE ) {
 		gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04275" ) );
 		common->DPrintf( "client %d: cast vote while no vote in progress\n", clientNum );
@@ -4290,8 +4299,13 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04272" ) );
 #endif
 			break;
-		case VOTE_TIMELIMIT:
-			vote_timeLimit = strtol( value, NULL, 10 );
+		case VOTE_TIMELIMIT: {
+			char *endPtr = NULL;
+			vote_timeLimit = static_cast<int>( strtol( value, &endPtr, 10 ) );
+			if ( endPtr == value || *endPtr != '\0' ) {
+				common->DPrintf( "client %d: invalid timelimit value for vote: %s\n", clientNum, value );
+				return;
+			}
 			if ( vote_timeLimit == gameLocal.serverInfo.GetInt( "si_timeLimit" ) ) {
 				//HUMANHEAD PCF rww 05/17/06
 				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04270" ) );
@@ -4310,7 +4324,7 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 				common->DPrintf( "client %d: timelimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
-			ServerStartVote( clientNum, voteIndex, value );
+			ServerStartVote( clientNum, voteIndex, va( "%d", vote_timeLimit ) );
 #if _HH_LOCALIZE_VOTESTRINGS
 			strPtr[0] = "#str_04268";
 			sprintf(strIntHolder, "%i", vote_timeLimit);
@@ -4320,8 +4334,14 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04268" ), vote_timeLimit ) );
 #endif
 			break;
-		case VOTE_FRAGLIMIT:
-			vote_fragLimit = strtol( value, NULL, 10 );
+		}
+		case VOTE_FRAGLIMIT: {
+			char *endPtr = NULL;
+			vote_fragLimit = static_cast<int>( strtol( value, &endPtr, 10 ) );
+			if ( endPtr == value || *endPtr != '\0' ) {
+				common->DPrintf( "client %d: invalid fraglimit value for vote: %s\n", clientNum, value );
+				return;
+			}
 			if ( vote_fragLimit == gameLocal.serverInfo.GetInt( "si_fragLimit" ) ) {
 				//HUMANHEAD PCF rww 05/17/06
 				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04267" ) );
@@ -4340,7 +4360,7 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 				common->DPrintf( "client %d: fraglimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
-			ServerStartVote( clientNum, voteIndex, value );
+			ServerStartVote( clientNum, voteIndex, va( "%d", vote_fragLimit ) );
 			// HUMANHEAD pdm: removed lastman clause
 #if _HH_LOCALIZE_VOTESTRINGS
 			strPtr[0] = "#str_04303";
@@ -4352,6 +4372,7 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04303" ), common->GetLanguageDict()->GetString( "#str_04265" ), vote_fragLimit ) );
 #endif
 			break;
+		}
 		case VOTE_GAMETYPE: {
 			char *endPtr = NULL;
 			vote_gameTypeIndex = static_cast<int>( strtol( value, &endPtr, 10 ) );
@@ -4515,6 +4536,7 @@ idMultiplayerGame::DisconnectClient
 */
 void idMultiplayerGame::DisconnectClient( int clientNum ) {
 	DisconnectVotingPlayer(clientNum); //HUMANHEAD rww
+	ResetVoiceState( clientNum );
 
 	if (gameLocal.gameType == GAME_TDM) { //HUMANHEAD rww
 		CheckScoreChange(clientNum, playerState[clientNum].teamFragCount, 0, true);
@@ -4575,6 +4597,9 @@ idMultiplayerGame::WantKilled
 ================
 */
 void idMultiplayerGame::WantKilled( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
 	idEntity *ent = gameLocal.entities[ clientNum ];
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		static_cast<idPlayer *>( ent )->Kill( false, false );
@@ -5244,4 +5269,288 @@ idMultiplayerGame::ClientReadWarmupTime
 */
 void idMultiplayerGame::ClientReadWarmupTime( const idBitMsg &msg ) {
 	warmupEndTime = msg.ReadLong();
+}
+
+/*
+===============================================================================
+
+	openPR06: Server-relayed voice chat (adapted from openQ4 VoiceComms.cpp).
+
+===============================================================================
+*/
+
+static const int MAX_VOICE_PACKET_SIZE = oq4voice::PacketBytes;
+static oq4voice::Admission voiceAdmission[ MAX_CLIENTS ];
+static oq4voice::AdmissionStats voiceStats[ MAX_CLIENTS ];
+static unsigned int voiceForwarded[ MAX_CLIENTS ];
+static unsigned int voiceRefused[ MAX_CLIENTS ];
+static int voiceGeneration[ MAX_CLIENTS ];
+static bool voiceSilenced[ MAX_CLIENTS ];
+static int voiceHudTransmitSelf = -1;
+static int voiceHudTransmitOther = -1;
+
+/*
+================
+idMultiplayerGame::ResetVoiceState
+================
+*/
+void idMultiplayerGame::ResetVoiceState( int clientNum ) {
+	if ( clientNum < 0 ) {
+		for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+			voiceAdmission[ i ] = oq4voice::Admission();
+			voiceStats[ i ] = oq4voice::AdmissionStats();
+			voiceForwarded[ i ] = 0;
+			voiceRefused[ i ] = 0;
+			voiceGeneration[ i ] = -1;
+			voiceSilenced[ i ] = false;
+		}
+		voiceHudTransmitSelf = -1;
+		voiceHudTransmitOther = -1;
+		if ( soundSystem != NULL ) {
+			soundSystem->ResetVoiceChat();
+		}
+		return;
+	}
+	if ( clientNum >= MAX_CLIENTS ) {
+		return;
+	}
+	voiceAdmission[ clientNum ] = oq4voice::Admission();
+	voiceStats[ clientNum ] = oq4voice::AdmissionStats();
+	voiceForwarded[ clientNum ] = 0;
+	voiceRefused[ clientNum ] = 0;
+	voiceGeneration[ clientNum ] = -1;
+	voiceSilenced[ clientNum ] = false;
+	if ( soundSystem != NULL ) {
+		soundSystem->StopVoiceData( clientNum );
+	}
+}
+
+/*
+================
+idMultiplayerGame::ServerVoiceMute_f
+================
+*/
+void idMultiplayerGame::ServerVoiceMute_f( const idCmdArgs &args ) {
+	if ( !gameLocal.isServer || args.Argc() != 3 ) {
+		common->Printf( "Usage (server): serverVoiceMute <client slot> <0|1>\n" );
+		return;
+	}
+	const char *slotArg = args.Argv( 1 );
+	if ( !slotArg[ 0 ] || strlen( slotArg ) > 2 ) {
+		return;
+	}
+	for ( const char *digit = slotArg; *digit; ++digit ) {
+		if ( *digit < '0' || *digit > '9' ) {
+			return;
+		}
+	}
+	const int client = atoi( slotArg );
+	if ( client < 0 || client >= gameLocal.numClients || client >= MAX_CLIENTS
+			|| ( idStr::Cmp( args.Argv( 2 ), "0" ) != 0 && idStr::Cmp( args.Argv( 2 ), "1" ) != 0 ) ) {
+		return;
+	}
+	voiceSilenced[ client ] = ( args.Argv( 2 )[ 0 ] == '1' );
+	common->Printf( "VOICE_MODERATION client=%d muted=%d\n", client, voiceSilenced[ client ] ? 1 : 0 );
+}
+
+/*
+================
+idMultiplayerGame::ServerVoiceStats_f
+================
+*/
+void idMultiplayerGame::ServerVoiceStats_f( const idCmdArgs & ) {
+	if ( !gameLocal.isServer ) {
+		common->Printf( "Usage (server): serverVoiceStats\n" );
+		return;
+	}
+	for ( int client = 0; client < gameLocal.numClients && client < MAX_CLIENTS; ++client ) {
+		oq4voice::AdmissionStats &stats = voiceStats[ client ];
+		if ( !stats.accepted && !stats.rejected ) {
+			continue;
+		}
+		common->Printf(
+			"VOICE_SERVER client=%d generation=%d accepted=%u rejected=%u forwarded=%u refused=%u added_ms=%u max_added_ms=%u interval_max_added_ms=%u baseline_shift_ms=%d\n",
+			client, voiceGeneration[ client ], stats.accepted, stats.rejected, voiceForwarded[ client ], voiceRefused[ client ],
+			stats.lastAdded, stats.maxAdded, stats.intervalMaxAdded, int( stats.BaselineShift( voiceAdmission[ client ] ) ) );
+		stats.intervalMaxAdded = 0;
+	}
+}
+
+/*
+================
+idMultiplayerGame::ReceiveAndForwardVoiceData
+================
+*/
+void idMultiplayerGame::ReceiveAndForwardVoiceData( int clientNum, const idBitMsg &inMsg ) {
+	if ( clientNum < 0 || clientNum >= gameLocal.numClients || clientNum >= MAX_CLIENTS
+			|| !gameLocal.serverInfo.GetBool( "si_voiceChat" ) || voiceSilenced[ clientNum ] ) {
+		return;
+	}
+	if ( inMsg.GetRemainingData() != MAX_VOICE_PACKET_SIZE + 1 ) {
+		return;
+	}
+	const int flags = inMsg.ReadByte();
+	if ( flags < 0 || flags > 1 ) {
+		return;
+	}
+	idEntity *entity = gameLocal.entities[ clientNum ];
+	if ( entity == NULL || !entity->IsType( idPlayer::Type ) || entity->IsType( hhArtificialPlayer::Type ) ) {
+		return;
+	}
+	idPlayer *from = static_cast<idPlayer *>( entity );
+	const idDict *fromInfo = gameLocal.GetUserInfo( clientNum );
+	if ( fromInfo == NULL || !fromInfo->GetBool( "s_voiceChatSend", "1" )
+			|| fromInfo->GetInt( "ui_voiceProtocol", "1" ) != oq4voice::Version ) {
+		return;
+	}
+	const int payloadBytes = inMsg.GetRemainingData();
+	if ( payloadBytes <= 0 || payloadBytes > MAX_VOICE_PACKET_SIZE ) {
+		return;
+	}
+	if ( voiceGeneration[ clientNum ] != gameLocal.spawnIds[ clientNum ] ) {
+		voiceAdmission[ clientNum ] = oq4voice::Admission();
+		voiceStats[ clientNum ] = oq4voice::AdmissionStats();
+		voiceForwarded[ clientNum ] = 0;
+		voiceRefused[ clientNum ] = 0;
+		voiceGeneration[ clientNum ] = gameLocal.spawnIds[ clientNum ];
+	}
+	const uint32_t now = uint32_t( sys->Milliseconds() );
+	const bool admitted = voiceAdmission[ clientNum ].Accept( inMsg.GetReadData(), payloadBytes, now );
+	voiceStats[ clientNum ].Record( voiceAdmission[ clientNum ], inMsg.GetReadData(), payloadBytes, now, admitted );
+	if ( !admitted ) {
+		if ( g_voiceChatDebug.GetInteger() & 2 ) {
+			common->Printf( "VOICE_REJECT client=%d bytes=%d\n", clientNum, payloadBytes );
+		}
+		return;
+	}
+
+	byte buffer[ MAX_VOICE_PACKET_SIZE + 5 ];
+	idBitMsg outMsg;
+	outMsg.Init( buffer, sizeof( buffer ) );
+	outMsg.WriteByte( clientNum );
+	outMsg.WriteLong( gameLocal.spawnIds[ clientNum ] );
+	outMsg.WriteData( inMsg.GetReadData(), payloadBytes );
+
+	const bool echo = ( flags & 1 ) != 0;
+	const bool teamGame = ( gameLocal.gameType == GAME_TDM );
+	for ( int i = 0; i < gameLocal.numClients && i < MAX_CLIENTS; ++i ) {
+		idEntity *toEntity = gameLocal.entities[ i ];
+		if ( toEntity == NULL || !toEntity->IsType( idPlayer::Type ) || toEntity->IsType( hhArtificialPlayer::Type ) ) {
+			continue;
+		}
+		idPlayer *to = static_cast<idPlayer *>( toEntity );
+		const idDict *toInfo = gameLocal.GetUserInfo( i );
+		if ( toInfo == NULL || !toInfo->GetBool( "s_voiceChatReceive", "1" )
+				|| toInfo->GetInt( "ui_voiceProtocol", "1" ) != oq4voice::Version ) {
+			continue;
+		}
+		if ( from->spectating != to->spectating ) {
+			continue;
+		}
+		if ( teamGame && from->team != to->team ) {
+			continue;
+		}
+		if ( from == to && !echo ) {
+			continue;
+		}
+		const bool accepted = networkSystem->ServerSendVoice( i, outMsg );
+		++( accepted ? voiceForwarded[ clientNum ] : voiceRefused[ clientNum ] );
+		if ( g_voiceChatDebug.GetInteger() & 2 ) {
+			common->Printf( "VOICE_FORWARD from=%d to=%d accepted=%d bytes=%d\n", clientNum, i, accepted ? 1 : 0, payloadBytes );
+		}
+	}
+}
+
+/*
+================
+idMultiplayerGame::XmitVoiceData
+================
+*/
+void idMultiplayerGame::XmitVoiceData( void ) {
+	if ( soundSystem == NULL ) {
+		return;
+	}
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	const bool active = gameLocal.isMultiplayer && player != NULL
+		&& gameLocal.serverInfo.GetBool( "si_voiceChat" )
+		&& gameLocal.serverInfo.GetInt( "si_voiceProtocol", "1" ) == oq4voice::Version;
+	const bool pttHeld = player != NULL && ( ( player->usercmd.buttons & BUTTON_VOICECHAT ) != 0 );
+	const bool send = soundSystem->UpdateVoiceChat( active, pttHeld, cvarSystem->GetCVarBool( "s_voiceChatTest" ) );
+
+	if ( mainGui != NULL ) {
+		static const char *statusKeys[] = { "#str_231306", "#str_231302", "#str_231303", "#str_231304", "#str_231305" };
+		mainGui->SetStateFloat( "s_micLevel", soundSystem->GetVoiceLevel() );
+		mainGui->SetStateInt( "voiceCaptureAllowed", cvarSystem->GetCVarBool( "s_voiceChatCapture" ) ? 1 : 0 );
+		const int statusIdx = idMath::ClampInt( 0, 4, cvarSystem->GetCVarInteger( "s_voiceChatStatus" ) );
+		mainGui->SetStateString( "voiceStatusText", common->GetLanguageDict()->GetString( statusKeys[ statusIdx ] ) );
+	}
+	if ( !active ) {
+		return;
+	}
+	const bool receive = cvarSystem->GetCVarBool( "s_voiceChatReceive" );
+	for ( int i = 0; i < gameLocal.numClients && i < MAX_CLIENTS; ++i ) {
+		if ( gameLocal.entities[ i ] == NULL || !receive ) {
+			soundSystem->StopVoiceData( i );
+		}
+	}
+	if ( send && cvarSystem->GetCVarBool( "s_voiceChatSend" ) ) {
+		byte packet[ MAX_VOICE_PACKET_SIZE ];
+		byte buffer[ MAX_VOICE_PACKET_SIZE + 1 ];
+		for ( int i = 0; i < 3; ++i ) {
+			const int count = soundSystem->GetVoiceData( packet, sizeof( packet ) );
+			if ( count <= 0 ) {
+				break;
+			}
+			idBitMsg outMsg;
+			outMsg.Init( buffer, sizeof( buffer ) );
+			outMsg.WriteByte( cvarSystem->GetCVarBool( "s_voiceChatEcho" ) ? 1 : 0 );
+			outMsg.WriteData( packet, count );
+			const bool sent = networkSystem->ClientSendVoice( outMsg );
+			if ( g_voiceChatDebug.GetInteger() & 1 ) {
+				common->Printf( "VOICE_SEND bytes=%d sent=%d\n", count, sent ? 1 : 0 );
+			}
+		}
+	}
+	if ( player->hud != NULL ) {
+		const int transmitSelf = send ? 1 : 0;
+		if ( voiceHudTransmitSelf != transmitSelf ) {
+			player->hud->HandleNamedEvent( transmitSelf ? "show_transmit_self" : "hide_transmit_self" );
+			voiceHudTransmitSelf = transmitSelf;
+		}
+		const int talker = soundSystem->GetVoiceTalker();
+		if ( talker != voiceHudTransmitOther ) {
+			if ( talker >= 0 && talker < gameLocal.numClients && talker < MAX_CLIENTS && gameLocal.entities[ talker ] != NULL
+					&& gameLocal.entities[ talker ]->IsType( idPlayer::Type ) ) {
+				idPlayer *from = static_cast<idPlayer *>( gameLocal.entities[ talker ] );
+				const idDict *info = gameLocal.GetUserInfo( talker );
+				player->hud->SetStateString( "audio_name", info ? info->GetString( "ui_name" ) : "" );
+				player->hud->SetStateInt( "oq4_audio_team", ( gameLocal.gameType == GAME_TDM ) ? from->team : -1 );
+				player->hud->HandleNamedEvent( "show_transmit" );
+			} else {
+				player->hud->HandleNamedEvent( "hide_transmit" );
+			}
+			voiceHudTransmitOther = talker;
+		}
+	}
+}
+
+/*
+================
+idMultiplayerGame::ReceiveAndPlayVoiceData
+================
+*/
+void idMultiplayerGame::ReceiveAndPlayVoiceData( const idBitMsg &inMsg ) {
+	if ( soundSystem == NULL || !gameLocal.serverInfo.GetBool( "si_voiceChat" )
+			|| inMsg.GetRemainingData() != MAX_VOICE_PACKET_SIZE + 5 ) {
+		return;
+	}
+	const int client = inMsg.ReadByte();
+	const int generation = inMsg.ReadLong();
+	idPlayer *local = gameLocal.GetLocalPlayer();
+	if ( local == NULL || client < 0 || client >= gameLocal.numClients || client >= MAX_CLIENTS
+			|| gameLocal.entities[ client ] == NULL || gameLocal.spawnIds[ client ] != generation
+			|| !cvarSystem->GetCVarBool( "s_voiceChatReceive" ) ) {
+		return;
+	}
+	soundSystem->PlayVoiceData( client, generation, inMsg.GetReadData(), inMsg.GetRemainingData() );
 }

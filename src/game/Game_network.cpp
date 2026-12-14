@@ -917,7 +917,16 @@ idGameLocal::ServerProcessReliableMessage
 void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &msg ) {
 	int id;
 
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		Warning( "ServerProcessReliableMessage: invalid clientNum %d", clientNum );
+		return;
+	}
+
 	id = msg.ReadByte();
+	if ( msg.IsReadOverflowed() ) {
+		Warning( "ServerProcessReliableMessage: truncated message from client %d", clientNum );
+		return;
+	}
 	switch( id ) {
 		//HUMANHEAD PCF rww 05/10/06 - "fix" for server-localized join messages (this is dumb).
 		case GAME_RELIABLE_MESSAGE_SPECIAL: {
@@ -973,29 +982,65 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 		}
 #endif
 		case GAME_RELIABLE_MESSAGE_EVENT: {
-			entityNetEvent_t *event;
+			// Per-client flood throttle and total queue cap to prevent remote
+			// DoS / event-queue exhaustion.
+			static const int MAX_CLIENT_EVENTS_PER_SEC = 48;
+			static const int MAX_CLIENT_QUEUED_EVENTS = 128;
+			static int s_eventWindowStart[ MAX_CLIENTS ];
+			static int s_eventWindowCount[ MAX_CLIENTS ];
+			if ( time < s_eventWindowStart[ clientNum ] || time - s_eventWindowStart[ clientNum ] >= 1000 ) {
+				s_eventWindowStart[ clientNum ] = time;
+				s_eventWindowCount[ clientNum ] = 0;
+			}
+			if ( ++s_eventWindowCount[ clientNum ] > MAX_CLIENT_EVENTS_PER_SEC ) {
+				common->DPrintf( "ServerProcessReliableMessage: throttled event flood from client %d\n", clientNum );
+				return;
+			}
+			int queuedCount = 0;
+			for ( entityNetEvent_t *queued = eventQueue.Start(); queued != NULL; queued = queued->next ) {
+				if ( ++queuedCount >= MAX_CLIENT_QUEUED_EVENTS ) {
+					common->DPrintf( "ServerProcessReliableMessage: event queue cap reached for client %d\n", clientNum );
+					return;
+				}
+			}
 
-			// Validate parameters before enqueuing so malformed packets never
-			// leave an uninitialized event in eventQueue.
-			event = eventQueue.Alloc();
-			event->spawnId = msg.ReadBits( 32 );
-			event->event = msg.ReadByte();
-			event->time = msg.ReadLong();
+			const int rawSpawnId = msg.ReadBits( 32 );
+			const int rawEvent = msg.ReadByte();
+			(void)msg.ReadLong(); // ignore client-supplied timestamp; stamp authoritatively below
 #ifdef _HH_NET_EVENT_TYPE_VALIDATION //HUMANHEAD rww
-			event->entTypeId = msg.ReadBits(idClass::GetTypeNumBits());
+			const int rawEntTypeId = msg.ReadBits( idClass::GetTypeNumBits() );
 #endif //HUMANHEAD END
+			const int rawParamsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+			if ( msg.IsReadOverflowed() || rawParamsSize < 0 || rawParamsSize > MAX_EVENT_PARAM_SIZE ) {
+				Warning( "ServerProcessReliableMessage: invalid event header from client %d", clientNum );
+				return;
+			}
 
-			event->paramsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-			if ( event->paramsSize ) {
-				if ( event->paramsSize > MAX_EVENT_PARAM_SIZE || msg.IsOverflowed() ) {
-					NetworkEventWarning( event, "invalid param size" );
+			// Clients may only emit network events for their own player entity.
+			idEntity *senderEnt = entities[ clientNum ];
+			if ( senderEnt == NULL || rawSpawnId != GetSpawnId( senderEnt ) ) {
+				common->DPrintf( "ServerProcessReliableMessage: rejected spoofed event spawnId from client %d\n", clientNum );
+				return;
+			}
+
+			entityNetEvent_t *event = eventQueue.Alloc();
+			event->spawnId = rawSpawnId;
+			event->event = rawEvent;
+			event->time = time;
+#ifdef _HH_NET_EVENT_TYPE_VALIDATION //HUMANHEAD rww
+			event->entTypeId = rawEntTypeId;
+#endif //HUMANHEAD END
+			event->paramsSize = rawParamsSize;
+			if ( event->paramsSize > 0 ) {
+				msg.ReadByteAlign();
+				if ( event->paramsSize > msg.GetRemainingData() ) {
+					NetworkEventWarning( event, "truncated event payload" );
 					eventQueue.Free( event );
 					return;
 				}
-				msg.ReadByteAlign();
 				msg.ReadData( event->paramsBuf, event->paramsSize );
 			}
-			if ( msg.IsOverflowed() ) {
+			if ( msg.IsReadOverflowed() || msg.IsOverflowed() ) {
 				NetworkEventWarning( event, "truncated event message" );
 				eventQueue.Free( event );
 				return;
@@ -1156,6 +1201,19 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 	snapshot->next = clientSnapshots[clientNum];
 	clientSnapshots[clientNum] = snapshot;
 
+	auto freePendingSnapshot = [&]() {
+		if ( clientSnapshots[clientNum] == snapshot ) {
+			clientSnapshots[clientNum] = snapshot->next;
+		}
+		entityState_t *state = snapshot->firstEntityState;
+		while ( state != NULL ) {
+			entityState_t *nextState = state->next;
+			entityStateAllocator.Free( state );
+			state = nextState;
+		}
+		snapshotAllocator.Free( snapshot );
+	};
+
 #if ASYNC_WRITE_TAGS
 	idRandom tagRandom;
 	tagRandom.SetSeed( msg.ReadLong() );
@@ -1165,10 +1223,11 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 	ClientReadUnreliableSnapMessages(clientNum, msg);
 
 	// read all entities from the snapshot
-	for ( i = msg.ReadBits( GENTITYNUM_BITS ); i != ENTITYNUM_NONE && !msg.IsOverflowed(); i = msg.ReadBits( GENTITYNUM_BITS ) ) {
-		if ( i < 0 || i >= MAX_GENTITIES ) {
+	for ( i = msg.ReadBits( GENTITYNUM_BITS ); i != ENTITYNUM_NONE && !msg.IsReadOverflowed() && !msg.IsOverflowed(); i = msg.ReadBits( GENTITYNUM_BITS ) ) {
+		if ( i < 0 || i >= ENTITYNUM_WORLD ) {
 			common->Warning( "ClientReadSnapshot: invalid entity index %d", i );
-			break;
+			freePendingSnapshot();
+			return;
 		}
 
 		base = clientEntityStates[clientNum][i];
@@ -1902,6 +1961,10 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// service any pending events
 	idEvent::ServiceEvents();
+
+	if ( isMultiplayer && isNewFrame ) {
+		mpGame.XmitVoiceData();
+	}
 
 	//HUMANHEAD rww - do this for portals
 	FreePlayerPVS();

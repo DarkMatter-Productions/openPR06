@@ -104,6 +104,10 @@ const idEventDef EV_GetEntitySpawnId( "getEntitySpawnId", "e", 'd' ); //rww
 const idEventDef EV_KillMonsters( "killMonsters", "s" ); // mdl
 const idEventDef EV_SpawnProjectile( "spawnProjectile", "svv"  ); // jsh
 // HUMANHEAD END
+const idEventDef EV_Thread_SetDepthOfField( "setDepthOfField", "fff" );
+const idEventDef EV_Thread_SetDepthOfFieldFocus( "setDepthOfFieldFocus", "Eff" );
+const idEventDef EV_Thread_SetDepthOfFieldLens( "setDepthOfFieldLens", "fff" );
+const idEventDef EV_Thread_ClearDepthOfField( "clearDepthOfField", "f" );
 
 CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_Thread_Execute,				idThread::Event_Execute )
@@ -181,6 +185,10 @@ CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_KillMonsters,					idThread::Event_KillMonsters )		// mdl
 	EVENT( EV_SpawnProjectile,				idThread::Event_SpawnProjectile )	// jsh
 	// HUMANHEAD END
+	EVENT( EV_Thread_SetDepthOfField,		idThread::Event_SetDepthOfField )
+	EVENT( EV_Thread_SetDepthOfFieldFocus,	idThread::Event_SetDepthOfFieldFocus )
+	EVENT( EV_Thread_SetDepthOfFieldLens,	idThread::Event_SetDepthOfFieldLens )
+	EVENT( EV_Thread_ClearDepthOfField,		idThread::Event_ClearDepthOfField )
 	EVENT( EV_Thread_Warning,				idThread::Event_Warning )
 	EVENT( EV_Thread_Error,					idThread::Event_Error )
 	EVENT( EV_Thread_StrLen,				idThread::Event_StrLen )
@@ -2201,3 +2209,22 @@ void idThread::Event_GetEntitySpawnId( idEntity *ent ) {
 	idThread::ReturnInt(gameLocal.GetSpawnId(ent));
 }
 //HUMANHEAD END
+
+#include "../gamesys/ScriptedDepthOfField.h"
+#include "../gamesys/ScriptedDepthOfField.inl"
+
+void idThread::Event_SetDepthOfField( float focusDistance, float fStop, float blendTime ) {
+	ScriptedDepthOfField::Set( focusDistance, "", fStop, blendTime );
+}
+
+void idThread::Event_SetDepthOfFieldFocus( idEntity *focus, float fStop, float blendTime ) {
+	ScriptedDepthOfField::Set( 0.0f, focus != NULL ? focus->GetName() : "", fStop, blendTime );
+}
+
+void idThread::Event_SetDepthOfFieldLens( float focalLength, float focusRange, float maxBlur ) {
+	ScriptedDepthOfField::SetLens( focalLength, focusRange, maxBlur );
+}
+
+void idThread::Event_ClearDepthOfField( float blendTime ) {
+	ScriptedDepthOfField::Clear( blendTime );
+}

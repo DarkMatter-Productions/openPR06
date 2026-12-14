@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "prey_local.h"
+#include "../framework/VRBody.h"
 
 #define WEAPON_DEBUG if(g_debugWeapon.GetBool()) gameLocal.Warning
 
@@ -754,7 +755,8 @@ void hhWeapon::GetVRHold( idVec3 &barrel, idVec3 &grip, bool leftHand ) {
 		}
 		vrHoldGripLeft = vrHoldGrip;
 		if ( !vrHoldNativeLeft ) {
-			vrHoldGripLeft.y = -vrHoldGrip.y;
+			const idVec3 mirrorNormal = VRBody_BarrelNormal( barrel );
+			vrHoldGripLeft = VRBody_MirrorPoint( vrHoldGrip, vec3_origin, mirrorNormal );
 		}
 		gameLocal.DPrintf( "VR hold %s: grip %s\n", weaponDict->GetString( "classname" ), vrHoldGrip.ToString( 1 ) );
 	}
@@ -1976,7 +1978,15 @@ bool hhWeapon::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 	assert(!FLOAT_IS_NAN(cameraShakeOffset.z));
 
 	if( !cameraShakeOffset.Compare(vec3_zero, VECTOR_EPSILON) ) {
-		origin = (bResult) ? cameraShakeOffset + origin : cameraShakeOffset;
+		if ( !g_weaponMuzzleKick.GetBool() ) {
+			return bResult;
+		}
+		const float shakeScale = idMath::ClampFloat( 0.0f, 1.0f, g_screenShake.GetFloat() );
+		if ( shakeScale <= 0.0f ) {
+			return bResult;
+		}
+		const idVec3 scaledShake = cameraShakeOffset * shakeScale;
+		origin = (bResult) ? scaledShake + origin : scaledShake;
 		origin *= GetPhysics()->GetAxis().Transpose();
 		if( !bResult ) { axis = mat3_identity; }
 		return true;

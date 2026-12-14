@@ -171,6 +171,12 @@ hhPlayer::hhPlayer( void ) :
 	vrRoomScaleStepTime	= -1;
 	vrHoverUI			= NULL;
 	vrHoverControl		= 0;
+	VR_TouchReset( vrTouch );
+	vrTouchUI			= NULL;
+	vrTouchHand			= -1;
+	screenTap			= openq4::screentouch::Tap();
+	focusGuiPoint.Zero();
+	focusGuiPointValid	= false;
 	vrModelYaw			= 0.0f;
 	vrModelYawValid		= false;
 	InitWeaponWheel();	// openPR06
@@ -434,6 +440,12 @@ void hhPlayer::Init() {
 	vrRoomScaleStepTime	= -1;
 	vrHoverUI			= NULL;
 	vrHoverControl		= 0;
+	VR_TouchReset( vrTouch );
+	vrTouchUI			= NULL;
+	vrTouchHand			= -1;
+	screenTap			= openq4::screentouch::Tap();
+	focusGuiPoint.Zero();
+	focusGuiPointValid	= false;
 	vrModelYaw			= 0.0f;
 	vrModelYawValid		= false;
 	bInCinematic		= false;	// pdm - our simple cinematic system (position locking)
@@ -707,6 +719,7 @@ void hhPlayer::UpdateHud( idUserInterface *_hud ) {
 	idPlayer *aimed;
 
 	UpdateAimAssist();
+	UpdateControllerState();
 
 	if ( !_hud ) {
 		return;
@@ -714,6 +727,24 @@ void hhPlayer::UpdateHud( idUserInterface *_hud ) {
 
 	if ( entityNumber != gameLocal.localClientNum ) {
 		return;
+	}
+
+	// openPR06: publish touch UI capability flags and accessibility state for HUD/touch overlays
+	if ( gameLocal.isNewFrame ) {
+		const bool weaponActive = weapon.IsValid() && !InVehicle() && !IsDead() && !spectating;
+		const int canReload = ( weaponActive && weapon->ClipSize() > 0 ) ? 1 : 0;
+		const int canZoom = ( weaponActive && weapon->IsType( hhWeaponZoomable::Type ) ) ? 1 : 0;
+		static int publishedTouchReload = -1;
+		static int publishedTouchZoom = -1;
+		if ( canReload != publishedTouchReload ) {
+			publishedTouchReload = canReload;
+			cvarSystem->SetCVarBool( "ui_touchCanReload", canReload != 0 );
+		}
+		if ( canZoom != publishedTouchZoom ) {
+			publishedTouchZoom = canZoom;
+			cvarSystem->SetCVarBool( "ui_touchCanZoom", canZoom != 0 );
+		}
+		_hud->SetStateBool( "reducedFlashing", cvarSystem->GetCVarBool( "ui_reducedFlashing" ) );
 	}
 
 #define PICKUPTIME_FADEIN_START		0
@@ -2150,7 +2181,7 @@ hhPlayer::IsVRHandAiming
 bool hhPlayer::IsVRHandAiming( void ) {
 	vrFrameState_t frame;
 	float trackingYaw;
-	return health > 0 && GetVRView( frame, trackingYaw ) && frame.aimMode == VR_AIM_HAND
+	return !IsDead() && GetVRView( frame, trackingYaw ) && frame.aimMode == VR_AIM_HAND
 		&& frame.aim[ frame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT ].valid;
 }
 
@@ -2169,7 +2200,7 @@ float hhPlayer::VRCrouchLift( const vrFrameState_t &frame ) const {
 	} else if ( EyeHeight() >= pm_normalviewheight.GetFloat() - 0.5f ) {
 		vrButtonCrouch = false;
 	}
-	if ( vrButtonCrouch || health <= 0 || spectating || InVehicle() ) {
+	if ( vrButtonCrouch || IsDead() || spectating || InVehicle() ) {
 		return 0.0f;
 	}
 	const float drop = pm_normalviewheight.GetFloat() - EyeHeight();
@@ -2243,7 +2274,7 @@ shift the tracking origin by what collision actually allowed.
 void hhPlayer::UpdateVRRoomScale( void ) {
 	vrFrameState_t frame;
 	float trackingYaw;
-	if ( gameLocal.isMultiplayer || noclip || spectating || health <= 0 || InVehicle()
+	if ( gameLocal.isMultiplayer || noclip || spectating || IsDead() || InVehicle()
 			|| !GetVRView( frame, trackingYaw ) || !frame.roomScale || !frame.head.valid ) {
 		return;
 	}
@@ -2277,7 +2308,7 @@ void hhPlayer::ReportVRRoomScaleWalk( void ) {
 	if ( !gameLocal.isNewFrame ) {
 		return;
 	}
-	if ( spectating || noclip || health <= 0 || InVehicle() || !GetVRView( frame, trackingYaw ) || !frame.roomScale ) {
+	if ( spectating || noclip || IsDead() || InVehicle() || !GetVRView( frame, trackingYaw ) || !frame.roomScale ) {
 		vrRoomScaleOriginValid = false;
 		vrRoomScaleStepTime = -1;
 		return;
@@ -2341,7 +2372,7 @@ leave the body eye for server-prediction parity while preserving hand direction.
 bool hhPlayer::GetVRHandAim( idVec3 &origin, idMat3 &axis ) {
 	vrFrameState_t frame;
 	float trackingYaw;
-	if ( health <= 0 || !GetVRView( frame, trackingYaw ) || frame.aimMode != VR_AIM_HAND ) {
+	if ( IsDead() || !GetVRView( frame, trackingYaw ) || frame.aimMode != VR_AIM_HAND ) {
 		return false;
 	}
 	vrPose_t pose = frame.aim[ frame.weaponHand == VR_HAND_LEFT ? VR_HAND_LEFT : VR_HAND_RIGHT ];
@@ -2389,7 +2420,7 @@ carries the eyes (hhPlayerView::VRView).
 bool hhPlayer::GetVRWeaponTransform( idVec3 &origin, idMat3 &axis ) {
 	vrFrameState_t frame;
 	float trackingYaw;
-	if ( health <= 0 || !weapon.IsValid() || !GetVRView( frame, trackingYaw ) || frame.aimMode != VR_AIM_HAND ) {
+	if ( IsDead() || !weapon.IsValid() || !GetVRView( frame, trackingYaw ) || frame.aimMode != VR_AIM_HAND ) {
 		return false;
 	}
 	idVec3 barrel;
@@ -2465,15 +2496,359 @@ while a stick moves), evaluated in Prey's gravity frame.
 ================
 */
 static openq4::AimAssistTrack preyAimAssistTrack;
+static idMat3 preyAimAssistLastEyeAxis = mat3_identity;
+static bool preyAimAssistEyeAxisValid = false;
 static float preyAimAssistPublishedSlow = 1.0f;
 static float preyAimAssistPublishedYaw = 0.0f;
 static float preyAimAssistPublishedPitch = 0.0f;
+static int preyPublishedZoomedSlow = -1;
 
 void Player_ResetAimAssist( void ) {
 	preyAimAssistTrack = openq4::AimAssistTrack();
+	preyAimAssistLastEyeAxis.Identity();
+	preyAimAssistEyeAxisValid = false;
 	preyAimAssistPublishedSlow = 1.0f;
 	preyAimAssistPublishedYaw = 0.0f;
 	preyAimAssistPublishedPitch = 0.0f;
+	preyPublishedZoomedSlow = 0;
+	pm_isZoomed.SetInteger( 0 );
+}
+
+/*
+================
+hhPlayer::UpdateControllerState
+
+openPR06: DualSense adaptive trigger feel, health/spirit bar & TDM team lightbar.
+================
+*/
+void hhPlayer::UpdateControllerState( void ) const {
+	if ( gameLocal.GetLocalPlayer() != this || !gameLocal.isNewFrame ) {
+		return;
+	}
+	int feel = CONTROLLER_FEEL_NONE;
+	if ( !spectating && !IsDead() ) {
+		if ( InVehicle() ) {
+			feel = CONTROLLER_FEEL_HEAVY;
+		} else if ( currentWeapon >= 0 ) {
+			static char classifiedName[ 64 ] = "";
+			static int classifiedFeel = CONTROLLER_FEEL_NONE;
+			const char *name = GetWeaponName( currentWeapon );
+			if ( name == NULL ) {
+				name = "";
+			}
+			if ( idStr::Cmp( name, classifiedName ) != 0 ) {
+				idStr weaponName = name;
+				weaponName.ToLower();
+				if ( weaponName.Length() == 0 ) {
+					classifiedFeel = CONTROLLER_FEEL_NONE;
+				} else if ( weaponName.Find( "soulstripper" ) >= 0 || weaponName.Find( "acid" ) >= 0 ) {
+					classifiedFeel = CONTROLLER_FEEL_BEAM;
+				} else if ( weaponName.Find( "crawler" ) >= 0 || weaponName.Find( "autocannon" ) >= 0
+						|| weaponName.Find( "rocket" ) >= 0 ) {
+					classifiedFeel = CONTROLLER_FEEL_HEAVY;
+				} else {
+					classifiedFeel = CONTROLLER_FEEL_LIGHT;
+				}
+				idStr::Copynz( classifiedName, name, sizeof( classifiedName ) );
+			}
+			feel = classifiedFeel;
+		}
+	}
+	int lightHealth = -1;
+	if ( !gameLocal.isMultiplayer ) {
+		if ( IsDeathWalking() ) {
+			const ammo_t spiritAmmo = idWeapon::GetAmmoNumForName( "ammo_spiritpower" );
+			const int maxSpirit = Max( 1, inventory.maxSpirit );
+			lightHealth = idMath::ClampInt( 0, 100, ( inventory.ammo[ spiritAmmo ] * 100 ) / maxSpirit );
+		} else {
+			lightHealth = idMath::ClampInt( 0, 100, health );
+		}
+	}
+	const bool teamMatch = gameLocal.isMultiplayer && gameLocal.gameType == GAME_TDM;
+	sys->ControllerSetPlayerState( feel, lightHealth, ( teamMatch && !spectating ) ? team : -1 );
+}
+
+/*
+================
+hhPlayer::GetFocusGuiPoint
+================
+*/
+bool hhPlayer::GetFocusGuiPoint( idVec3 &point ) const {
+	if ( !focusGuiPointValid || focusGUIent == NULL || focusUI == NULL ) {
+		return false;
+	}
+	point = focusGuiPoint;
+	return true;
+}
+
+/*
+================
+hhPlayer::GetVRHeadOrigin
+================
+*/
+bool hhPlayer::GetVRHeadOrigin( idVec3 &origin ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( !GetVRView( frame, trackingYaw ) || !frame.head.valid ) {
+		return false;
+	}
+	const idMat3 eyeAxis = GetEyeAxis();
+	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
+	origin = GetEyePosition() + eyeAxis[2] * VRCrouchLift( frame ) + ( frame.head.origin + VR_HeadOffsetCorrection( frame ) ) * tracking;
+	return true;
+}
+
+/*
+================
+hhPlayer::GetVRFingertip
+================
+*/
+bool hhPlayer::GetVRFingertip( int hand, idVec3 &tip, idVec3 &pointing ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( hand < 0 || hand >= VR_NUM_HANDS || !GetVRView( frame, trackingYaw ) || frame.unitsPerMetre <= 0.0f ) {
+		return false;
+	}
+	const vrPose_t &grip = frame.grip[ hand ];
+	const vrPose_t &aim = frame.aim[ hand ];
+	if ( !grip.valid || !aim.valid ) {
+		return false;
+	}
+	const idMat3 eyeAxis = GetEyeAxis();
+	const idMat3 tracking = VR_TrackingAxis( trackingYaw ) * eyeAxis;
+	const idVec3 trackingOrigin = GetEyePosition() + eyeAxis[2] * VRCrouchLift( frame );
+	const idVec3 correction = VR_HeadOffsetCorrection( frame );
+	const idVec3 gripWorld = trackingOrigin + ( grip.origin + correction ) * tracking;
+	pointing = ( aim.axis * tracking )[0];
+	tip = gripWorld + pointing * ( VR_FINGERTIP_REACH * frame.unitsPerMetre );
+	return true;
+}
+
+/*
+================
+hhPlayer::FindVRTouch
+================
+*/
+bool hhPlayer::FindVRTouch( idVec3 &start, idVec3 &end, float &distance, int &hand, idEntity *&screen ) {
+	vrFrameState_t frame;
+	float trackingYaw;
+	if ( gameLocal.isMultiplayer || !GetVRView( frame, trackingYaw ) || frame.unitsPerMetre <= 0.0f || gameRenderWorld == NULL ) {
+		return false;
+	}
+	const float unitsPerMetre = frame.unitsPerMetre;
+	const float reach = ( VR_TOUCH_HOVER + 0.04f ) * unitsPerMetre;
+	idVec3 head;
+	const bool headKnown = GetVRHeadOrigin( head );
+	bool found = false;
+	float nearest = idMath::INFINITY;
+
+	for ( int h = 0; h < VR_NUM_HANDS; ++h ) {
+		idVec3 tip;
+		idVec3 pointing;
+		if ( !GetVRFingertip( h, tip, pointing ) ) {
+			continue;
+		}
+		idBounds bounds( tip );
+		bounds.ExpandSelf( reach );
+		idClipModel *clipModels[ 64 ];
+		const int count = gameLocal.clip.ClipModelsTouchingBounds( bounds, -1, clipModels, 64 );
+		for ( int i = 0; i < count; ++i ) {
+			idEntity *ent = clipModels[ i ]->GetEntity();
+			if ( ent == NULL || ent == this || ent->IsHidden() || ent->GetModelDefHandle() < 0
+					|| ent->spawnArgs.GetBool( "inv_item" ) ) {
+				continue;
+			}
+			const renderEntity_t *renderEnt = ent->GetRenderEntity();
+			int interactiveMask = 0;
+			if ( renderEnt != NULL ) {
+				for ( int ix = 0; ix < MAX_RENDERENTITY_GUI; ++ix ) {
+					if ( renderEnt->gui[ ix ] != NULL && renderEnt->gui[ ix ]->IsInteractive() ) {
+						interactiveMask |= ( 1 << ix );
+					}
+				}
+			}
+			if ( interactiveMask == 0 ) {
+				continue;
+			}
+			const qhandle_t handle = ent->GetModelDefHandle();
+			idVec3 directions[ 2 ];
+			int numDirections = 0;
+			directions[ numDirections++ ] = pointing;
+			if ( headKnown ) {
+				idVec3 fromHead = tip - head;
+				if ( fromHead.Normalize() > 0.0f ) {
+					directions[ numDirections++ ] = fromHead;
+				}
+			}
+			for ( int d = 0; d < numDirections; ++d ) {
+				const idVec3 &dir = directions[ d ];
+				const guiPoint_t centre = gameRenderWorld->GuiTrace( handle, tip - dir * reach, tip + dir * reach, interactiveMask );
+				if ( centre.x == -1 || centre.guiId < 1 || centre.guiId > MAX_RENDERENTITY_GUI ) {
+					continue;
+				}
+				idUserInterface *ui = renderEnt->gui[ centre.guiId - 1 ];
+				if ( ui == NULL || !ui->IsInteractive() ) {
+					continue;
+				}
+				idVec3 across;
+				idVec3 up;
+				dir.OrthogonalBasis( across, up );
+				const float spread = 0.5f;
+				guiPoint_t side = gameRenderWorld->GuiTrace( handle, tip + across * spread - dir * reach, tip + across * spread + dir * reach, interactiveMask );
+				float sideSign = 1.0f;
+				if ( side.x == -1 || side.guiId != centre.guiId ) {
+					side = gameRenderWorld->GuiTrace( handle, tip - across * spread - dir * reach, tip - across * spread + dir * reach, interactiveMask );
+					sideSign = -1.0f;
+				}
+				guiPoint_t above = gameRenderWorld->GuiTrace( handle, tip + up * spread - dir * reach, tip + up * spread + dir * reach, interactiveMask );
+				float upSign = 1.0f;
+				if ( above.x == -1 || above.guiId != centre.guiId ) {
+					above = gameRenderWorld->GuiTrace( handle, tip - up * spread - dir * reach, tip - up * spread + dir * reach, interactiveMask );
+					upSign = -1.0f;
+				}
+				if ( side.x == -1 || side.guiId != centre.guiId || above.x == -1 || above.guiId != centre.guiId ) {
+					continue;
+				}
+				const idVec3 hit = tip + dir * ( reach * ( 2.0f * centre.frac - 1.0f ) );
+				const idVec3 hitSide = tip + across * ( spread * sideSign ) + dir * ( reach * ( 2.0f * side.frac - 1.0f ) );
+				const idVec3 hitAbove = tip + up * ( spread * upSign ) + dir * ( reach * ( 2.0f * above.frac - 1.0f ) );
+				idVec3 normal = ( hitSide - hit ).Cross( hitAbove - hit );
+				if ( normal.Normalize() <= 0.0f ) {
+					continue;
+				}
+				if ( normal * dir > 0.0f ) {
+					normal = -normal;
+				}
+				if ( -( normal * dir ) < 0.2f ) {
+					continue;
+				}
+				const float metres = ( ( tip - hit ) * normal ) / unitsPerMetre;
+				if ( !VR_TouchInRange( metres ) ) {
+					continue;
+				}
+				trace_t occlusion;
+				const idVec3 eyeStart = headKnown ? head : GetEyePosition();
+				gameLocal.clip.TracePoint( occlusion, eyeStart, hit + normal * 1.0f, MASK_SOLID, this );
+				if ( occlusion.fraction < 1.0f && occlusion.c.entityNum != ent->entityNumber ) {
+					continue;
+				}
+				const idVec3 rayStart = tip + normal * reach;
+				const idVec3 rayEnd = tip - normal * reach;
+				const guiPoint_t under = gameRenderWorld->GuiTrace( handle, rayStart, rayEnd, interactiveMask );
+				if ( under.x == -1 || under.guiId != centre.guiId ) {
+					continue;
+				}
+				if ( idMath::Fabs( metres ) < nearest ) {
+					nearest = idMath::Fabs( metres );
+					found = true;
+					start = rayStart;
+					end = rayEnd;
+					distance = metres;
+					hand = h;
+					screen = ent;
+				}
+				break;
+			}
+		}
+	}
+	return found;
+}
+
+/*
+================
+hhPlayer::UpdateVRTouchPress
+================
+*/
+void hhPlayer::UpdateVRTouchPress( bool touching, float distance, int hand ) {
+	idUserInterface *ui = touching ? focusUI : NULL;
+	if ( ui != vrTouchUI || ( ui != NULL && hand != vrTouchHand ) ) {
+		if ( vrTouch.pressed ) {
+			const char *command = NULL;
+			if ( vrTouchUI != NULL && vrTouchUI == focusUI ) {
+				sysEvent_t ev = sys->GenerateMouseButtonEvent( 1, false );
+				command = focusUI->HandleEvent( &ev, gameLocal.time );
+			}
+			if ( command != NULL && command[0] != '\0' ) {
+				HandleGuiCommands( focusGUIent != NULL ? focusGUIent : this, command );
+			}
+		}
+		const int releasedMsec = vrTouch.pressed ? sys->Milliseconds() : vrTouch.releasedMsec;
+		VR_TouchReset( vrTouch );
+		vrTouch.releasedMsec = releasedMsec;
+		vrTouchUI = ui;
+		vrTouchHand = ui != NULL ? hand : -1;
+	}
+	if ( ui == NULL ) {
+		return;
+	}
+	const vrTouchEvent_t event = VR_TouchStep( vrTouch, true, distance, sys->Milliseconds() );
+	if ( event == VR_TOUCH_NONE ) {
+		return;
+	}
+	sysEvent_t ev = sys->GenerateMouseButtonEvent( 1, event == VR_TOUCH_DOWN );
+	bool updateVisuals = false;
+	const char *command = ui->HandleEvent( &ev, gameLocal.time, &updateVisuals );
+	if ( updateVisuals && focusGUIent != NULL ) {
+		focusGUIent->UpdateVisuals();
+	}
+	if ( event == VR_TOUCH_DOWN && vrSystem != NULL && cvarSystem->GetCVarBool( "vr_menuHaptics" ) ) {
+		vrSystem->Vibrate( hand, 0.5f, 25 );
+	}
+	if ( command != NULL && command[0] != '\0' ) {
+		HandleGuiCommands( focusGUIent != NULL ? focusGUIent : this, command );
+	}
+}
+
+/*
+================
+hhPlayer::AimScreenTap
+
+openPR06: touch-screen world-console tap evaluated in Prey's gravity frame.
+================
+*/
+bool hhPlayer::AimScreenTap( const idVec3 &start, idVec3 &end ) {
+	openq4::screentouch::Take( screenTap, cvarSystem->GetCVarInteger( "in_touchTapSeq" ),
+		cvarSystem->GetCVarFloat( "in_touchTapX" ), cvarSystem->GetCVarFloat( "in_touchTapY" ) );
+	if ( !screenTap.aiming ) {
+		return false;
+	}
+	const idMat3 worldViewAxis = untransformedViewAngles.ToMat3() * GetEyeAxis();
+	const idVec3 forward = worldViewAxis[0];
+	const idVec3 right = -worldViewAxis[1];
+	const idVec3 up = worldViewAxis[2];
+	float fovX = 90.0f;
+	float fovY = 90.0f;
+	gameLocal.CalcFov( CalcFov( true ), fovX, fovY );
+	idVec3 dir;
+	openq4::screentouch::RayDirection( forward.ToFloatPtr(), right.ToFloatPtr(), up.ToFloatPtr(), fovX, fovY,
+		screenTap.ndcX, screenTap.ndcY, dir.ToFloatPtr() );
+	end = start + dir * 768.0f;
+	return true;
+}
+
+/*
+================
+hhPlayer::UpdateScreenTapPress
+================
+*/
+void hhPlayer::UpdateScreenTapPress( bool focused ) {
+	if ( screenTap.down && !focused ) {
+		openq4::screentouch::Cancel( screenTap );
+		return;
+	}
+	const openq4::screentouch::Step step = openq4::screentouch::Advance( screenTap, focused );
+	if ( step == openq4::screentouch::STEP_NONE || focusUI == NULL ) {
+		return;
+	}
+	sysEvent_t ev = sys->GenerateMouseButtonEvent( 1, step == openq4::screentouch::STEP_DOWN );
+	bool updateVisuals = false;
+	const char *command = focusUI->HandleEvent( &ev, gameLocal.time, &updateVisuals );
+	if ( updateVisuals && focusGUIent != NULL ) {
+		focusGUIent->UpdateVisuals();
+	}
+	if ( command != NULL && command[0] != '\0' ) {
+		HandleGuiCommands( focusGUIent != NULL ? focusGUIent : this, command );
+	}
 }
 
 void hhPlayer::UpdateAimAssist( void ) {
@@ -2497,9 +2872,20 @@ void hhPlayer::UpdateAimAssist( void ) {
 	int targetNumber = -1;
 	float targetYaw = 0.0f, targetPitch = 0.0f;
 
-	if ( level.range > 0.0f && !spectating && !IsDead() && !InVehicle() ) {
+	const idMat3 eyeAxis = GetEyeAxis();
+	if ( preyAimAssistEyeAxisValid ) {
+		if ( ( eyeAxis[0] * preyAimAssistLastEyeAxis[0] ) < 0.985f
+				|| ( eyeAxis[2] * preyAimAssistLastEyeAxis[2] ) < 0.985f ) {
+			// Wallwalk or gravity flip rotated our local reference frame; drop stale delta tracking
+			preyAimAssistTrack = openq4::AimAssistTrack();
+		}
+	}
+	preyAimAssistLastEyeAxis = eyeAxis;
+	preyAimAssistEyeAxisValid = true;
+
+	if ( level.range > 0.0f && !spectating && !IsDead() && !InVehicle()
+			&& !gameLocal.inCinematic && !bFrozen && !bPossessed && !ActiveGui() ) {
 		const idVec3 eye = GetEyePosition();
-		const idMat3 eyeAxis = GetEyeAxis();
 		const idVec3 forward = ( untransformedViewAngles.ToMat3() * eyeAxis )[0];
 		idEntity *best = NULL;
 		idVec3 bestCenter = vec3_origin;
@@ -2507,27 +2893,38 @@ void hhPlayer::UpdateAimAssist( void ) {
 		float bestScore = idMath::INFINITY;
 
 		auto considerEntity = [&]( idEntity *ent ) {
-			if ( ent == NULL || ent == this || ent->health <= 0 || ent->IsHidden() || !ent->IsType( idActor::Type ) ) {
+			if ( ent == NULL || ent == this || ent->IsHidden() ) {
 				return;
 			}
-			if ( ent->IsType( hhSpiritProxy::Type ) ) {
-				return;
-			}
-			idActor *actor = static_cast<idActor *>( ent );
+			idEntity *targetEnt = ent;
 			if ( ent->IsType( idPlayer::Type ) ) {
 				idPlayer *otherPlayer = static_cast<idPlayer *>( ent );
-				if ( !gameLocal.isMultiplayer || otherPlayer->spectating || ( gameLocal.gameType == GAME_TDM && otherPlayer->team == team ) ) {
+				if ( !gameLocal.isMultiplayer || otherPlayer->spectating || otherPlayer->health <= 0
+						|| ( gameLocal.gameType == GAME_TDM && otherPlayer->team == team ) ) {
 					return;
 				}
-			} else {
+				if ( otherPlayer->InVehicle() && otherPlayer->GetVehicleInterface() != NULL
+						&& otherPlayer->GetVehicleInterface()->GetVehicle() != NULL ) {
+					targetEnt = otherPlayer->GetVehicleInterface()->GetVehicle();
+				}
+			} else if ( ent->IsType( idActor::Type ) ) {
+				if ( ent->health <= 0 || !ent->fl.takedamage || ent->IsType( hhSpiritProxy::Type ) ) {
+					return;
+				}
+				idActor *actor = static_cast<idActor *>( ent );
 				if ( actor->team == team ) {
 					return;
 				}
-				if ( ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->GetTalkState() >= TALK_OK ) {
-					return;
+				if ( ent->IsType( idAI::Type ) ) {
+					idAI *ai = static_cast<idAI *>( ent );
+					if ( ai->GetTalkState() >= TALK_OK ) {
+						return;
+					}
 				}
+			} else {
+				return;
 			}
-			const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+			const idBounds &bounds = targetEnt->GetPhysics()->GetAbsBounds();
 			const idVec3 center = bounds.GetCenter();
 			idVec3 toTarget = center - eye;
 			const float distance = toTarget.Normalize();
@@ -2549,7 +2946,7 @@ void hhPlayer::UpdateAimAssist( void ) {
 			const float score = target.offset - target.radius;
 			if ( score < bestScore ) {
 				bestScore = score;
-				best = ent;
+				best = targetEnt;
 				bestCenter = center;
 				bestTarget = target;
 			}
@@ -2597,6 +2994,17 @@ void hhPlayer::UpdateAimAssist( void ) {
 	if ( follow.pitch != preyAimAssistPublishedPitch ) {
 		preyAimAssistPublishedPitch = follow.pitch;
 		cvarSystem->SetCVarFloat( "in_aimAssistPitch", follow.pitch );
+	}
+
+	// Publish scoped look sensitivity percent for engine UsercmdGen zoom scaling.
+	idEntity *zoomWeaponEnt = weapon.GetEntity();
+	const bool isZoomed = !spectating && !IsDead() && !InVehicle()
+		&& zoomWeaponEnt != NULL && zoomWeaponEnt->IsType( hhWeaponZoomable::Type )
+		&& static_cast<hhWeaponZoomable *>( zoomWeaponEnt )->IsZoomed();
+	const int zoomedSlow = isZoomed ? pm_zoomedSlow.GetInteger() : 0;
+	if ( zoomedSlow != preyPublishedZoomedSlow ) {
+		preyPublishedZoomedSlow = zoomedSlow;
+		pm_isZoomed.SetInteger( zoomedSlow );
 	}
 }
 
@@ -2668,6 +3076,9 @@ void hhPlayer::UpdateFocus( void ) {
 
 	// don't let spectators interact with GUIs
 	if ( spectating ) {
+		focusGuiPointValid = false;
+		UpdateVRTouchPress( false, 0.0f, -1 );
+		UpdateScreenTapPress( false );
 		return;
 	}
 
@@ -2696,6 +3107,19 @@ void hhPlayer::UpdateFocus( void ) {
 	}
 
 	end = start + viewDir * 70.0f;	// was 50, doom=80
+
+	// openPR06: VR fingertip touch (VR-09) and touch-screen world console tap
+	idVec3 touchStart, touchEnd;
+	float touchDistance = 0.0f;
+	int touchHand = -1;
+	idEntity *touchScreen = NULL;
+	const bool touching = !gameLocal.isMultiplayer && FindVRTouch( touchStart, touchEnd, touchDistance, touchHand, touchScreen );
+	const bool screenTapping = !touching && !gameLocal.isMultiplayer && AimScreenTap( start, end );
+	if ( touching ) {
+		start = touchStart;
+		end = touchEnd;
+		vrFocusHand = touchHand;
+	}
 
 	// HUMANHEAD pdm: Changed aim logic a bit
 	// player identification -> names to the hud
@@ -2729,11 +3153,15 @@ void hhPlayer::UpdateFocus( void ) {
 
 	// no pretense at sorting here, just assume that there will only be one active
 	// gui within range along the trace
+	bool focusedGuiThisTic = false;
 	for ( i = 0; i < listedClipModels; i++ ) {
 		clip = clipModelList[ i ];
 		ent = clip->GetEntity();
 
-		if ( ent->IsHidden() ) {
+		if ( ent == NULL || ent->IsHidden() ) {
+			continue;
+		}
+		if ( touching && ent != touchScreen ) {
 			continue;
 		}
 
@@ -2832,6 +3260,9 @@ void hhPlayer::UpdateFocus( void ) {
 			command = focusUI->HandleEvent( &ev, gameLocal.time );
 			HandleGuiCommands( focusGUIent, command );
 			focusTime = gameLocal.time + FOCUS_GUI_TIME;
+			focusGuiPoint = start + ( end - start ) * pt.frac;
+			focusGuiPointValid = true;
+			focusedGuiThisTic = true;
 			break;
 		}
 	}
@@ -2844,13 +3275,18 @@ void hhPlayer::UpdateFocus( void ) {
 		}
 		UpdateVRGuiHover( focusUI, vrFocusHand );
 	} else if ( oldFocus && oldUI ) {
+		focusGuiPointValid = false;
 		command = oldUI->Activate( false, gameLocal.time );
 		HandleGuiCommands( oldFocus, command );
 		//StartSound( "snd_guiexit", SND_CHANNEL_ANY, 0, false, NULL );
 		UpdateVRGuiHover( NULL, vrFocusHand );
 	} else {
+		focusGuiPointValid = false;
 		UpdateVRGuiHover( NULL, vrFocusHand );
 	}
+
+	UpdateScreenTapPress( screenTapping && focusedGuiThisTic && focusGUIent != NULL && focusUI != NULL );
+	UpdateVRTouchPress( touching && focusedGuiThisTic && focusGUIent == touchScreen && focusUI != NULL, touchDistance, touchHand );
 }
 
 
@@ -4677,12 +5113,15 @@ void hhPlayer::StartSpiritWalk( const bool bThrust, bool force ) {
 		SetSkinByName( spawnArgs.GetString("skin_Spiritwalk") );
 		SetShaderParm( SHADERPARM_TIMEOFFSET, 1.0f ); // TEMP: cjr - Required by the forcefield material.  Can remove when a proper spiritwalk texture is made
 
-		// Spawn in a flash
-		GetViewPos( origin, axis );
-		fxInfo.SetEntity( this );
-		fxInfo.RemoveWhenDone( true );
-		fxInfo.SetBindBone( "origin" );
-		BroadcastFxInfoPrefixed( "fx_spiritWalkFlash", origin, axis, &fxInfo );
+		// Spawn in a flash (suppressed locally when ui_reducedFlashing is enabled)
+		if ( gameLocal.isMultiplayer || !cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ) {
+			GetViewPos( origin, axis );
+			fxInfo.SetEntity( this );
+			fxInfo.RemoveWhenDone( true );
+			fxInfo.SetBindBone( "origin" );
+			BroadcastFxInfoPrefixed( "fx_spiritWalkFlash", origin, axis, &fxInfo );
+		}
+		VRVibrate( true, true, 0.25f, 80 );
 
 		// Thrust the player backwards out of the body
 		if ( bThrust ) {
@@ -4748,12 +5187,15 @@ void hhPlayer::StopSpiritWalk(bool forceAllowance) {
 		}
 		buttonMask |= BUTTON_ATTACK;	//HUMANHEAD bjk
 
-		// Spawn in a flash
-		GetViewPos( origin, axis );
-		fxInfo.SetEntity( this );
-		fxInfo.RemoveWhenDone( true );
-		fxInfo.SetBindBone( "origin" );
-		BroadcastFxInfoPrefixed( "fx_spiritWalkFlash", origin, axis, &fxInfo );
+		// Spawn in a flash (suppressed locally when ui_reducedFlashing is enabled)
+		if ( gameLocal.isMultiplayer || !cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ) {
+			GetViewPos( origin, axis );
+			fxInfo.SetEntity( this );
+			fxInfo.RemoveWhenDone( true );
+			fxInfo.SetBindBone( "origin" );
+			BroadcastFxInfoPrefixed( "fx_spiritWalkFlash", origin, axis, &fxInfo );
+		}
+		VRVibrate( true, true, 0.22f, 65 );
 	}
 }
 
@@ -5253,7 +5695,8 @@ void hhPlayer::Event_PrepareForDeathWorld() {
 	}
 
 	possessionFOV += spawnArgs.GetFloat( "deathWalkFOVChange", "3.0" );
-	playerView.SetViewOverlayColor( idVec4( 1.0f, 1.0f, 1.0f, deathWalkFlash ) );
+	const float flashAlpha = cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ? deathWalkFlash * 0.45f : deathWalkFlash;
+	playerView.SetViewOverlayColor( idVec4( 1.0f, 1.0f, 1.0f, flashAlpha ) );
 }
 
 //=============================================================================
@@ -5318,6 +5761,7 @@ void hhPlayer::Event_EnterDeathWorld() {
 
 	// Allow collisions again now that we're in the death world
 	bInDeathwalkTransition = false;
+	VRVibrate( true, true, 0.35f, 110 );
 	Show(); // The player is visible in deathmode
 
 	// Reset the player's health and spirit power
@@ -5549,6 +5993,7 @@ void hhPlayer::Resurrect( void ) {
 	// bg: Visual effect for returning from DeathWalk uses landing camera movement.
 	landChange = -10;
 	landTime = gameLocal.time;
+	VRVibrate( true, true, 0.45f, 130 );
 
 	//rww - deactivate dw portal and remove cam target
 	idEntity *dwPortal = gameLocal.FindEntity( "dw_deathPortal" );
@@ -6309,6 +6754,13 @@ void hhPlayer::TeleportNoKillBox( const idVec3& origin, const idMat3& bboxAxis, 
 	ProcessEvent( &EV_ResetGravity ); // Guarantee that gravity is instantly reset after this teleport
 
 	EnableIK();
+
+	vrRoomScaleOriginValid = false;
+	vrModelYawValid = false;
+	playerView.ResetVRComfort();
+	if ( gameLocal.GetLocalPlayer() == this ) {
+		Player_ResetAimAssist();
+	}
 }
 
 /*
@@ -6466,6 +6918,13 @@ void hhPlayer::Portalled( idEntity *portal ) {
 		msg.WriteBits(gameLocal.GetSpawnId(portal), 32);
 		ServerSendEvent(EVENT_PORTALLED, &msg, false, -1, -1, true); //only send it to the client who portalled
 	}
+	vrRoomScaleOriginValid = false;
+	vrModelYawValid = false;
+	playerView.ResetVRComfort();
+	if ( gameLocal.GetLocalPlayer() == this ) {
+		Player_ResetAimAssist();
+	}
+	VRVibrate( true, true, 0.30f, 75 );
 }
 
 /*
@@ -7664,7 +8123,8 @@ void hhPlayer::Event_ResurrectScreenFade() {
 	}
 
 	possessionFOV += spawnArgs.GetFloat( "resurrectFOVChange", "1.0" );
-	playerView.SetViewOverlayColor( idVec4( 1.0f, 1.0f, 1.0f, deathWalkFlash ) );
+	const float flashAlpha = cvarSystem->GetCVarBool( "ui_reducedFlashing" ) ? deathWalkFlash * 0.45f : deathWalkFlash;
+	playerView.SetViewOverlayColor( idVec4( 1.0f, 1.0f, 1.0f, flashAlpha ) );
 }
 
 //=============================================================================
@@ -8042,7 +8502,13 @@ void hhPlayer::Restore( idRestoreGame *savefile ) {
 		lighterHandle = gameRenderWorld->AddLightDef( &lighter );
 	}
 
-	// openPR06: the weapon wheel is never saved; a restored game starts with it shut
+	// openPR06: the weapon wheel and runtime touch/focus state are never saved
+	VR_TouchReset( vrTouch );
+	vrTouchUI = NULL;
+	vrTouchHand = -1;
+	screenTap = openq4::screentouch::Tap();
+	focusGuiPoint.Zero();
+	focusGuiPointValid = false;
 	ResetWeaponWheel( true );
 }
 
@@ -8533,7 +8999,13 @@ bool hhArtificialPlayer::BotCanSee( const hhPlayer *player, float &distance, flo
 		return false;
 	}
 
-	idVec3 direction = player->GetEyePosition() - GetEyePosition();
+	const hhVehicle *targetVehicle = ( player->InVehicle() && player->GetVehicleInterface() != NULL )
+		? player->GetVehicleInterface()->GetVehicle() : NULL;
+	const idVec3 targetPos = targetVehicle != NULL
+		? targetVehicle->GetPhysics()->GetAbsBounds().GetCenter()
+		: player->GetEyePosition();
+
+	idVec3 direction = targetPos - GetEyePosition();
 	distance = direction.Normalize();
 	if ( distance > botTraits.sightRange ) {
 		return false;
@@ -8549,9 +9021,10 @@ bool hhArtificialPlayer::BotCanSee( const hhPlayer *player, float &distance, flo
 	}
 
 	trace_t trace;
-	gameLocal.clip.TracePoint( trace, GetEyePosition(), player->GetEyePosition(),
+	gameLocal.clip.TracePoint( trace, GetEyePosition(), targetPos,
 		GetPhysics()->GetClipMask(), this );
-	return trace.fraction >= 1.0f || trace.c.entityNum == player->entityNumber;
+	return trace.fraction >= 1.0f || trace.c.entityNum == player->entityNumber
+		|| ( targetVehicle != NULL && trace.c.entityNum == targetVehicle->entityNumber );
 }
 
 hhPlayer *hhArtificialPlayer::FindBotEnemy( bool &visible, float &distance ) {
@@ -8669,32 +9142,110 @@ hhPlayer *hhArtificialPlayer::FindBotEnemy( bool &visible, float &distance ) {
 	return NULL;
 }
 
+struct botWeaponMeta_t {
+	const char *token;
+	float idealRange;
+	bool splash;
+};
+
+static const botWeaponMeta_t BOT_WEAPON_META[] = {
+	{ "wrench",			80.0f,		false },
+	{ "crawler",		420.0f,		true },
+	{ "soulstripper",	520.0f,		false },
+	{ "acid",			460.0f,		false },
+	{ "hiderweapon",	650.0f,		false },
+	{ "autocannon",		700.0f,		false },
+	{ "rocket",			850.0f,		true },
+	{ "rifle",			950.0f,		false },
+	{ "bow",			1200.0f,	false }
+};
+
+static const botWeaponMeta_t *BotLookupWeaponMeta( const char *weaponName ) {
+	if ( !weaponName || !weaponName[0] ) {
+		return NULL;
+	}
+	for ( int i = 0; i < (int)( sizeof( BOT_WEAPON_META ) / sizeof( BOT_WEAPON_META[0] ) ); ++i ) {
+		if ( idStr::FindText( weaponName, BOT_WEAPON_META[i].token, false ) >= 0 ) {
+			return &BOT_WEAPON_META[i];
+		}
+	}
+	return NULL;
+}
+
 float hhArtificialPlayer::BotWeaponRangeScore( const char *weaponName, float distance ) const {
 	if ( !weaponName || !weaponName[0] ) {
 		return 0.0f;
 	}
-	idStr name = weaponName;
-	name.ToLower();
-	float idealRange = 600.0f;
-	if ( name.Find( "wrench" ) >= 0 ) {
-		idealRange = 80.0f;
-	} else if ( name.Find( "crawler" ) >= 0 ) {
-		idealRange = 420.0f;
-	} else if ( name.Find( "soulstripper" ) >= 0 ) {
-		idealRange = 520.0f;
-	} else if ( name.Find( "hiderweapon" ) >= 0 ) {
-		idealRange = 650.0f;
-	} else if ( name.Find( "autocannon" ) >= 0 ) {
-		idealRange = 700.0f;
-	} else if ( name.Find( "rocket" ) >= 0 ) {
-		idealRange = 850.0f;
-	} else if ( name.Find( "rifle" ) >= 0 ) {
-		idealRange = 950.0f;
-	} else if ( name.Find( "bow" ) >= 0 ) {
-		idealRange = 1200.0f;
-	}
+	const botWeaponMeta_t *meta = BotLookupWeaponMeta( weaponName );
+	const float idealRange = meta != NULL ? meta->idealRange : 600.0f;
 	const float difference = idMath::Fabs( distance - idealRange );
-	return 1.0f / ( 1.0f + difference / Max( 100.0f, idealRange ) );
+	float score = 1.0f / ( 1.0f + difference / Max( 100.0f, idealRange ) );
+	if ( meta != NULL && meta->splash && distance < 160.0f ) {
+		// Avoid self-splash at point-blank range when a safer weapon is owned
+		score *= 0.12f;
+	}
+	return score;
+}
+
+bool hhArtificialPlayer::BotWeaponIsSplash( const char *weaponName ) const {
+	const botWeaponMeta_t *meta = BotLookupWeaponMeta( weaponName );
+	return meta != NULL && meta->splash;
+}
+
+float hhArtificialPlayer::BotItemNeedWeight( const idEntity *item, float healthFraction ) const {
+	if ( item == NULL ) {
+		return 0.0f;
+	}
+	const idDict &args = item->spawnArgs;
+	float weight = 0.0f;
+	bool recognized = false;
+
+	if ( args.GetInt( "inv_health", "0" ) > 0 ) {
+		recognized = true;
+		if ( health < inventory.maxHealth ) {
+			weight = Max( weight, 0.5f + 2.2f * ( 1.0f - healthFraction ) );
+		}
+	}
+	if ( args.GetInt( "inv_healthspecial", "0" ) > 0 ) {
+		recognized = true;
+		if ( health < 200 ) {
+			weight = Max( weight, 1.3f + 1.5f * ( 1.0f - healthFraction ) );
+		}
+	}
+	if ( args.GetInt( "inv_ammo_spiritpower", "0" ) > 0 ) {
+		recognized = true;
+		const ammo_t spiritIdx = idWeapon::GetAmmoNumForName( "ammo_spiritpower" );
+		const int maxSpirit = Max( 1, inventory.maxSpirit );
+		if ( inventory.ammo[ spiritIdx ] < maxSpirit ) {
+			const float spiritFrac = idMath::ClampFloat( 0.0f, 1.0f, inventory.ammo[ spiritIdx ] / (float)maxSpirit );
+			weight = Max( weight, 0.45f + 1.1f * ( 1.0f - spiritFrac ) );
+		}
+	}
+	const char *weaponName = args.GetString( "inv_weapon", "" );
+	if ( weaponName[0] != '\0' ) {
+		recognized = true;
+		const int weaponNum = GetWeaponNum( weaponName );
+		if ( weaponNum > 0 && !( inventory.weapons & ( 1 << weaponNum ) ) ) {
+			weight = Max( weight, 1.85f * rvBotCharacterManager::WeaponBias( botTraits, weaponName ) );
+		} else {
+			weight = Max( weight, 0.65f );
+		}
+	}
+	for ( const idKeyValue *kv = args.MatchPrefix( "inv_ammo_", NULL ); kv != NULL; kv = args.MatchPrefix( "inv_ammo_", kv ) ) {
+		if ( idStr::Icmp( kv->GetKey().c_str(), "inv_ammo_spiritpower" ) == 0 ) {
+			continue;
+		}
+		recognized = true;
+		const char *ammoName = kv->GetKey().c_str() + 4;
+		const ammo_t ammoIdx = idWeapon::GetAmmoNumForName( ammoName );
+		const int maxAmmo = inventory.MaxAmmoForAmmoClass( const_cast<hhArtificialPlayer *>( this ), ammoName );
+		if ( maxAmmo > 0 && inventory.ammo[ ammoIdx ] < maxAmmo ) {
+			const float ammoFrac = idMath::ClampFloat( 0.0f, 1.0f, inventory.ammo[ ammoIdx ] / (float)maxAmmo );
+			weight = Max( weight, 0.35f + 1.15f * ( 1.0f - ammoFrac ) );
+		}
+	}
+
+	return recognized ? weight : 0.75f;
 }
 
 /*
@@ -8785,6 +9336,9 @@ void hhArtificialPlayer::Portalled( idEntity *portal ) {
 	botLastPortal = portal;
 	botPortalExit = GetOrigin();
 	botPortalIgnoreUntil = gameLocal.time + BOT_PORTAL_IGNORE_TIME;
+	botBelievedTarget = vec3_origin;
+	botBelievedVelocity = vec3_origin;
+	botLastDesiredValid = false;
 	if ( botItemGoal.GetEntity() == portal || ( botItemGoal.IsValid() && botItemGoal->IsType( hhPortal::Type ) ) ) {
 		botItemGoal = NULL;
 		botItemCloseTime = 0;
@@ -9095,7 +9649,11 @@ void hhArtificialPlayer::UpdateBotMovement( usercmd_t &cmd, const hhPlayer *enem
 					float interest = 0.0f;
 					float range = 0.0f;
 					if ( item->IsType( idItem::Type ) && botTraits.itemFocus > 0.05f ) {
-						interest = botTraits.itemFocus;
+						const float need = BotItemNeedWeight( item, healthFraction );
+						if ( need <= 0.01f ) {
+							continue;
+						}
+						interest = botTraits.itemFocus * need;
 						range = itemRange;
 					} else if ( item->IsType( hhPortal::Type ) &&
 						static_cast<hhPortal *>( item )->CanTeleport() && !BotPortalRecentlyUsed( item ) ) {
@@ -9276,9 +9834,10 @@ void hhArtificialPlayer::UpdateBotAimAndFire( usercmd_t &cmd, const hhPlayer *en
 	if ( enemy ) {
 		idVec3 target = botBelievedTarget != vec3_origin ? botBelievedTarget : botLastSeenPosition;
 		if ( enemyVisible ) {
-			// Aim at the middle of the body along the target's own up axis.  The
-			// eye is the top of the head, where most of a near miss goes over.
-			const idPhysics *targetPhysics = enemy->GetPhysics();
+			// Aim at the middle of the body (or piloted shuttle) along its up axis.
+			const hhVehicle *targetVehicle = ( enemy->InVehicle() && enemy->GetVehicleInterface() != NULL )
+				? enemy->GetVehicleInterface()->GetVehicle() : NULL;
+			const idPhysics *targetPhysics = targetVehicle != NULL ? targetVehicle->GetPhysics() : enemy->GetPhysics();
 			const idVec3 targetUp = -targetPhysics->GetGravityNormal();
 			const idBounds &targetBounds = targetPhysics->GetAbsBounds();
 			float targetMin = 0.0f;
@@ -9286,13 +9845,16 @@ void hhArtificialPlayer::UpdateBotAimAndFire( usercmd_t &cmd, const hhPlayer *en
 			targetBounds.AxisProjection( targetUp, targetMin, targetMax );
 			const float targetHeight = targetMax - targetMin;
 			idVec3 aimPoint = targetBounds.GetCenter();
-			aimPoint += targetUp * ( targetHeight * botTraits.aimHeight );
+			if ( targetVehicle == NULL ) {
+				aimPoint += targetUp * ( targetHeight * botTraits.aimHeight );
+			}
 			// Sight is checked eye to eye, so a target behind a rail or a ledge
 			// can be visible with its body hidden.  Shoot at the head then.
 			trace_t cover;
 			gameLocal.clip.TracePoint( cover, GetEyePosition(), aimPoint, MASK_SOLID, this );
-			if ( cover.fraction < 1.0f && cover.c.entityNum != enemy->entityNumber ) {
-				aimPoint = enemy->GetEyePosition() - targetUp * 6.0f;
+			if ( cover.fraction < 1.0f && cover.c.entityNum != enemy->entityNumber
+					&& ( targetVehicle == NULL || cover.c.entityNum != targetVehicle->entityNumber ) ) {
+				aimPoint = targetVehicle != NULL ? targetBounds.GetCenter() : ( enemy->GetEyePosition() - targetUp * 6.0f );
 			}
 
 			// The bot sees where the target is, but has to estimate where it is
@@ -9406,6 +9968,11 @@ void hhArtificialPlayer::UpdateBotAimAndFire( usercmd_t &cmd, const hhPlayer *en
 	}
 	if ( gameLocal.time < botMistakeEndTime ) {
 		wantsFire = false;
+	}
+	if ( wantsFire && enemyDistance < 120.0f && BotWeaponIsSplash( GetWeaponName( GetCurrentWeapon() ) ) ) {
+		// Hold explosive splash fire at point-blank range so the bot doesn't self-kill while switching weapons
+		wantsFire = false;
+		botNextWeaponTime = Min( botNextWeaponTime, gameLocal.time );
 	}
 
 	if ( wantsFire ) {

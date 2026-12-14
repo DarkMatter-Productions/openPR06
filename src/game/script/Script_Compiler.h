@@ -238,6 +238,7 @@ private:
 	void			ParseObjectDef( const char *objname );
 	idTypeDef		*ParseFunction( idTypeDef *returnType, const char *name );
 	void			ParseFunctionDef( idTypeDef *returnType, const char *name );
+	idVarDef		*DeclareImplicitEvent( const char *name );
 	void			ParseVariableDef( idTypeDef *type, const char *name );
 	void			ParseEventDef( idTypeDef *type, const char *name );
 	void			ParseDefs( void );

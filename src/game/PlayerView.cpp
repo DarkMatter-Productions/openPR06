@@ -358,6 +358,7 @@ void idPlayerView::CalculateShake() {
 	// the player can hear, it can go over 1.0 too.
 	//
 	shakeVolume *= player->CalcFov(true) * (1.0f/90.0f);		// HUMANHEAD bjk: reduce shake in zoom
+	shakeVolume *= idMath::ClampFloat( 0.0f, 1.0f, g_screenShake.GetFloat() );
 	const idCVar *cvShake = cvarSystem->Find( "ui_cinematicShake" );
 	if ( cvShake != NULL ) {
 		shakeVolume *= idMath::ClampFloat( 0.0f, 1.0f, cvShake->GetFloat() );

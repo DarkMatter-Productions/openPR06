@@ -180,7 +180,11 @@ bool idIK::SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const id
 
 	vec0 *= lengthInv;
 	vec1 = dir - vec0 * dir * vec0;
-	vec1.Normalize();
+	if ( vec1.LengthSqr() <= 1e-8f ) {
+		vec0.NormalVectors( vec1, vec1 );
+	} else {
+		vec1.Normalize();
+	}
 
 	x = ( length * length + len0 * len0 - len1 * len1 ) * ( 0.5f * lengthInv );
 	y = idMath::Sqrt( Max( 0.0f, len0 * len0 - x * x ) );
@@ -652,10 +656,11 @@ void idIK_Walk::Evaluate( void ) {
 		gameLocal.clip.Translation( results, start, end, footModel, mat3_identity, CONTENTS_SOLID|CONTENTS_IKCLIP, self );
 		floorHeights[i] = results.endpos * normal;
 
-		if ( ik_debug.GetBool() && footModel ) {
+		if ( ik_debug.GetBool() && footModel && footModel->GetTraceModel() ) {
 			idFixedWinding w;
-			for ( int j = 0; j < footModel->GetTraceModel()->numVerts; j++ ) {
-				w += footModel->GetTraceModel()->verts[j];
+			const idTraceModel *footTrm = footModel->GetTraceModel();
+			for ( int j = 0; j < footTrm->numVerts; j++ ) {
+				w += footTrm->verts[j];
 			}
 			gameRenderWorld->DebugWinding( colorRed, w, results.endpos, results.endAxis );
 		}

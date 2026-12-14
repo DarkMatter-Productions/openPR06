@@ -693,6 +693,7 @@ idClip::idClip( void ) {
 	numClipSectors = 0;
 	clipSectors = NULL;
 	worldBounds.Zero();
+	worldHasLiquid = true;
 	numRotations = numTranslations = numMotions = numRenderModelTraces = numContents = numContacts = 0;
 }
 
@@ -797,8 +798,16 @@ void idClip::Init( void ) {
 #if _HH_CLIP_FASTSECTORS //HUMANHEAD rww
 	CreateClipSectors_r( CLIPSECTOR_WIDTH, worldBounds, maxSector );
 	GetClipSectorsStaticContents();
+	worldHasLiquid = false;
+	for ( int sectorIdx = 0; sectorIdx < Square( CLIPSECTOR_WIDTH ); ++sectorIdx ) {
+		if ( clipSectors[ sectorIdx ].contents & MASK_WATER ) {
+			worldHasLiquid = true;
+			break;
+		}
+	}
 #else
 	CreateClipSectors_r( 0, worldBounds, maxSector );
+	worldHasLiquid = true;
 #endif //HUMANHEAD END
 
 	size = worldBounds[1] - worldBounds[0];
@@ -996,33 +1005,24 @@ int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, i
 
 				model->checked = true;
 				clipModels[ clipCount++ ] = model;
+
+				// Single-pass bounds check while model is warm in L1 cache.
+				if (	model->absBounds[0].x <= parms.bounds[1].x &&
+						model->absBounds[1].x >= parms.bounds[0].x &&
+						model->absBounds[0].y <= parms.bounds[1].y &&
+						model->absBounds[1].y >= parms.bounds[0].y &&
+						model->absBounds[0].z <= parms.bounds[1].z &&
+						model->absBounds[1].z >= parms.bounds[0].z ) {
+					if( parms.count < parms.maxCount ) {
+						parms.list[ parms.count++ ] = model;
+					}
+				}
 			}
 		}
 	}
 
 	for( x = 0; x < clipCount; x++ ) {
 		clipModels[ x ]->checked = false;
-	}
-
-	for( x = 0; x < clipCount; x++ ) {
-		idClipModel* model = clipModels[ x ];
-		
-		// if the bounds really do overlap
-		if (	model->absBounds[0].x > parms.bounds[1].x ||
-				model->absBounds[1].x < parms.bounds[0].x ||
-				model->absBounds[0].y > parms.bounds[1].y ||
-				model->absBounds[1].y < parms.bounds[0].y ||
-				model->absBounds[0].z > parms.bounds[1].z ||
-				model->absBounds[1].z < parms.bounds[0].z ) {
-			continue;
-		}
-
-		if( parms.count >= parms.maxCount ) {
-//			gameLocal.Warning( "idClip::ClipModelsTouchingBounds Max Count Hit\n" );
-			break;
-		}
-
-		parms.list[ parms.count++ ] = model;
 	}
 #else
 	touchCount++;
@@ -1122,7 +1122,7 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 		return num;
 	}
 
-	if ( passEntity->GetPhysics()->GetNumClipModels() > 0 ) {
+	if ( passEntity->GetPhysics() && passEntity->GetPhysics()->GetNumClipModels() > 0 && passEntity->GetPhysics()->GetClipModel() ) {
 		passOwner = passEntity->GetPhysics()->GetClipModel()->GetOwner();
 	} else {
 		passOwner = NULL;
@@ -1287,7 +1287,7 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 		}
 
 		if ( trace.fraction < results.fraction ) {
-			if ( touch->entity->CheckPortal( mdl, contentMask) ) { // HUMANHEAD CJR PCF 04/26/06
+			if ( touch->entity && touch->entity->CheckPortal( mdl, contentMask) ) { // HUMANHEAD CJR PCF 04/26/06
 				if ( trace.fraction < portalFraction ) {
 					portalFraction = trace.fraction;
 					portalEntity = touch->entity;
@@ -1296,7 +1296,7 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 			} // END HUMANHEAD CJR PCF 04/26/06
 
 			results = trace;
-			results.c.entityNum = touch->entity->entityNumber;
+			results.c.entityNum = touch->entity ? touch->entity->entityNumber : ENTITYNUM_NONE;
 			results.c.id = touch->id;
 			if ( results.fraction == 0.0f ) {
 				break;
@@ -1315,6 +1315,77 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 idClip::Translation
 ============
 */
+
+bool idClip::TranslationTraceModel( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	int i, num;
+	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idBounds traceBounds;
+	float radius;
+	trace_t trace;
+	idEntity *portalEntity = NULL;
+	float portalFraction = 1.0f;
+
+	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
+		idClip::numTranslations++;
+		collisionModelManager->Translation( &results, start, end, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
+		results.c.entityNum = results.fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+		if ( results.fraction == 0.0f ) {
+			return true;
+		}
+	} else {
+		memset( &results, 0, sizeof( results ) );
+		results.fraction = 1.0f;
+		results.endpos = end;
+		results.endAxis = trmAxis;
+	}
+
+	if ( !trm ) {
+		traceBounds.FromPointTranslation( start, results.endpos - start );
+		radius = 0.0f;
+	} else {
+		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, results.endpos - start );
+		radius = trm->bounds.GetRadius();
+	}
+
+	num = GetTraceClipModels( traceBounds, contentMask, passEntity, clipModelList );
+
+	for ( i = 0; i < num; i++ ) {
+		touch = clipModelList[i];
+		if ( !touch ) {
+			continue;
+		}
+		if ( touch->renderModelHandle != -1 ) {
+			idClip::numRenderModelTraces++;
+			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+		} else {
+			idClip::numTranslations++;
+			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
+									touch->Handle(), touch->origin, touch->axis );
+		}
+		if ( trace.fraction < results.fraction ) {
+			if ( touch->entity && touch->entity->CheckPortal( static_cast<const idClipModel *>( NULL ), contentMask ) ) {
+				if ( trace.fraction < portalFraction ) {
+					portalFraction = trace.fraction;
+					portalEntity = touch->entity;
+				}
+				continue;
+			}
+			results = trace;
+			results.c.entityNum = touch->entity ? touch->entity->entityNumber : ENTITYNUM_NONE;
+			results.c.id = touch->id;
+			if ( results.fraction == 0.0f ) {
+				break;
+			}
+		}
+	}
+
+	if ( portalFraction < 1.0f && portalEntity ) {
+		portalEntity->CollideWithPortal( static_cast<const idClipModel *>( NULL ) );
+	}
+
+	return ( results.fraction < 1.0f );
+}
 
 bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
 						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
@@ -1869,7 +1940,8 @@ int idClip::Contents( const idVec3 &start, const idClipModel *mdl, const idMat3 
 
 	trm = TraceModelForClipModel( mdl );
 
-	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
+	if ( ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD )
+			&& ( worldHasLiquid || ( contentMask & ~MASK_WATER ) != 0 ) ) {
 		// test world
 		idClip::numContents++;
 		contents = collisionModelManager->Contents( start, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
@@ -2106,7 +2178,7 @@ bool idClip::DrawModelContactFeature( const contactInfo_t &contact, const idClip
 
 	axis[0] = -axis[0];
 	axis[2] = -axis[2];
-	gameRenderWorld->DrawText( contact.material->GetName(), winding.GetCenter() - 4.0f * axis[2], 0.1f, colorWhite, axis, 1, 5000 );
+	gameRenderWorld->DrawText( contact.material ? contact.material->GetName() : "<none>", winding.GetCenter() - 4.0f * axis[2], 0.1f, colorWhite, axis, 1, 5000 );
 
 	return true;
 }

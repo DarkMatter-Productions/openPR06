@@ -1976,7 +1976,7 @@ idGameLocal::MapShutdown
 ============
 */
 void idGameLocal::MapShutdown( void ) {
-	if ( gamestate == GAMESTATE_NOMAP || gamestate == GAMESTATE_UNINITIALIZED ) {
+	if ( gamestate == GAMESTATE_NOMAP || gamestate == GAMESTATE_UNINITIALIZED || gamestate == GAMESTATE_SHUTDOWN ) {
 		return;
 	}
 	Printf( "--------- Game Map Shutdown ----------\n" );
@@ -5915,4 +5915,71 @@ bool idGameLocal::InCinematic( void ) const {
 	}
 	const idPlayer *player = GetLocalPlayer();
 	return player != NULL && player->IsType( hhPlayer::Type ) && static_cast<const hhPlayer *>( player )->InCinematic();
+}
+
+void idGameLocal::HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui ) {
+	if ( menuCommand == NULL || menuCommand[0] == '\0' ) {
+		return;
+	}
+	if ( !idStr::Icmp( menuCommand, "releaseLevelMemory" ) ) {
+		if ( gameEdit != NULL ) {
+			gameEdit->FlushUnusedAnims();
+		}
+		return;
+	}
+	if ( gui == NULL ) {
+		return;
+	}
+	if ( !isMultiplayer && !idStr::Icmp( menuCommand, "retainedPauseState" ) ) {
+		gui->SetStateInt( "pause_objective_count", 0 );
+		gui->SetStateInt( "pause_completed_count", 0 );
+		gui->SetStateInt( "pause_mission_seconds", Max( 0, time / 1000 ) );
+		const unsigned int totalMs = GetTimePlayed();
+		gui->SetStateInt( "pause_total_seconds", static_cast<int>( totalMs / 1000u ) );
+		return;
+	}
+	if ( !idStr::Icmp( menuCommand, "retainedLoadingServer" ) ) {
+		const char *gameTypeStr = gui->State().GetString( "query_si_gameType" );
+		if ( gameTypeStr == NULL || gameTypeStr[0] == '\0' ) {
+			gameTypeStr = serverInfo.GetString( "si_gameType", "deathmatch" );
+		}
+		const bool isTeam = !idStr::Icmp( gameTypeStr, "Team DM" ) || !idStr::Icmp( gameTypeStr, "team dm" );
+		const char *modeLabel = isTeam ? common->GetLocalizedString( "#str_110013" ) : common->GetLocalizedString( "#str_110011" );
+		if ( modeLabel == NULL || modeLabel[0] == '\0' || modeLabel[0] == '#' ) {
+			modeLabel = isTeam ? "Team Deathmatch" : "Deathmatch";
+		}
+		const int fragLimit = gui->State().GetInt( "query_si_fragLimit" );
+		const int timeLimit = gui->State().GetInt( "query_si_timeLimit" );
+		idStr limits;
+		if ( fragLimit > 0 ) {
+			const char *fragLbl = common->GetLocalizedString( "#str_107660" );
+			limits = va( "%s %d", ( fragLbl && fragLbl[0] && fragLbl[0] != '#' ) ? fragLbl : "Frag Limit", fragLimit );
+		}
+		if ( timeLimit > 0 ) {
+			const char *timeLbl = common->GetLocalizedString( "#str_200061" );
+			if ( limits.Length() > 0 ) {
+				limits += " - ";
+			}
+			limits += va( "%s %d", ( timeLbl && timeLbl[0] && timeLbl[0] != '#' ) ? timeLbl : "Time Limit", timeLimit );
+		}
+		gui->SetStateString( "server_gametype", modeLabel );
+		gui->SetStateString( "server_limit", limits.c_str() );
+		gui->SetStateBool( "server_team_mode", isTeam );
+		gui->SetStateBool( "server_answered", true );
+		return;
+	}
+}
+
+void idGameLocal::ServerReceiveVoice( int clientNum, const idBitMsg &msg ) {
+	if ( !isMultiplayer || !isServer ) {
+		return;
+	}
+	mpGame.ReceiveAndForwardVoiceData( clientNum, msg );
+}
+
+void idGameLocal::ClientReceiveVoice( const idBitMsg &msg ) {
+	if ( !isMultiplayer ) {
+		return;
+	}
+	mpGame.ReceiveAndPlayVoiceData( msg );
 }

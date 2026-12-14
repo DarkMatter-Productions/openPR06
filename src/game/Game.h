@@ -172,6 +172,9 @@ public:
 	// openPR06: appended after Prey's v7 methods so GAME_API_VERSION stays 7
 	// and every v7 vtable slot keeps its offset.
 	virtual bool				InCinematic( void ) const { return false; }
+	virtual void				HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui ) { (void)menuCommand; (void)gui; }
+	virtual void				ServerReceiveVoice( int clientNum, const idBitMsg &msg ) { (void)clientNum; (void)msg; }
+	virtual void				ClientReceiveVoice( const idBitMsg &msg ) { (void)msg; }
 };
 
 extern idGame *					game;

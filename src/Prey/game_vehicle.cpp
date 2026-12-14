@@ -1445,6 +1445,7 @@ void hhVehicle::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &d
 			hhPlayer *playerPilot = static_cast<hhPlayer*>(GetPilotInterface()->GetPilot());
 			playerPilot->viewAxis.ProjectVector( damage_from, localDamageVector );
 			playerPilot->playerView.DamageImpulse( localDamageVector, damageDef );
+			playerPilot->VRVibrate( true, true, idMath::ClampFloat( 0.25f, 0.9f, damageScale * 0.45f ), 110, idMath::ClampFloat( -1.0f, 1.0f, -localDamageVector.y ) );
 
 			// Track last attacker for use in displaying HUD hit indicator
 			if (!gameLocal.isClient) {
@@ -1847,6 +1848,7 @@ void hhVehicle::Event_FireCannon() {
 		if (GetPilot() && GetPilot()->IsType(hhPlayer::Type)) {
 			// Only players get weapon fire feedback, so monster shuttles aren't pushed back into docks
 			fireController->WeaponFeedback();
+			static_cast<hhPlayer *>( GetPilot() )->VRVibrate( true, false, 0.45f, 65 );
 		}
 	}
 }

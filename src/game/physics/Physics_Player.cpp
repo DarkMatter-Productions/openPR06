@@ -2159,6 +2159,9 @@ void idPhysics_Player::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			|| FLOAT_IS_NAN( next.stepUp ) || FLOAT_IS_INF( next.stepUp ) ) {
 		return;
 	}
+	if ( next.movementType < PM_NORMAL || next.movementType > PM_NOCLIP ) {
+		next.movementType = PM_NORMAL;
+	}
 
 	current = next;
 	if ( clipModel ) {

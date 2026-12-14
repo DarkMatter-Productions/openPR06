@@ -86,6 +86,9 @@ void idPhysics_StaticMulti::Restore( idRestoreGame *savefile ) {
 	savefile->ReadObject( reinterpret_cast<idClass *&>( self ) );
 
 	savefile->ReadInt(num);
+	if ( num < 0 || num > MAX_GENTITIES ) {
+		savefile->Error( "idPhysics_StaticMulti::Restore: invalid state count %d", num );
+	}
 	current.AssureSize( num );
 	for ( i = 0; i < num; i++ ) {
 		savefile->ReadVec3( current[i].origin );
@@ -95,7 +98,13 @@ void idPhysics_StaticMulti::Restore( idRestoreGame *savefile ) {
 	}
 
 	savefile->ReadInt(num);
+	if ( num < 0 || num > MAX_GENTITIES ) {
+		savefile->Error( "idPhysics_StaticMulti::Restore: invalid clipModel count %d", num );
+	}
 	clipModels.SetNum( num );
+	if ( current.Num() < num ) {
+		current.AssureSize( num, defaultState );
+	}
 	for ( i = 0; i < num; i++ ) {
 		savefile->ReadClipModel( clipModels[i] );
 	}
@@ -140,6 +149,9 @@ void idPhysics_StaticMulti::SetClipModel( idClipModel *model, float density, int
 	int i;
 
 	assert( self );
+	if ( id < 0 || id >= MAX_GENTITIES ) {
+		return;
+	}
 
 	if ( id >= clipModels.Num() ) {
 		current.AssureSize( id+1, defaultState );

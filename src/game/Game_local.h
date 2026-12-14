@@ -640,6 +640,9 @@ public:
 	virtual unsigned int	GetTimePlayed( void );
 	virtual void			ClearTimePlayed( void );
 	virtual bool			InCinematic( void ) const;
+	virtual void			HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui );
+	virtual void			ServerReceiveVoice( int clientNum, const idBitMsg &msg );
+	virtual void			ClientReceiveVoice( const idBitMsg &msg );
 
 	void					KillBox( idEntity *ent, bool catch_teleport = false );
 	//HUMANHEAD PCF rww 05/15/06 - use a custom clipmask killbox (seperated due to pcf paranoia)

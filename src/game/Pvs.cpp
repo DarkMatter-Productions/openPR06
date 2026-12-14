@@ -1102,8 +1102,10 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int sourceArea, const pvsType_t type )
 
 	handle = AllocCurrentPVS( *reinterpret_cast<const unsigned int *>(&sourceArea) );
 
-	if ( sourceArea < 0 || sourceArea >= numAreas ) {
-		memset( currentPVS[handle.i].pvs, 0, areaVisBytes );
+	if ( sourceArea < 0 || sourceArea >= numAreas || areaVisBytes <= 0 || areaPVS == NULL ) {
+		if ( areaVisBytes > 0 ) {
+			memset( currentPVS[handle.i].pvs, 0, areaVisBytes );
+		}
 		return handle;
 	}
 
@@ -1147,8 +1149,10 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 	}
 	handle = AllocCurrentPVS( h );
 
-	if ( !numSourceAreas || sourceAreas[0] < 0 || sourceAreas[0] >= numAreas) {
-		memset( currentPVS[handle.i].pvs, 0, areaVisBytes );
+	if ( !numSourceAreas || sourceAreas == NULL || sourceAreas[0] < 0 || sourceAreas[0] >= numAreas || areaVisBytes <= 0 || areaPVS == NULL ) {
+		if ( areaVisBytes > 0 ) {
+			memset( currentPVS[handle.i].pvs, 0, areaVisBytes );
+		}
 		return handle;
 	}
 
@@ -1156,8 +1160,9 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 		// merge PVS of all areas the source is in
 		memcpy( currentPVS[handle.i].pvs, areaPVS + sourceAreas[0] * areaVisBytes, areaVisBytes );
 		for ( i = 1; i < numSourceAreas; i++ ) {
-
-			assert( sourceAreas[i] >= 0 && sourceAreas[i] < numAreas );
+			if ( sourceAreas[i] < 0 || sourceAreas[i] >= numAreas ) {
+				continue;
+			}
 
 			vis = reinterpret_cast<uint32*>(areaPVS + sourceAreas[i] * areaVisBytes);
 			pvs = reinterpret_cast<uint32*>(currentPVS[handle.i].pvs);

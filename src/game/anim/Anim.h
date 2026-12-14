@@ -391,6 +391,7 @@ public:
 private:
 	void						CopyDecl( const idDeclModelDef *decl );
 	bool						ParseAnim( idLexer &src, int numDefaultAnims );
+	void						BuildLookupHashes( void ) const;
 
 private:
 	idVec3						offset;
@@ -400,6 +401,10 @@ private:
 	idRenderModel *				modelHandle;
 	idList<idAnim *>			anims;
 	const idDeclSkin *			skin;
+	mutable idHashIndex			jointNameHash;
+	mutable idHashIndex			animNameHash;
+	mutable idHashIndex			animFullNameHash;
+	mutable bool				hashesBuilt;
 };
 
 /*

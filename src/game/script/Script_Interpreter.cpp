@@ -544,7 +544,17 @@ Copys the args from the calling thread's stack
 void idInterpreter::ThreadCall( idInterpreter *source, const function_t *func, int args ) {
 	Reset();
 
-	memcpy( localstack, &source->localstack[ source->localstackUsed - args ], args );
+	if ( source == NULL || func == NULL ) {
+		Error( "idInterpreter::ThreadCall: NULL source or function" );
+		return;
+	}
+	if ( args < 0 || args > source->localstackUsed || args > LOCALSTACK_SIZE ) {
+		Error( "idInterpreter::ThreadCall: invalid arg size %d (source used=%d)", args, source->localstackUsed );
+		return;
+	}
+	if ( args > 0 ) {
+		memcpy( localstack, &source->localstack[ source->localstackUsed - args ], args );
+	}
 
 	localstackUsed = args;
 	localstackBase = 0;
@@ -552,7 +562,9 @@ void idInterpreter::ThreadCall( idInterpreter *source, const function_t *func, i
 	maxLocalstackUsed = localstackUsed;
 	EnterFunction( func, false );
 
-	thread->SetThreadName( currentFunction->Name() );
+	if ( thread != NULL && currentFunction != NULL ) {
+		thread->SetThreadName( currentFunction->Name() );
+	}
 }
 
 /*
@@ -597,6 +609,12 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 		popParms = 0;
 	}
 
+	if ( !func ) {
+		Error( "NULL function" );
+	}
+	if ( func->eventdef ) {
+		Error( "EnterFunction: cannot enter eventdef '%s' directly", func->Name() );
+	}
 	if ( callStackDepth >= MAX_STACK_DEPTH ) {
 		Error( "call stack overflow" );
 	}
@@ -610,10 +628,6 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 	callStackDepth++;
 	if ( callStackDepth > maxStackDepth ) {
 		maxStackDepth = callStackDepth;
-	}
-
-	if ( !func ) {
-		Error( "NULL function" );
 	}
 
 	if ( debug ) {
@@ -632,7 +646,9 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 	// allocate space on the stack for locals
 	// parms are already on stack
 	c = func->locals - func->parmTotal;
-	assert( c >= 0 );
+	if ( c < 0 ) {
+		Error( "EnterFunction: invalid local frame size %d for '%s'\n", c, func->Name() );
+	}
 
 	if ( localstackUsed + c > LOCALSTACK_SIZE ) {
 		Error( "EnterFuncton: locals stack overflow\n" );
@@ -1061,14 +1077,18 @@ bool idInterpreter::Execute( void ) {
 		case OP_OBJTHREAD:
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
-			if ( obj ) {
+			if ( obj && obj->GetTypeDef() ) {
 				func = obj->GetTypeDef()->GetFunction( st->b->value.virtualFunction );
-				assert( st->c->value.argSize == func->parmTotal );
-				newThread = new idThread( this, GetEntity( *var_a.entityNumberPtr ), func, func->parmTotal );
-				newThread->Start();
+				if ( func != NULL && st->c->value.argSize == func->parmTotal ) {
+					newThread = new idThread( this, GetEntity( *var_a.entityNumberPtr ), func, func->parmTotal );
+					newThread->Start();
 
-				// return the thread number to the script
-				gameLocal.program.ReturnFloat( newThread->GetThreadNum() );
+					// return the thread number to the script
+					gameLocal.program.ReturnFloat( newThread->GetThreadNum() );
+				} else {
+					Error( "OP_OBJTHREAD: invalid virtual function %d on object '%s'", st->b->value.virtualFunction, obj->GetTypeName() );
+					gameLocal.program.ReturnFloat( 0.0f );
+				}
 			} else {
 				// return a null thread to the script
 				gameLocal.program.ReturnFloat( 0.0f );

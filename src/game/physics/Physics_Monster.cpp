@@ -952,18 +952,20 @@ void idPhysics_Monster::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	current.atRest = msg.ReadLong();
 	current.onGround = msg.ReadBits( 1 ) != 0;
 	auto isFiniteVec3 = []( const idVec3 &v ) {
-		return !FLOAT_IS_NAN( v.x ) && !FLOAT_IS_NAN( v.y ) && !FLOAT_IS_NAN( v.z );
+		return !FLOAT_IS_NAN( v.x ) && !FLOAT_IS_INF( v.x )
+			&& !FLOAT_IS_NAN( v.y ) && !FLOAT_IS_INF( v.y )
+			&& !FLOAT_IS_NAN( v.z ) && !FLOAT_IS_INF( v.z );
 	};
-	if ( !isFiniteVec3( current.origin ) ) {
+	if ( msg.IsReadOverflowed() || !isFiniteVec3( current.origin ) ) {
 		current.origin = isFiniteVec3( prevOrigin ) ? prevOrigin : vec3_origin;
 	}
-	if ( !isFiniteVec3( current.velocity ) ) {
+	if ( msg.IsReadOverflowed() || !isFiniteVec3( current.velocity ) ) {
 		current.velocity.Zero();
 	}
-	if ( !isFiniteVec3( current.localOrigin ) ) {
+	if ( msg.IsReadOverflowed() || !isFiniteVec3( current.localOrigin ) ) {
 		current.localOrigin = isFiniteVec3( prevLocalOrigin ) ? prevLocalOrigin : current.origin;
 	}
-	if ( !isFiniteVec3( current.pushVelocity ) ) {
+	if ( msg.IsReadOverflowed() || !isFiniteVec3( current.pushVelocity ) ) {
 		current.pushVelocity.Zero();
 	}
 	if ( clipModel ) {

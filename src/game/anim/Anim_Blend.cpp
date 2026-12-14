@@ -2123,6 +2123,7 @@ idDeclModelDef::idDeclModelDef
 idDeclModelDef::idDeclModelDef() {
 	modelHandle	= NULL;
 	skin		= NULL;
+	hashesBuilt	= false;
 	offset.Zero();
 	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
 		channelJoints[i].Clear();
@@ -2191,12 +2192,45 @@ void idDeclModelDef::FreeData( void ) {
 	anims.DeleteContents( true );
 	joints.Clear();
 	jointParents.Clear();
+	jointNameHash.Free();
+	animNameHash.Free();
+	animFullNameHash.Free();
+	hashesBuilt = false;
 	modelHandle	= NULL;
 	skin = NULL;
 	offset.Zero();
 	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
 		channelJoints[i].Clear();
 	}
+}
+
+/*
+====================
+idDeclModelDef::BuildLookupHashes
+====================
+*/
+void idDeclModelDef::BuildLookupHashes( void ) const {
+	jointNameHash.Clear();
+	animNameHash.Clear();
+	animFullNameHash.Clear();
+
+	if ( modelHandle != NULL ) {
+		if ( !modelHandle->IsLoaded() ) {
+			Touch();
+		}
+		const idMD5Joint *md5Joints = modelHandle->GetJoints();
+		const int count = Min( joints.Num(), modelHandle->NumJoints() );
+		if ( md5Joints != NULL ) {
+			for ( int i = 0; i < count; i++ ) {
+				jointNameHash.Add( jointNameHash.GenerateKey( md5Joints[i].name.c_str(), false ), i );
+			}
+		}
+	}
+	for ( int i = 0; i < anims.Num(); i++ ) {
+		animNameHash.Add( animNameHash.GenerateKey( anims[i]->Name(), true ), i );
+		animFullNameHash.Add( animFullNameHash.GenerateKey( anims[i]->FullName(), true ), i );
+	}
+	hashesBuilt = true;
 }
 
 /*
@@ -2214,23 +2248,23 @@ idDeclModelDef::FindJoint
 ====================
 */
 const jointInfo_t *idDeclModelDef::FindJoint( const char *name ) const {
-	int					i;
-	const idMD5Joint	*joint;
-
-	if ( !modelHandle ) {
+	if ( !modelHandle || name == NULL ) {
 		return NULL;
 	}
 	if ( !modelHandle->IsLoaded() ) {
 		Touch();
 	}
-	
-	joint = modelHandle->GetJoints();
+	if ( !hashesBuilt ) {
+		BuildLookupHashes();
+	}
+	const idMD5Joint *md5Joints = modelHandle->GetJoints();
 	const int count = Min( joints.Num(), modelHandle->NumJoints() );
-	if ( joint == NULL || count <= 0 ) {
+	if ( md5Joints == NULL || count <= 0 ) {
 		return NULL;
 	}
-	for( i = 0; i < count; i++, joint++ ) {
-		if ( !joint->name.Icmp( name ) ) {
+	const int hash = jointNameHash.GenerateKey( name, false );
+	for ( int i = jointNameHash.First( hash ); i != -1; i = jointNameHash.Next( i ) ) {
+		if ( i >= 0 && i < count && !md5Joints[i].name.Icmp( name ) ) {
 			return &joints[ i ];
 		}
 	}
@@ -3018,6 +3052,7 @@ bool idDeclModelDef::Parse( const char *text, const int textLength, bool noCachi
 	// shrink the anim list down to save space
 	anims.SetGranularity( 1 );
 	anims.SetNum( anims.Num() );
+	hashesBuilt = false;
 
 	(void)noCaching;
 	return true;
@@ -3029,15 +3064,18 @@ idDeclModelDef::HasAnim
 =====================
 */
 bool idDeclModelDef::HasAnim( const char *name ) const {
-	int	i;
-
-	// find any animations with same name
-	for( i = 0; i < anims.Num(); i++ ) {
+	if ( name == NULL ) {
+		return false;
+	}
+	if ( !hashesBuilt ) {
+		BuildLookupHashes();
+	}
+	const int hash = animNameHash.GenerateKey( name, true );
+	for ( int i = animNameHash.First( hash ); i != -1; i = animNameHash.Next( i ) ) {
 		if ( !strcmp( anims[ i ]->Name(), name ) ) {
 			return true;
 		}
 	}
-	
 	return false;
 }
 
@@ -3058,10 +3096,14 @@ Gets the exact anim for the name, without randomization.
 =====================
 */
 int idDeclModelDef::GetSpecificAnim( const char *name ) const {
-	int	i;
-
-	// find a specific animation
-	for( i = 0; i < anims.Num(); i++ ) {
+	if ( name == NULL ) {
+		return 0;
+	}
+	if ( !hashesBuilt ) {
+		BuildLookupHashes();
+	}
+	const int hash = animFullNameHash.GenerateKey( name, true );
+	for ( int i = animFullNameHash.First( hash ); i != -1; i = animFullNameHash.Next( i ) ) {
 		if ( !strcmp( anims[ i ]->FullName(), name ) ) {
 			// HUMANHED nla - Allow us to determine if they got the name exactly.  Used to determine if we should randomly cycle over this anim
 			(( hhAnim * ) anims[ i ])->exactMatch = true;
@@ -3093,22 +3135,28 @@ idDeclModelDef::GetAnim
 =====================
 */
 int idDeclModelDef::GetAnim( const char *name ) const {
-	int				i;
 	int				which;
 	const int		MAX_ANIMS = 64;
 	int				animList[ MAX_ANIMS ];
 	int				numAnims;
 	int				len;
 
+	if ( name == NULL ) {
+		return 0;
+	}
 	len = strlen( name );
 	if ( len && idStr::CharIsNumeric( name[ len - 1 ] ) ) {
 		// find a specific animation
 		return GetSpecificAnim( name );
 	}
 
+	if ( !hashesBuilt ) {
+		BuildLookupHashes();
+	}
 	// find all animations with same name
 	numAnims = 0;
-	for( i = 0; i < anims.Num(); i++ ) {
+	const int hash = animNameHash.GenerateKey( name, true );
+	for ( int i = animNameHash.First( hash ); i != -1; i = animNameHash.Next( i ) ) {
 		if ( !strcmp( anims[ i ]->Name(), name ) ) {
 			animList[ numAnims++ ] = i;
 			if ( numAnims >= MAX_ANIMS ) {
@@ -4094,10 +4142,19 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 		if ( !frameBounds.IsCleared() ) {
 			bounds = frameBounds;
 			return true;
-		} else {
-			bounds.Zero();
-			return false;
+		} else if ( g_animatorBoundsFromReference.GetBool() && modelDef->ModelHandle() != NULL ) {
+			bounds = modelDef->ModelHandle()->Bounds( NULL );
+			if ( !bounds.IsCleared() ) {
+				bounds.TranslateSelf( modelDef->GetVisualOffset() );
+				if ( entity && entity->IsScaled() ) {
+					bounds = hhUtils::ScaleBounds( bounds, entity->GetScale() );
+				}
+				frameBounds = bounds;
+				return true;
+			}
 		}
+		bounds.Zero();
+		return false;
 	}
 
 	bounds.TranslateSelf( modelDef->GetVisualOffset() );

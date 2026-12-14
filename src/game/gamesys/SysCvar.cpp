@@ -236,6 +236,19 @@ idCVar g_dvFrequency(				"g_dvFrequency",			"0.5",			CVAR_GAME | CVAR_FLOAT, "" 
 
 idCVar g_kickTime(					"g_kickTime",				"1",			CVAR_GAME | CVAR_FLOAT, "" );
 idCVar g_kickAmplitude(				"g_kickAmplitude",			"0.0001",		CVAR_GAME | CVAR_FLOAT, "" );
+idCVar g_screenShake(				"g_screenShake",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "scales camera screen shake effects (0 = off, 1 = full)", 0.0f, 1.0f );
+idCVar g_viewKick(					"g_viewKick",				"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "scales damage and weapon view kick (0 = off, 1 = full)", 0.0f, 1.0f );
+idCVar g_weaponMuzzleKick(			"g_weaponMuzzleKick",		"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "enables weapon recoil kick and muzzle camera shake" );
+idCVar g_animatorBoundsFromReference("g_animatorBoundsFromReference","0",		CVAR_GAME | CVAR_BOOL, "reuse model default bounds when no active animations contribute bounds" );
+idCVar si_voiceChat(				"si_voiceChat",				"1",			CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE | CVAR_SERVERINFO | CVAR_INFO, "enables or disables voice chat through the server" );
+idCVar si_voiceProtocol(			"si_voiceProtocol",			"1",			CVAR_GAME | CVAR_INTEGER | CVAR_ROM | CVAR_SERVERINFO, "bounded openPR06 voice wire version" );
+idCVar ui_voiceProtocol(			"ui_voiceProtocol",			"1",			CVAR_GAME | CVAR_INTEGER | CVAR_ROM | CVAR_USERINFO, "supported openPR06 voice wire version" );
+idCVar g_voiceChatDebug(			"g_voiceChatDebug",			"0",			CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT, "display info on voice chat net traffic" );
+idCVar s_voiceChatSend(				"s_voiceChatSend",			"1",			CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE | CVAR_BOOL, "allow sending voice chat" );
+idCVar s_voiceChatReceive(			"s_voiceChatReceive",		"1",			CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE | CVAR_BOOL, "allow receiving voice chat" );
+idCVar s_micInputLevel(				"s_micInputLevel",			"5",			CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "microphone input level", 0.0f, 10.0f );
+idCVar pm_zoomedSlow(				"pm_zoomedSlow",			"50",			CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER | CVAR_NOCHEAT, "look sensitivity while scoped/zoomed (1..100% of normal speed)", 1, 100, idCmdSystem::ArgCompletion_Integer<1,100> );
+idCVar pm_isZoomed(					"pm_isZoomed",				"0",			CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT, "active scoped look sensitivity percent; 0 when not scoped" );
 idCVar g_blobTime(					"g_blobTime",				"1",			CVAR_GAME | CVAR_FLOAT, "" );
 idCVar g_blobSize(					"g_blobSize",				"1",			CVAR_GAME | CVAR_FLOAT, "" );
 

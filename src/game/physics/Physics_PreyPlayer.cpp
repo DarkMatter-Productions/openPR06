@@ -1048,48 +1048,47 @@ void hhPhysics_Player::WriteToSnapshot( idBitMsgDelta &msg, bool inVehicle ) con
 }
 
 void hhPhysics_Player::ReadFromSnapshot( const idBitMsgDelta &msg, bool inVehicle ) {
+	auto vecFinite = []( const idVec3 &v ) {
+		return !FLOAT_IS_NAN( v.x ) && !FLOAT_IS_INF( v.x )
+			&& !FLOAT_IS_NAN( v.y ) && !FLOAT_IS_INF( v.y )
+			&& !FLOAT_IS_NAN( v.z ) && !FLOAT_IS_INF( v.z );
+	};
+
 	if (!inVehicle) {
 		idPhysics_Player::ReadFromSnapshot( msg );
 	}
 	else { //only sync the local origin when in a vehicle -rww
-		current.localOrigin[0] = msg.ReadFloat();
-		current.localOrigin[1] = msg.ReadFloat();
-		current.localOrigin[2] = msg.ReadFloat();
+		idVec3 nextLocalOrigin;
+		nextLocalOrigin[0] = msg.ReadFloat();
+		nextLocalOrigin[1] = msg.ReadFloat();
+		nextLocalOrigin[2] = msg.ReadFloat();
+		if ( !msg.IsReadOverflowed() && vecFinite( nextLocalOrigin ) ) {
+			current.localOrigin = nextLocalOrigin;
+		}
 
 		if ( clipModel ) {
 			clipModel->Link( gameLocal.clip, self, 0, current.origin, clipModel->GetAxis() );
 		}
 		return;
 	}
-	orientToGravity = ( msg.ReadBits( 1 ) != 0 );
+	const bool nextOrientToGravity = ( msg.ReadBits( 1 ) != 0 );
 
 	idVec3 newGrav;
 	newGrav.x = msg.ReadFloat();
 	newGrav.y = msg.ReadFloat();
 	newGrav.z = msg.ReadFloat();
 
-	SetGravity(newGrav);
-
 	//FIXME - go through this and see what doesn't need to be sent
-	shouldRemainAlignedToAxial = !!msg.ReadBits(1);
-	isWallWalking = !!msg.ReadBits(1);
-	wasWallWalking = !!msg.ReadBits(1);
+	const bool nextRemainAligned = !!msg.ReadBits(1);
+	const bool nextWallWalking = !!msg.ReadBits(1);
+	const bool nextWasWallWalking = !!msg.ReadBits(1);
 	//bDoSlopeCheck = !!msg.ReadBits(1);
-	iInwardGravity = msg.ReadBits(1);
+	const int nextInwardGravity = msg.ReadBits(1);
 
-	ClipModelRotationOrigin.x = msg.ReadFloat();
-	ClipModelRotationOrigin.y = msg.ReadFloat();
-	ClipModelRotationOrigin.z = msg.ReadFloat();
-	/*
-	int i = 0;
-	while (i < c_iNumWallwalkTraces) {
-		wallwalkTraceOriginTable[i].x = msg.ReadFloat();
-		wallwalkTraceOriginTable[i].y = msg.ReadFloat();
-		wallwalkTraceOriginTable[i].z = msg.ReadFloat();
-
-		i++;
-	}
-	*/
+	idVec3 nextRotOrigin;
+	nextRotOrigin.x = msg.ReadFloat();
+	nextRotOrigin.y = msg.ReadFloat();
+	nextRotOrigin.z = msg.ReadFloat();
 
 	//rww - axis should be sync'd now, because it is not constant
 	idQuat q;
@@ -1097,7 +1096,38 @@ void hhPhysics_Player::ReadFromSnapshot( const idBitMsgDelta &msg, bool inVehicl
 	q.x = msg.ReadFloat();
 	q.y = msg.ReadFloat();
 	q.z = msg.ReadFloat();
-	clipModelAxis = q.ToMat3();
+
+	if ( msg.IsReadOverflowed() ) {
+		return;
+	}
+
+	orientToGravity = nextOrientToGravity;
+	if ( vecFinite( newGrav ) ) {
+		SetGravity( newGrav );
+	}
+	shouldRemainAlignedToAxial = nextRemainAligned;
+	isWallWalking = nextWallWalking;
+	wasWallWalking = nextWasWallWalking;
+	iInwardGravity = nextInwardGravity;
+	if ( vecFinite( nextRotOrigin ) ) {
+		ClipModelRotationOrigin = nextRotOrigin;
+	}
+	if ( !FLOAT_IS_NAN( q.w ) && !FLOAT_IS_INF( q.w )
+			&& !FLOAT_IS_NAN( q.x ) && !FLOAT_IS_INF( q.x )
+			&& !FLOAT_IS_NAN( q.y ) && !FLOAT_IS_INF( q.y )
+			&& !FLOAT_IS_NAN( q.z ) && !FLOAT_IS_INF( q.z ) ) {
+		const float lenSqr = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
+		if ( lenSqr > 1e-8f ) {
+			const float invLen = idMath::InvSqrt( lenSqr );
+			q.w *= invLen;
+			q.x *= invLen;
+			q.y *= invLen;
+			q.z *= invLen;
+			clipModelAxis = q.ToMat3();
+		} else {
+			clipModelAxis.Identity();
+		}
+	}
 }
 
 /*

@@ -1215,21 +1215,26 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	float startTime, duration, accelTime, decelTime;
 	idVec3 linearStartValue, linearSpeed, linearBaseSpeed, startPos, endPos;
 	idAngles angularStartValue, angularSpeed, angularBaseSpeed, startAng, endAng;
+	auto isFinite = []( float v ) { return !FLOAT_IS_NAN( v ) && !FLOAT_IS_INF( v ); };
+	auto vecFinite = [&]( const idVec3 &v ) { return isFinite( v[0] ) && isFinite( v[1] ) && isFinite( v[2] ); };
+	auto angFinite = [&]( const idAngles &a ) { return isFinite( a[0] ) && isFinite( a[1] ) && isFinite( a[2] ); };
 
-	current.time = msg.ReadLong();
-	current.atRest = msg.ReadLong();
-	current.origin[0] = msg.ReadFloat();
-	current.origin[1] = msg.ReadFloat();
-	current.origin[2] = msg.ReadFloat();
-	current.angles[0] = msg.ReadFloat();
-	current.angles[1] = msg.ReadFloat();
-	current.angles[2] = msg.ReadFloat();
-	current.localOrigin[0] = msg.ReadDeltaFloat( current.origin[0] );
-	current.localOrigin[1] = msg.ReadDeltaFloat( current.origin[1] );
-	current.localOrigin[2] = msg.ReadDeltaFloat( current.origin[2] );
-	current.localAngles[0] = msg.ReadDeltaFloat( current.angles[0] );
-	current.localAngles[1] = msg.ReadDeltaFloat( current.angles[1] );
-	current.localAngles[2] = msg.ReadDeltaFloat( current.angles[2] );
+	parametricPState_t next = current;
+
+	next.time = msg.ReadLong();
+	next.atRest = msg.ReadLong();
+	next.origin[0] = msg.ReadFloat();
+	next.origin[1] = msg.ReadFloat();
+	next.origin[2] = msg.ReadFloat();
+	next.angles[0] = msg.ReadFloat();
+	next.angles[1] = msg.ReadFloat();
+	next.angles[2] = msg.ReadFloat();
+	next.localOrigin[0] = msg.ReadDeltaFloat( next.origin[0] );
+	next.localOrigin[1] = msg.ReadDeltaFloat( next.origin[1] );
+	next.localOrigin[2] = msg.ReadDeltaFloat( next.origin[2] );
+	next.localAngles[0] = msg.ReadDeltaFloat( next.angles[0] );
+	next.localAngles[1] = msg.ReadDeltaFloat( next.angles[1] );
+	next.localAngles[2] = msg.ReadDeltaFloat( next.angles[2] );
 
 	linearType = (extrapolation_t) msg.ReadBits( 8 );
 	startTime = msg.ReadDeltaFloat( 0.0f );
@@ -1243,7 +1248,10 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	linearBaseSpeed[0] = msg.ReadDeltaFloat( 0.0f );
 	linearBaseSpeed[1] = msg.ReadDeltaFloat( 0.0f );
 	linearBaseSpeed[2] = msg.ReadDeltaFloat( 0.0f );
-	current.linearExtrapolation.Init( startTime, duration, linearStartValue, linearBaseSpeed, linearSpeed, linearType );
+	if ( isFinite( startTime ) && isFinite( duration ) && vecFinite( linearStartValue )
+			&& vecFinite( linearBaseSpeed ) && vecFinite( linearSpeed ) ) {
+		next.linearExtrapolation.Init( startTime, duration, linearStartValue, linearBaseSpeed, linearSpeed, linearType );
+	}
 
 	angularType = (extrapolation_t) msg.ReadBits( 8 );
 	startTime = msg.ReadDeltaFloat( 0.0f );
@@ -1257,7 +1265,10 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	angularBaseSpeed[0] = msg.ReadDeltaFloat( 0.0f );
 	angularBaseSpeed[1] = msg.ReadDeltaFloat( 0.0f );
 	angularBaseSpeed[2] = msg.ReadDeltaFloat( 0.0f );
-	current.angularExtrapolation.Init( startTime, duration, angularStartValue, angularBaseSpeed, angularSpeed, angularType );
+	if ( isFinite( startTime ) && isFinite( duration ) && angFinite( angularStartValue )
+			&& angFinite( angularBaseSpeed ) && angFinite( angularSpeed ) ) {
+		next.angularExtrapolation.Init( startTime, duration, angularStartValue, angularBaseSpeed, angularSpeed, angularType );
+	}
 
 	startTime = msg.ReadDeltaFloat( 0.0f );
 	accelTime = msg.ReadDeltaFloat( 0.0f );
@@ -1269,7 +1280,10 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	endPos[0] = msg.ReadDeltaFloat( 0.0f );
 	endPos[1] = msg.ReadDeltaFloat( 0.0f );
 	endPos[2] = msg.ReadDeltaFloat( 0.0f );
-	current.linearInterpolation.Init( startTime, accelTime, decelTime, duration, startPos, endPos );
+	if ( isFinite( startTime ) && isFinite( accelTime ) && isFinite( decelTime ) && isFinite( duration )
+			&& vecFinite( startPos ) && vecFinite( endPos ) ) {
+		next.linearInterpolation.Init( startTime, accelTime, decelTime, duration, startPos, endPos );
+	}
 
 	startTime = msg.ReadDeltaFloat( 0.0f );
 	accelTime = msg.ReadDeltaFloat( 0.0f );
@@ -1281,7 +1295,16 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	endAng[0] = msg.ReadDeltaFloat( 0.0f );
 	endAng[1] = msg.ReadDeltaFloat( 0.0f );
 	endAng[2] = msg.ReadDeltaFloat( 0.0f );
-	current.angularInterpolation.Init( startTime, accelTime, decelTime, duration, startAng, endAng );
+	if ( isFinite( startTime ) && isFinite( accelTime ) && isFinite( decelTime ) && isFinite( duration )
+			&& angFinite( startAng ) && angFinite( endAng ) ) {
+		next.angularInterpolation.Init( startTime, accelTime, decelTime, duration, startAng, endAng );
+	}
+
+	if ( msg.IsReadOverflowed() || !vecFinite( next.origin ) || !angFinite( next.angles )
+			|| !vecFinite( next.localOrigin ) || !angFinite( next.localAngles ) ) {
+		return;
+	}
+	current = next;
 
 	current.axis = current.angles.ToMat3();
 

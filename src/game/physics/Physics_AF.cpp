@@ -3124,6 +3124,9 @@ void idAFConstraint_Contact::ApplyFriction( float invTimeStep ) {
 
 		forceNumerator = friction * magnitude;
 		forceDenominator = body1->GetInverseMass() + ( ( body1->GetInverseWorldInertia() * r.Cross( normal ) ).Cross( r ) * normal );
+		if ( idMath::Fabs( forceDenominator ) < 1e-8f ) {
+			return;
+		}
 		impulse.SubVec3(0) = (forceNumerator / forceDenominator) * normal;
 		impulse.SubVec3(1) = r.Cross( impulse.SubVec3(0) );
 		body1->InverseWorldSpatialInertiaMultiply( dv, impulse.ToFloatPtr() );
@@ -3463,7 +3466,7 @@ bool idAFConstraint_ConeLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 	idQuat q;
 	idAFBody *master;
 
-	if ( af_skipLimits.GetBool() ) {
+	if ( af_skipLimits.GetBool() || !body1 ) {
 		lm.Zero();	// constraint exerts no force
 		return false;
 	}
@@ -3728,7 +3731,7 @@ bool idAFConstraint_PyramidLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 	idQuat q;
 	idAFBody *master;
 
-	if ( af_skipLimits.GetBool() ) {
+	if ( af_skipLimits.GetBool() || !body1 ) {
 		lm.Zero();	// constraint exerts no force
 		return false;
 	}
@@ -4354,9 +4357,9 @@ void idAFBody::SetDensity( float density, const idMat3 &inertiaScale ) {
 		inertiaTensor[1][0] = inertiaTensor[1][2] = 0.0f;
 		inertiaTensor[2][0] = inertiaTensor[2][1] = 0.0f;
 		inverseInertiaTensor.Identity();
-		inverseInertiaTensor[0][0] = 1.0f / inertiaTensor[0][0];
-		inverseInertiaTensor[1][1] = 1.0f / inertiaTensor[1][1];
-		inverseInertiaTensor[2][2] = 1.0f / inertiaTensor[2][2];
+		inverseInertiaTensor[0][0] = idMath::Fabs( inertiaTensor[0][0] ) > 1e-8f ? ( 1.0f / inertiaTensor[0][0] ) : 0.0f;
+		inverseInertiaTensor[1][1] = idMath::Fabs( inertiaTensor[1][1] ) > 1e-8f ? ( 1.0f / inertiaTensor[1][1] ) : 0.0f;
+		inverseInertiaTensor[2][2] = idMath::Fabs( inertiaTensor[2][2] ) > 1e-8f ? ( 1.0f / inertiaTensor[2][2] ) : 0.0f;
 	}
 	else {
 		inverseInertiaTensor = inertiaTensor.Inverse();
@@ -4449,7 +4452,10 @@ ID_INLINE void idAFBody::InverseWorldSpatialInertiaMultiply( idVecX &dst, const 
 		dstPtr[4] = mPtr[4*6+3] * vPtr[3] + mPtr[4*6+4] * vPtr[4] + mPtr[4*6+5] * vPtr[5];
 		dstPtr[5] = mPtr[5*6+3] * vPtr[3] + mPtr[5*6+4] * vPtr[4] + mPtr[5*6+5] * vPtr[5];
 	} else {
-		gameLocal.Warning( "spatial inertia is not sparse for body %s", name.c_str() );
+		for ( int row = 0; row < 6; ++row ) {
+			dstPtr[row] = mPtr[row*6+0] * vPtr[0] + mPtr[row*6+1] * vPtr[1] + mPtr[row*6+2] * vPtr[2]
+						+ mPtr[row*6+3] * vPtr[3] + mPtr[row*6+4] * vPtr[4] + mPtr[row*6+5] * vPtr[5];
+		}
 	}
 }
 
@@ -4564,7 +4570,7 @@ void idAFTree::Factor( void ) const {
 			body->invI = body->I;
 			if ( !body->invI.InverseFastSelf() ) {
 				gameLocal.Warning( "idAFTree::Factor: couldn't invert %dx%d matrix for body %s",
-								child->invI.GetNumRows(), child->invI.GetNumColumns(), body->GetName().c_str() );
+								body->invI.GetNumRows(), body->invI.GetNumColumns(), body->GetName().c_str() );
 			}
 			if ( body->primaryConstraint ) {
 				body->J = body->invI * body->J;
@@ -8148,43 +8154,81 @@ idPhysics_AF::ReadFromSnapshot
 void idPhysics_AF::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	int i, num;
 	idCQuat quat;
+	auto isFinite = []( float v ) { return !FLOAT_IS_NAN( v ) && !FLOAT_IS_INF( v ); };
 
-	current.atRest = msg.ReadLong();
-	current.noMoveTime = msg.ReadFloat();
-	current.activateTime = msg.ReadFloat();
-	current.pushVelocity[0] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[1] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[2] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[3] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[4] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-	current.pushVelocity[5] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
+	const int nextAtRest = msg.ReadLong();
+	const float nextNoMoveTime = msg.ReadFloat();
+	const float nextActivateTime = msg.ReadFloat();
+	idVec6 nextPushVel;
+	for ( int k = 0; k < 6; ++k ) {
+		nextPushVel[k] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
+	}
 
 	num = msg.ReadByte();
-	assert( num == bodies.Num() );
+	if ( msg.IsReadOverflowed() || num != bodies.Num() ) {
+		return;
+	}
+
+	current.atRest = nextAtRest;
+	if ( isFinite( nextNoMoveTime ) ) {
+		current.noMoveTime = nextNoMoveTime;
+	}
+	if ( isFinite( nextActivateTime ) ) {
+		current.activateTime = nextActivateTime;
+	}
+	bool pushFinite = true;
+	for ( int k = 0; k < 6; ++k ) {
+		if ( !isFinite( nextPushVel[k] ) ) {
+			pushFinite = false;
+			break;
+		}
+	}
+	if ( pushFinite ) {
+		current.pushVelocity = nextPushVel;
+	}
 
 	for ( i = 0; i < bodies.Num(); i++ ) {
 		AFBodyPState_t *state = bodies[i]->current;
+		idVec3 nextOrigin;
+		idVec6 nextSpatialVel;
 
-		state->worldOrigin[0] = msg.ReadFloat();
-		state->worldOrigin[1] = msg.ReadFloat();
-		state->worldOrigin[2] = msg.ReadFloat();
+		nextOrigin[0] = msg.ReadFloat();
+		nextOrigin[1] = msg.ReadFloat();
+		nextOrigin[2] = msg.ReadFloat();
 		quat.x = msg.ReadFloat();
 		quat.y = msg.ReadFloat();
 		quat.z = msg.ReadFloat();
-		state->spatialVelocity[0] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-		state->spatialVelocity[1] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-		state->spatialVelocity[2] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-		state->spatialVelocity[3] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-		state->spatialVelocity[4] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-		state->spatialVelocity[5] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
-/*		state->externalForce[0] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-		state->externalForce[1] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-		state->externalForce[2] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-		state->externalForce[3] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-		state->externalForce[4] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-		state->externalForce[5] = msg.ReadDeltaFloat( 0.0f, AF_FORCE_EXPONENT_BITS, AF_FORCE_MANTISSA_BITS );
-*/
-		state->worldAxis = quat.ToMat3();
+		for ( int k = 0; k < 6; ++k ) {
+			nextSpatialVel[k] = msg.ReadDeltaFloat( 0.0f, AF_VELOCITY_EXPONENT_BITS, AF_VELOCITY_MANTISSA_BITS );
+		}
+		if ( msg.IsReadOverflowed() ) {
+			break;
+		}
+		if ( isFinite( nextOrigin[0] ) && isFinite( nextOrigin[1] ) && isFinite( nextOrigin[2] ) ) {
+			state->worldOrigin = nextOrigin;
+		}
+		bool velFinite = true;
+		for ( int k = 0; k < 6; ++k ) {
+			if ( !isFinite( nextSpatialVel[k] ) ) {
+				velFinite = false;
+				break;
+			}
+		}
+		if ( velFinite ) {
+			state->spatialVelocity = nextSpatialVel;
+		}
+		if ( isFinite( quat.x ) && isFinite( quat.y ) && isFinite( quat.z ) ) {
+			const float lenSqr = quat.x * quat.x + quat.y * quat.y + quat.z * quat.z;
+			if ( lenSqr > 1.0f ) {
+				const float invLen = idMath::InvSqrt( lenSqr );
+				quat.x *= invLen;
+				quat.y *= invLen;
+				quat.z *= invLen;
+			}
+			state->worldAxis = quat.ToMat3();
+		} else {
+			state->worldAxis.Identity();
+		}
 	}
 
 	UpdateClipModels();
