@@ -266,7 +266,7 @@ void main() {
         vec3 curResetWork = (curResetWSum > 1e-5) ? (curResetAccum / curResetWSum) : curWork;
         float outAlpha = FetchSrc4(nearestCoord, maxCoord).a;
 
-        if (taauReset) {
+        if (taauReset || (!centerValid && centerZ < 0.9999)) {
             imageStore(dstColorImg, ivec2(dstPix), vec4(RT_SanitizeColor(FromWork(curResetWork)), outAlpha));
             return;
         }

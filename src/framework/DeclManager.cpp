@@ -289,10 +289,10 @@ static bool DeclManager_IsopenQ4OverrideDeclFile( const idDeclFile *sourceFile )
 	// first ("00_" prefixes); the game's later copy is expected, not a clash
 	idStr fileName = sourceFile->fileName;
 	fileName.BackSlashesToSlashes();
-	if ( fileName.Icmpn( "def/", 4 ) == 0 && fileName.Find( "_openq4.def", false ) >= 0 ) {
+	if ( fileName.Icmpn( "def/", 4 ) == 0 && ( fileName.Find( "_openpr06.def", false ) >= 0 || fileName.Find( "_openq4.def", false ) >= 0 ) ) {
 		return true;
 	}
-	return fileName.Icmpn( "materials/", 10 ) == 0 && fileName.Find( "_openq4.mtr", false ) >= 0;
+	return fileName.Icmpn( "materials/", 10 ) == 0 && ( fileName.Find( "_openpr06.mtr", false ) >= 0 || fileName.Find( "_openq4.mtr", false ) >= 0 );
 }
 
 static bool DeclManager_DeclNameHasPrefix( const idStr &name, const char *prefix ) {

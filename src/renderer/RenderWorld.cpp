@@ -726,8 +726,13 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			&& re->suppressShadowInViewID == def->parms.suppressShadowInViewID
 			&& re->suppressShadowInLightID == def->parms.suppressShadowInLightID
 			&& re->allowSurfaceInViewID == def->parms.allowSurfaceInViewID
+			&& re->weaponDepthHack == def->parms.weaponDepthHack
 			&& re->weaponDepthHackInViewID == def->parms.weaponDepthHackInViewID
-			&& re->modelDepthHack == def->parms.modelDepthHack ) {
+			&& re->modelDepthHack == def->parms.modelDepthHack
+			&& re->onlyVisibleInSpirit == def->parms.onlyVisibleInSpirit
+			&& re->onlyInvisibleInSpirit == def->parms.onlyInvisibleInSpirit
+			&& re->declBeam == def->parms.declBeam
+			&& re->beamNodes == def->parms.beamNodes ) {
 			const dynamicModel_t dynType = re->hModel->IsDynamicModel();
 			if ( dynType == DM_STATIC || dynType == DM_CACHED ) {
 				const idBounds newBounds = re->hModel->Bounds( re );

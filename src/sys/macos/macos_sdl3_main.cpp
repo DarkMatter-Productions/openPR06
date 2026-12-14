@@ -216,7 +216,7 @@ void Apple_KeepFrameTicksAttached( void ) {
 
 void *Apple_EngineThreadMain( void *userdata ) {
 	(void)userdata;
-	pthread_setname_np( "openQ4-engine" );
+	pthread_setname_np( "openPR06-engine" );
 	appleOnEngineThread = true;
 
 	// Without its own alternate stack, a stack overflow on this thread could
@@ -449,7 +449,7 @@ static int SDLCALL OpenQ4_Main(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-	static char emptyArg0[] = "openQ4";
+	static char emptyArg0[] = "openPR06";
 	char *emptyArgv[] = { emptyArg0, NULL };
 	if (argc <= 0 || argv == NULL) {
 		argc = 1;

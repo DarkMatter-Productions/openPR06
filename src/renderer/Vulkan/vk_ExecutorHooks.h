@@ -115,6 +115,9 @@ VkDescriptorSetLayout VK_Exec_InteractionUniformSetLayout( void );
 VkPipeline			VK_Exec_CreateRTShadowInteractionPipeline( VkShaderModule vertModule,
 							VkShaderModule fragModule, VkShaderModule hdrFragModule,
 							VkPipelineLayout layout, bool transparent, bool pbrBlend );
+VkPipeline			VK_Exec_CreateRTShadowVisibilityPipeline( VkShaderModule vertModule,
+							VkShaderModule fragModule, VkShaderModule hdrFragModule,
+							VkPipelineLayout layout );
 VkPipeline			VK_Exec_CreateRTVolumetricPipeline( VkShaderModule vertModule,
 							VkShaderModule fragModule, VkPipelineLayout layout );
 VkPipeline			VK_Exec_CreateRTLitParticlePipeline( VkShaderModule vertModule,

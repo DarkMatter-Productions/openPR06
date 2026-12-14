@@ -194,15 +194,18 @@ void main() {
         // Path Traced mode (RT-04 + RT-05 + RT-10 SH1 detail recovery)
         bool refAccum = ((rtParams.counts.w & RT_FLAG_REFERENCE_ACC) != 0u) && (imageSize(accumBuffer).x > 1);
         bool primaryRays = (rtParams.counts.w & RT_FLAG_PRIMARY_RAYS) != 0u;
+        bool isBackdrop = false;
         if (!hasSurface && !primaryRays) {
             finalLinear = backdropCaptured
                 ? (linearSceneIn ? max(sceneSrgb.rgb, vec3(0.0)) : RT_SRGBToLinear(sceneSrgb.rgb))
                 : vec3(0.0);
+            isBackdrop = backdropCaptured;
         } else if (refAccum) {
             finalLinear = RT_SanitizeColor(imageLoad(accumBuffer, ivec2(pix)).rgb);
         } else if (primaryRays) {
             if (denDiff.a < 0.5 && backdropCaptured) {
                 finalLinear = linearSceneIn ? max(sceneSrgb.rgb, vec3(0.0)) : RT_SRGBToLinear(sceneSrgb.rgb);
+                isBackdrop = true;
             } else {
                 finalLinear = RT_SanitizeColor(denDiff.rgb) + RT_SanitizeColor(denSpec.rgb);
             }
@@ -248,7 +251,9 @@ void main() {
             }
             finalLinear = albedoMetal.rgb * diffIrrad + specRad + emissiveFlags.rgb;
         }
-        finalLinear *= max(passPc.pc1.z, 0.1);
+        if (!isBackdrop) {
+            finalLinear *= max(passPc.pc1.z, 0.1);
+        }
     }
 
     finalLinear = RT_SanitizeColor(finalLinear);

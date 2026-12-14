@@ -1961,6 +1961,18 @@ VkPipeline VK_RayTracing_ShadowInteractionPipeline( bool transparent, bool pbrBl
 		vkRTPass.shadowVertMod, fragMod, hdrFragMod, layout, transparent, pbrBlend );
 }
 
+VkPipeline VK_RayTracing_ShadowVisibilityPipeline( void ) {
+	if ( !vkRTPass.initialized || vkRTPass.shadowVertMod == VK_NULL_HANDLE
+			|| vkRTPass.shadowFragMod == VK_NULL_HANDLE
+			|| vkRTPass.shadowHdrFragMod == VK_NULL_HANDLE
+			|| vkRTPass.shadowInterLayout == VK_NULL_HANDLE ) {
+		return VK_NULL_HANDLE;
+	}
+	return VK_Exec_CreateRTShadowVisibilityPipeline(
+		vkRTPass.shadowVertMod, vkRTPass.shadowFragMod, vkRTPass.shadowHdrFragMod,
+		vkRTPass.shadowInterLayout );
+}
+
 bool VK_RayTracing_VolumetricReady( void ) {
 	return vkRTPass.initialized
 		&& vkRTPass.volumetricRtFragMod != VK_NULL_HANDLE
@@ -2011,8 +2023,7 @@ bool VK_RayTracing_MaterialIsSky( const idMaterial *material ) {
 	if ( material->TestMaterialFlag( MF_SKY ) ) {
 		return true;
 	}
-	const texgen_t texgen = material->Texgen();
-	return texgen == TG_SKYBOX_CUBE || texgen == TG_WOBBLESKY_CUBE;
+	return material->HasTexgen( TG_SKYBOX_CUBE ) || material->HasTexgen( TG_WOBBLESKY_CUBE );
 }
 
 static bool VK_RT_FindPrevEntityMatrix( int eyeIdx, const idRenderEntityLocal *ent, float outPrevModel[ 16 ] ) {
@@ -2296,6 +2307,69 @@ static void VK_RT_ExtractGBufMaterial( const drawSurf_t *ds, const idMaterial *m
 				}
 			}
 			gotSpecProps = true;
+		} else if ( st->lighting == SL_INTERACTION && st->newStage != NULL ) {
+			// Prey per-light ARB interaction stages (skin, cloth, hair, parallax,
+			// interactionMasked, interactionLiquid, membrane): unit 1 = bump,
+			// unit 4 = diffuse, unit 5 = specular/mask.
+			const newShaderStage_t *ns = st->newStage;
+			idImage *interBump = ( ns->numFragmentProgramImages > 1 ) ? ns->fragmentProgramImages[ 1 ] : NULL;
+			idImage *interDiff = ( ns->numFragmentProgramImages > 4 ) ? ns->fragmentProgramImages[ 4 ] : NULL;
+			idImage *interSpec = ( ns->numFragmentProgramImages > 5 ) ? ns->fragmentProgramImages[ 5 ] : NULL;
+			if ( interDiff != NULL && interDiff->GetOpts().textureType == TT_2D && !gotDiffProps ) {
+				if ( !gotDiffImg || gotAmbientAlphaImg ) {
+					out.diffImg = interDiff;
+					gotDiffImg = true;
+					gotAmbientAlphaImg = false;
+				}
+				if ( !isMirror && !isPBR ) {
+					out.diffCol[ 0 ] = col[ 0 ]; out.diffCol[ 1 ] = col[ 1 ]; out.diffCol[ 2 ] = col[ 2 ];
+				}
+				layer0VertexColor = st->vertexColor;
+				if ( out.blendMode < 0.5f ) {
+					if ( st->vertexColor == SVC_MODULATE ) out.vertColorMod = 1;
+					else if ( st->vertexColor == SVC_INVERSE_MODULATE ) out.vertColorMod = 2;
+				}
+				if ( st->hasAlphaTest ) {
+					out.alphaTest = regs != NULL ? idMath::ClampFloat( 0.0f, 1.01f, regs[ st->alphaTestRegister ] ) : 0.5f;
+				}
+				if ( st->texture.hasMatrix && regs != NULL ) {
+					float tm[ 16 ];
+					RB_GetShaderTextureMatrix( regs, &st->texture, tm );
+					out.diffMatS[ 0 ] = tm[ 0 ]; out.diffMatS[ 1 ] = tm[ 4 ]; out.diffMatS[ 3 ] = tm[ 12 ];
+					out.diffMatT[ 0 ] = tm[ 1 ]; out.diffMatT[ 1 ] = tm[ 5 ]; out.diffMatT[ 3 ] = tm[ 13 ];
+				}
+				gotDiffProps = true;
+			}
+			if ( interBump != NULL && interBump->GetOpts().textureType == TT_2D && !gotBumpProps ) {
+				if ( !gotBumpImg ) {
+					out.bumpImg = interBump;
+					gotBumpImg = true;
+				}
+				if ( st->texture.hasMatrix && regs != NULL ) {
+					float tm[ 16 ];
+					RB_GetShaderTextureMatrix( regs, &st->texture, tm );
+					out.bumpMatS[ 0 ] = tm[ 0 ]; out.bumpMatS[ 1 ] = tm[ 4 ]; out.bumpMatS[ 3 ] = tm[ 12 ];
+					out.bumpMatT[ 0 ] = tm[ 1 ]; out.bumpMatT[ 1 ] = tm[ 5 ]; out.bumpMatT[ 3 ] = tm[ 13 ];
+				}
+				gotBumpProps = true;
+			}
+			if ( interSpec != NULL && interSpec->GetOpts().textureType == TT_2D && !gotSpecProps ) {
+				if ( !gotSpecImg ) {
+					out.specImg = interSpec;
+					gotSpecImg = true;
+				}
+				out.specCol[ 0 ] = col[ 0 ]; out.specCol[ 1 ] = col[ 1 ]; out.specCol[ 2 ] = col[ 2 ];
+				const float sl = 0.2126f * col[ 0 ] + 0.7152f * col[ 1 ] + 0.0722f * col[ 2 ];
+				if ( !isGlass && !isWater && !isMirror ) {
+					if ( isMetal ) {
+						out.roughness = idMath::ClampFloat( 0.16f, 0.65f, 0.58f - sl * 0.35f );
+						out.metallic = idMath::ClampFloat( 0.08f, 0.16f, 0.08f + sl * 0.08f );
+					} else {
+						out.roughness = idMath::ClampFloat( 0.24f, 0.88f, 0.82f - sl * 0.38f );
+					}
+				}
+				gotSpecProps = true;
+			}
 		} else if ( st->lighting == SL_AMBIENT ) {
 			const int srcB = st->drawStateBits & GLS_SRCBLEND_BITS;
 			const int dstB = st->drawStateBits & GLS_DSTBLEND_BITS;
@@ -2746,7 +2820,8 @@ bool VK_RT_RenderGBuffer( const viewDef_t *viewDef ) {
 			if ( !mat->IsDrawn() || mat->IsPortalSky() || mat->GetSort() >= SS_POST_PROCESS ) continue;
 			const deform_t deform = mat->Deform();
 			if ( deform == DFRM_SPRITE || deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
-					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) continue;
+					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+					|| deform == DFRM_CORONA || deform == DFRM_BEAM ) continue;
 
 			const uint8_t cls = VK_RT_ClassifyMaterial( mat );
 			if ( ( cls & RT_CLASS_NON_MIRROR_SUBVIEW ) != 0u ) {
@@ -3583,7 +3658,7 @@ bool VK_RayTracing_RunPathTracedView( const viewDef_t *viewDef ) {
 	const vkRTBindBuf_t noBuf;
 	const bool refAccum = snap.referenceAccumulate && !snap.tiledScreenshot
 		&& VK_RT_EnsureLazyImage( eye.accumRef, VK_FORMAT_R32G32B32A32_SFLOAT );
-	const bool primaryRays = snap.primaryRays;
+	const bool primaryRays = snap.primaryRays && !capturePortalSky;
 	const bool wantReSTIR = snap.restir && !snap.tiledScreenshot && !refAccum && !primaryRays;
 	const uint64_t curFrame = VK_RT_FrameCounter();
 	if ( eye.lastMode != 2 || eye.lastPrimaryRays != primaryRays || eye.lastReSTIR != wantReSTIR

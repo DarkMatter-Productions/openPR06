@@ -108,7 +108,9 @@ void main() {
         outNormalRough = vec4(0.0);
         outEmissiveFlags = vec4(0.0);
         outGeoNormalPos = vec4(0.0);
-        outMotionGeoN = vec4(0.0, 0.0, 2.0, 2.0);
+        // Invalid motion sentinel (> 100.0) so TAAU does not reproject static
+        // prevUV over live Prey directportal / skyboxportal apertures.
+        outMotionGeoN = vec4(1000.0, 1000.0, 2.0, 2.0);
         return;
     }
 

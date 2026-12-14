@@ -898,7 +898,7 @@ void idRenderWorldLocal::AddAreaEntityRefs( int areaNum, const portalStack_t *ps
 			continue;
 		}
 
-		if ( R_ShouldSuppressViewModelForLevelshot( viewID, entity->parms.allowSurfaceInViewID, entity->parms.weaponDepthHackInViewID ) ) {
+		if ( R_ShouldSuppressViewModelForLevelshot( viewID, entity->parms.allowSurfaceInViewID, entity->parms.weaponDepthHackInViewID, entity->parms.weaponDepthHack ) ) {
 			continue;
 		}
 

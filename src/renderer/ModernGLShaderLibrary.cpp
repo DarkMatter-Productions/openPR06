@@ -3632,9 +3632,15 @@ static bool R_ModernGLShaderLibrary_CreateProgram( int glslVersion, modernGLShad
 #endif
 extern void *GLimp_ExtensionPointer( const char *name );
 
+typedef void ( GLAPIENTRY *maxShaderCompilerThreadsProc_t )( GLuint count );
+static bool rg_modernGLShaderLibraryRestoreCompilerThreads = false;
+static GLint rg_modernGLShaderLibraryPreviousCompilerThreads = 0;
+static maxShaderCompilerThreadsProc_t rg_modernGLShaderLibrarySetThreadsProc = NULL;
+
 // GL_KHR_parallel_shader_compile (or its ARB twin, same tokens) lets the driver
-// compile on its own threads and report completion without blocking. Returns
-// whether GL_COMPLETION_STATUS_KHR can be asked for.
+// compile on its own threads and report completion without blocking. Cap to 1
+// background compiler thread (matching OpenQ4's NVIDIA cold-cache OOM guard)
+// and save/restore the previous thread count on exit.
 static bool R_ModernGLShaderLibrary_EnableParallelCompile( void ) {
 	if ( !r_rendererShaderParallelCompile.GetBool() ) {
 		return false;
@@ -3644,14 +3650,29 @@ static bool R_ModernGLShaderLibrary_EnableParallelCompile( void ) {
 	if ( !khr && !arb ) {
 		return false;
 	}
-	typedef void ( GLAPIENTRY *maxShaderCompilerThreadsProc_t )( GLuint count );
 	maxShaderCompilerThreadsProc_t maxShaderCompilerThreads = reinterpret_cast<maxShaderCompilerThreadsProc_t>(
 		GLimp_ExtensionPointer( khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB" ) );
 	if ( maxShaderCompilerThreads != NULL ) {
-		// 0xFFFFFFFF: as many threads as the implementation chooses.
-		maxShaderCompilerThreads( 0xFFFFFFFFu );
+		if ( !rg_modernGLShaderLibraryRestoreCompilerThreads ) {
+			GLint previous = 0;
+			glGetIntegerv( GL_MAX_SHADER_COMPILER_THREADS_KHR, &previous );
+			rg_modernGLShaderLibraryPreviousCompilerThreads = previous;
+			rg_modernGLShaderLibrarySetThreadsProc = maxShaderCompilerThreads;
+			rg_modernGLShaderLibraryRestoreCompilerThreads = true;
+		}
+		maxShaderCompilerThreads( 1u );
 	}
 	return true;
+}
+
+static void R_ModernGLShaderLibrary_DisableParallelCompile( void ) {
+	if ( rg_modernGLShaderLibraryRestoreCompilerThreads ) {
+		if ( rg_modernGLShaderLibrarySetThreadsProc != NULL ) {
+			rg_modernGLShaderLibrarySetThreadsProc( static_cast<GLuint>( rg_modernGLShaderLibraryPreviousCompilerThreads ) );
+		}
+		rg_modernGLShaderLibraryRestoreCompilerThreads = false;
+		rg_modernGLShaderLibrarySetThreadsProc = NULL;
+	}
 }
 
 // Waits for the driver to finish every pending program, keeping the window
@@ -3711,6 +3732,9 @@ void R_GLProgramAsyncCompile_End( void ) {
 		return;
 	}
 	if ( --rg_glProgramAsyncCompileDepth == 0 ) {
+		if ( rg_glProgramAsyncCompile ) {
+			R_ModernGLShaderLibrary_DisableParallelCompile();
+		}
 		rg_glProgramAsyncCompile = false;
 	}
 }
@@ -3757,19 +3781,19 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 		}
 	} else {
 		bool linkedVersion[4] = { false, false, false, false };
-		// Every kind goes to the driver at the highest version before any status
-		// is asked for, so a driver that compiles in parallel works on all of
-		// them at once; the results are taken in kind order, as before.
+		// Compile and wait per program when background compilation is active so
+		// heavy clustered/PBR shaders do not exhaust NVIDIA's compiler memory on
+		// a cold cache while still keeping startup/loading checkpoints responsive.
 		static modernGLPendingProgram_t pending[MODERN_GL_SHADER_PROGRAM_KIND_COUNT];
 		bool started[MODERN_GL_SHADER_PROGRAM_KIND_COUNT];
 		const int topVersion = versionCount - 1;
 		for ( int kind = 0; kind < MODERN_GL_SHADER_PROGRAM_KIND_COUNT; ++kind ) {
 			started[kind] = R_ModernGLShaderLibrary_BeginProgram( versions[topVersion],
 				static_cast<modernGLShaderProgramKind_t>( kind ), pending[kind] );
+			if ( parallel && started[kind] ) {
+				R_ModernGLShaderLibrary_WaitForPrograms( &pending[kind], &started[kind], 1 );
+			}
 			R_ModernGLShaderLibrary_Checkpoint();
-		}
-		if ( parallel ) {
-			R_ModernGLShaderLibrary_WaitForPrograms( pending, started, MODERN_GL_SHADER_PROGRAM_KIND_COUNT );
 		}
 		for ( int kind = 0; kind < MODERN_GL_SHADER_PROGRAM_KIND_COUNT; ++kind ) {
 			// Highest version first; a lower one that links replaces the failure.
@@ -3794,6 +3818,9 @@ void R_ModernGLShaderLibrary_Init( const renderBackendCaps_t &caps, const render
 					break;
 				}
 			}
+		}
+		if ( parallel ) {
+			R_ModernGLShaderLibrary_DisableParallelCompile();
 		}
 		int linkedVersions = 0;
 		for ( int i = 0; i < versionCount; ++i ) {

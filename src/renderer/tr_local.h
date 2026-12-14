@@ -1485,11 +1485,12 @@ static ID_INLINE bool R_IsPortalSkyView( void ) {
 	return tr.viewDef != NULL && ( tr.viewDef->renderFlags & RF_PORTAL_SKY ) != 0;
 }
 
-static ID_INLINE bool R_ShouldSuppressViewModelForLevelshot( int viewID, int allowSurfaceInViewID, int weaponDepthHackInViewID ) {
+static ID_INLINE bool R_ShouldSuppressViewModelForLevelshot( int viewID, int allowSurfaceInViewID, int weaponDepthHackInViewID, bool weaponDepthHack = false ) {
 	return tr.suppressLevelshotViewModels
-		&& viewID != 0
-		&& ( ( allowSurfaceInViewID != 0 && allowSurfaceInViewID == viewID )
-			|| ( weaponDepthHackInViewID != 0 && weaponDepthHackInViewID == viewID ) );
+		&& ( weaponDepthHack
+			|| ( viewID != 0
+				&& ( ( allowSurfaceInViewID != 0 && allowSurfaceInViewID == viewID )
+					|| ( weaponDepthHackInViewID != 0 && weaponDepthHackInViewID == viewID ) ) ) );
 }
 
 static ID_INLINE bool R_ShouldSuppressViewLightForLevelshot( int viewID, int allowLightInViewID ) {

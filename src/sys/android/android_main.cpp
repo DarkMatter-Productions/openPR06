@@ -99,7 +99,7 @@ const char *Sys_DefaultSavePath( void ) {
 	if ( userFiles != NULL && userFiles[0] == '/' ) {
 		savepath = userFiles;
 		savepath.StripTrailing( '/' );
-		savepath += "/quake4";
+		savepath += "/openpr06";
 	} else {
 		const char *internalStorage = SDL_GetAndroidInternalStoragePath();
 		savepath = internalStorage != NULL ? internalStorage : Posix_Cwd();
@@ -136,14 +136,17 @@ const char *Sys_EXEPath( void ) {
 		return exepath.c_str();
 	}
 
-	const char *nativeLibs = getenv( OPENQ4_ANDROID_NATIVE_LIBS_ENV );
+	const char *nativeLibs = getenv( "OPENPR06_NATIVE_LIBS" );
+	if ( nativeLibs == NULL || nativeLibs[0] != '/' ) {
+		nativeLibs = getenv( OPENQ4_ANDROID_NATIVE_LIBS_ENV );
+	}
 	if ( nativeLibs != NULL && nativeLibs[0] == '/' ) {
 		exepath = nativeLibs;
 		exepath.StripTrailing( '/' );
-		exepath += "/openq4";
+		exepath += "/openpr06";
 	} else {
 		exepath = Posix_Cwd();
-		exepath += "/openq4";
+		exepath += "/openpr06";
 	}
 	return exepath.c_str();
 }

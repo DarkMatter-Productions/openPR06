@@ -279,6 +279,7 @@ bool	VK_RayTracing_ViewReady( const struct viewDef_s *viewDef );
 bool				VK_RayTracing_HybridShadowsActive( const struct viewDef_s *viewDef );
 VkPipelineLayout	VK_RayTracing_ShadowInteractionPipelineLayout( bool pbrBlend = false );
 VkPipeline			VK_RayTracing_ShadowInteractionPipeline( bool transparent, bool pbrBlend = false );
+VkPipeline			VK_RayTracing_ShadowVisibilityPipeline( void );
 bool				VK_RayTracing_VolumetricReady( void );
 VkPipeline			VK_RayTracing_VolumetricPipeline( VkShaderModule vertModule );
 bool				VK_RayTracing_LitParticlesActive( const struct viewDef_s *viewDef );

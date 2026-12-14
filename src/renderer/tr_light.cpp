@@ -4686,8 +4686,15 @@ static bool R_ThroughWorldOutlineEntityAllowed( const idRenderEntityLocal *def )
 			return false;
 		}
 	}
+	if ( tr.viewDef->renderView.viewSpiritEntities ) {
+		if ( def->parms.onlyInvisibleInSpirit ) {
+			return false;
+		}
+	} else if ( def->parms.onlyVisibleInSpirit ) {
+		return false;
+	}
 	if ( R_ShouldSuppressViewModelForLevelshot( effectiveViewID,
-			def->parms.allowSurfaceInViewID, def->parms.weaponDepthHackInViewID ) ) {
+			def->parms.allowSurfaceInViewID, def->parms.weaponDepthHackInViewID, def->parms.weaponDepthHack ) ) {
 		return false;
 	}
 	// Off screen stays off screen. tr.viewDef->frustum is the unconstrained view

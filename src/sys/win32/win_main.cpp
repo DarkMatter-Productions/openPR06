@@ -587,8 +587,8 @@ static void Sys_MigrateLegacyWindowsSavePath( const idStr &productRoot, idStr &s
 
 	wchar_t wideSavePath[1024];
 	wchar_t wideLegacyPath[1024];
-	if ( MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, savePath.c_str(), -1, wideSavePath, 1024 ) == 0 ||
-			MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, legacyPath.c_str(), -1, wideLegacyPath, 1024 ) == 0 ) {
+	if ( MultiByteToWideChar( CP_ACP, 0, savePath.c_str(), -1, wideSavePath, 1024 ) == 0 ||
+			MultiByteToWideChar( CP_ACP, 0, legacyPath.c_str(), -1, wideLegacyPath, 1024 ) == 0 ) {
 		return;
 	}
 	if ( GetFileAttributesW( wideSavePath ) != INVALID_FILE_ATTRIBUTES ) {

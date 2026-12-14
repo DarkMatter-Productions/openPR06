@@ -5022,8 +5022,9 @@ void idSessionLocal::ReleaseLevelResources( bool forShutdown ) {
 	}
 #endif
 
-	// OPENPR06-GATED(D9): Prey's v7 idGameEdit has no FlushUnusedAnims; its
-	// animation manager keeps what the level referenced, as retail did.
+	if ( gameEdit != NULL ) {
+		gameEdit->FlushUnusedAnims();
+	}
 
 	if ( renderSystem != NULL ) {
 		renderSystem->EndLevelLoad();
@@ -10322,6 +10323,11 @@ bool idSessionLocal::SaveGame( const char *saveName, saveType_t saveType ) {
 		return false;
 	}
 
+	if ( PreyGame_InCinematic() && saveType != ST_AUTO ) {
+		common->Printf( "Can't save during a cinematic.\n" );
+		return false;
+	}
+
 	const bool explicitSaveName = ( saveName != NULL && saveName[0] != '\0' );
 	if ( explicitSaveName ) {
 		saveSlotName = saveName;
@@ -12542,11 +12548,14 @@ void idSessionLocal::RunGameTic() {
 	}
 
 	syncNextGameFrame = ret.syncNextGameFrame;
-	// The retail Prey v7 interface reports cinematic-skip synchronization via
-	// gameReturn_t but has no v40 InCinematic query. Keep the pacing path driven
-	// by syncNextGameFrame and avoid manufacturing state across the DLL boundary.
-	cinematicStateValid = false;
-	cinematicActive = false;
+	const bool gameInCinematic = PreyGame_InCinematic();
+	if ( com_showFramePacing.GetInteger() >= 2 && ( !cinematicStateValid || gameInCinematic != cinematicActive ) ) {
+		common->Printf( "Cinematic %s (latched=%d, lastGameTic=%d)\n",
+			gameInCinematic ? "entered" : "exited",
+			latchedTicNumber, lastGameTic );
+	}
+	cinematicStateValid = true;
+	cinematicActive = gameInCinematic;
 	if ( syncNextGameFrame && com_showFramePacing.GetInteger() >= 2 ) {
 		common->Printf( "syncNextGameFrame requested by game code (latched=%d, lastGameTic=%d)\n",
 			latchedTicNumber, lastGameTic );

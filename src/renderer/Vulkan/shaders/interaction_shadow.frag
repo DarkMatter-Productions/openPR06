@@ -1181,13 +1181,13 @@ void main() {
         lit = max(light.r, max(light.g, light.b)) > 0.0;
     }
 
-    vec3 diffuseSample = RetailTexture(diffuseMap, diffuseTexCoord, gPBRAlbedoDx, gPBRAlbedoDy).rgb;
+    vec4 diffuseTex = RetailTexture(diffuseMap, diffuseTexCoord, gPBRAlbedoDx, gPBRAlbedoDy);
     vec3 specularSample = RetailTexture(specularMap, specularTexCoord, gPBRDataDx, gPBRDataDy).rgb;
-    if (!lit) {
+    if (!lit || (inter.diffuseColor.a >= 0.0 && diffuseTex.a < inter.diffuseColor.a)) {
         discard;
     }
 
-    vec3 diffuse = diffuseSample * inter.diffuseColor.rgb;
+    vec3 diffuse = diffuseTex.rgb * inter.diffuseColor.rgb;
     diffuse = ApplyFlatDiffuseSweep(diffuse, vLightFalloffTexCoord.z);
 
     vec3 halfAngle = SafeNormalize(vHalfAngleVector);

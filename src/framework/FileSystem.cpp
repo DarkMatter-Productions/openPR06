@@ -706,11 +706,56 @@ static bool FS_ParseLanguagePackName( const char *pakFilename, idStr &language, 
 	fileName = pakFilename;
 	fileName.StripPath();
 	fileName.ToLower();
-	if ( !fileName.CheckExtension( ".pk4" ) || fileName.Icmpn( "zpak_", 5 ) ) {
+	if ( !fileName.CheckExtension( ".pk4" ) ) {
 		return false;
 	}
 
 	fileName.StripFileExtension();
+
+	// Prey retail localized media packs: pak_<cc>_v.pk4 / pak_<cc>_t.pk4
+	if ( !fileName.Icmpn( "pak_", 4 ) ) {
+		idStr tail = fileName.Right( fileName.Length() - 4 );
+		const int sep = tail.Find( '_' );
+		if ( sep > 0 ) {
+			const idStr kind = tail.Right( tail.Length() - sep - 1 );
+			if ( !kind.Icmp( "v" ) || !kind.Icmp( "t" ) ) {
+				tail.CapLength( sep );
+				struct preyLangCode_t {
+					const char *code;
+					const char *name;
+				};
+				static const preyLangCode_t preyLangCodes[] = {
+					{ "en", "english" },
+					{ "fr", "french" },
+					{ "de", "german" },
+					{ "es", "spanish" },
+					{ "it", "italian" },
+					{ "ru", "russian" },
+					{ "pl", "polish" },
+					{ "ko", "korean" },
+					{ "ja", "japanese" },
+					{ "zh", "chinese" },
+					{ "br", "brazilian" },
+					{ "cs", "czech" },
+					{ "hu", "hungarian" },
+					{ "tr", "turkish" },
+					{ "uk", "ukrainian" },
+				};
+				for ( int i = 0; i < static_cast<int>( sizeof( preyLangCodes ) / sizeof( preyLangCodes[ 0 ] ) ); ++i ) {
+					if ( !tail.Icmp( preyLangCodes[ i ].code ) ) {
+						language = preyLangCodes[ i ].name;
+						return FS_IsKnownLanguage( language.c_str() );
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	if ( fileName.Icmpn( "zpak_", 5 ) ) {
+		return false;
+	}
+
 	language = fileName.Right( fileName.Length() - 5 );
 	suffix = language.Find( '_' );
 	if ( suffix == 0 ) {
@@ -6136,7 +6181,7 @@ void idFileSystemLocal::AddGameDirectory( const char *path, const char *dir ) {
 		// so it is skipped.
 		if ( idStr::Icmp( dir, OPENQ4_GAMEDIR ) && FS_ParseNumberedPakName( pakfiles[ i ].c_str(), numberedPak ) &&
 			 numberedPak.digitCount == 1 && IsOpenQ4CorePackCopy( pak ) ) {
-			common->Warning( "Ignoring %s: it is a copy of openQ4's own content pack, which belongs only in the %s folder. It can be deleted.",
+			common->Warning( "Ignoring %s: it is a copy of openPR06's own content pack, which belongs only in the %s folder. It can be deleted.",
 				pakfile.c_str(), OPENQ4_GAMEDIR );
 			FreePack( pak );
 			continue;
@@ -6386,6 +6431,9 @@ both.
 ================
 */
 bool idFileSystemLocal::IsOpenQ4CorePackCopy( const pack_t *pak ) const {
+	if ( PackHasFile( pak, "openpr06_bindings.cfg" ) && PackHasFile( pak, "strings/english_openpr06.lang" ) ) {
+		return true;
+	}
 	return PackHasFile( pak, "openq4_defaults.cfg" ) && PackHasFile( pak, "strings/english_openq4.lang" );
 }
 
@@ -10437,6 +10485,10 @@ bool FS_ExtractAddonFile( const char *relativePath, const char *extractedPath ) 
 		return false;
 	}
 	const int length = file->Length();
+	if ( length <= 0 ) {
+		fileSystemLocal.CloseFile( file );
+		return false;
+	}
 	const ID_TIME_T addonTime = file->Timestamp();
 	ID_TIME_T extractedTime = FILE_NOT_FOUND_TIMESTAMP;
 	if ( fileSystemLocal.ReadFile( extractedPath, NULL, &extractedTime ) == length &&

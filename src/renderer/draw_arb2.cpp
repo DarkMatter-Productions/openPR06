@@ -20109,7 +20109,8 @@ static bool RB_ARBProgramNeedsColorZeroFloor( const progDef_t &prog ) {
 	return prog.target == GL_FRAGMENT_PROGRAM_ARB &&
 		( prog.ident == FPROG_INTERACTION ||
 		  prog.ident == FPROG_SIMPLE_INTERACTION ||
-		  prog.ident == FPROG_TEST );
+		  prog.ident == FPROG_TEST ||
+		  prog.interactionProgram );
 }
 
 /*

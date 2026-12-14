@@ -2076,8 +2076,8 @@ bool idAsyncServer::SendSnapshotToClient( int clientNum ) {
 			continue;
 		}
 
-		// if the client is not in the PVS
-		if ( !( clientInPVS[i >> 5] & ( 1u << ( i & 31 ) ) ) ) {
+		// if the client is not in the PVS (Prey's ServerWriteSnapshot packs byte bitfields)
+		if ( !( clientInPVS[i >> 3] & ( 1u << ( i & 7 ) ) ) ) {
 			continue;
 		}
 

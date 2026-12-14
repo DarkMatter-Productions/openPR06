@@ -1784,6 +1784,16 @@ uint8_t VK_RT_ClassifyMaterial( const idMaterial *material ) {
 		return it->second;
 	}
 	uint8_t cls = 0u;
+	const surfTypes_t surfType = material->GetSurfaceType();
+	if ( surfType == SURFTYPE_GLASS ) {
+		cls |= RT_CLASS_GLASS;
+	}
+	if ( surfType == SURFTYPE_LIQUID ) {
+		cls |= RT_CLASS_WATER;
+	}
+	if ( surfType == SURFTYPE_METAL || surfType == SURFTYPE_RICOCHET || surfType == SURFTYPE_11 ) {
+		cls |= RT_CLASS_METAL;
+	}
 	const char *name = material->GetName();
 	if ( name != NULL && name[ 0 ] != '\0' ) {
 		if ( idStr::FindText( name, "glass", false ) >= 0 || idStr::FindText( name, "window", false ) >= 0 ) {
@@ -1792,14 +1802,11 @@ uint8_t VK_RT_ClassifyMaterial( const idMaterial *material ) {
 		if ( idStr::FindText( name, "water", false ) >= 0 || idStr::FindText( name, "liquid", false ) >= 0 || idStr::FindText( name, "slime", false ) >= 0 ) {
 			cls |= RT_CLASS_WATER;
 		}
-		if ( material->GetSurfaceType() == SURFTYPE_METAL
-				|| idStr::FindText( name, "metal", false ) >= 0
+		if ( idStr::FindText( name, "metal", false ) >= 0
 				|| idStr::FindText( name, "steel", false ) >= 0
 				|| idStr::FindText( name, "chrome", false ) >= 0 ) {
 			cls |= RT_CLASS_METAL;
 		}
-	} else if ( material->GetSurfaceType() == SURFTYPE_METAL ) {
-		cls |= RT_CLASS_METAL;
 	}
 
 	// RT-12: Detect eligible mirror surfaces (stock `mirror` SS_SUBVIEW or DI_MIRROR_RENDER /
@@ -1826,7 +1833,10 @@ uint8_t VK_RT_ClassifyMaterial( const idMaterial *material ) {
 		if ( st->texture.cinematic != NULL ) {
 			hasLiveScreenStage = true;
 		}
-		if ( st->lighting == SL_DIFFUSE ) {
+		if ( st->lighting == SL_DIFFUSE
+				|| ( st->lighting == SL_INTERACTION && st->newStage != NULL
+					&& st->newStage->numFragmentProgramImages > 4
+					&& st->newStage->fragmentProgramImages[ 4 ] != NULL ) ) {
 			hasDiffuseLit = true;
 		}
 		if ( st->hasAlphaTest ) {
@@ -1876,7 +1886,8 @@ bool VK_RayTracing_SurfaceOwnedByPathTracer( const drawSurf_t *surf ) {
 	}
 	const deform_t deform = mat->Deform();
 	if ( deform == DFRM_SPRITE || deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
-			|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) {
+			|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+			|| deform == DFRM_CORONA || deform == DFRM_BEAM ) {
 		return false;
 	}
 	const uint8_t cls = VK_RT_ClassifyMaterial( mat );
@@ -2120,6 +2131,66 @@ static void VK_RT_TranslateMaterial( const idMaterial *material, const float *re
 				}
 			}
 			hasSpecProps = true;
+		} else if ( st->lighting == SL_INTERACTION && st->newStage != NULL ) {
+			// Prey per-light ARB interaction stages (skin, cloth, hair, parallax,
+			// interactionMasked, interactionLiquid, membrane) bind:
+			// unit 1 = bump/normal, unit 4 = diffuse, unit 5 = specular/mask.
+			const newShaderStage_t *ns = st->newStage;
+			if ( st->vertexColor == SVC_MODULATE ) sawModulate = true;
+			else if ( st->vertexColor == SVC_INVERSE_MODULATE ) sawInverseModulate = true;
+			idImage *interBump = ( ns->numFragmentProgramImages > 1 ) ? ns->fragmentProgramImages[ 1 ] : NULL;
+			idImage *interDiff = ( ns->numFragmentProgramImages > 4 ) ? ns->fragmentProgramImages[ 4 ] : NULL;
+			idImage *interSpec = ( ns->numFragmentProgramImages > 5 ) ? ns->fragmentProgramImages[ 5 ] : NULL;
+			if ( interDiff != NULL && interDiff->GetOpts().textureType == TT_2D && !hasDiffuseProps ) {
+				if ( !hasDiffuseImg || hasAmbientAlphaImg ) {
+					outMat.texIndices[ 0 ] = VK_RT_RegisterBindlessImage( interDiff, true );
+					finalDiffImg = interDiff;
+					hasDiffuseImg = true;
+					hasAmbientAlphaImg = false;
+				}
+				if ( !isMirror && !isPBR ) {
+					outMat.diffuseColor[ 0 ] = col[ 0 ];
+					outMat.diffuseColor[ 1 ] = col[ 1 ];
+					outMat.diffuseColor[ 2 ] = col[ 2 ];
+				}
+				VK_RT_EvalTexMatrix( st, regs, outMat.uvMatrixS, outMat.uvMatrixT );
+				if ( st->hasAlphaTest ) {
+					outMat.diffuseColor[ 3 ] = ( regs != NULL ) ? idMath::ClampFloat( 0.0f, 1.01f, regs[ st->alphaTestRegister ] ) : 0.5f;
+					outAlphaTest = true;
+					matFlags |= RT_MAT_ALPHA_TEST;
+				}
+				hasDiffuseProps = true;
+			}
+			if ( interBump != NULL && interBump->GetOpts().textureType == TT_2D && !hasBumpProps ) {
+				if ( !hasBumpImg ) {
+					outMat.texIndices[ 1 ] = VK_RT_RegisterBindlessImage( interBump );
+					hasBumpImg = true;
+				}
+				VK_RT_EvalTexMatrix( st, regs, outMat.bumpUvS, outMat.bumpUvT );
+				hasBumpProps = true;
+			}
+			if ( interSpec != NULL && interSpec->GetOpts().textureType == TT_2D && !hasSpecProps ) {
+				if ( !hasSpecImg ) {
+					outMat.texIndices[ 2 ] = VK_RT_RegisterBindlessImage( interSpec );
+					hasSpecImg = true;
+				}
+				outMat.specularColor[ 0 ] = col[ 0 ];
+				outMat.specularColor[ 1 ] = col[ 1 ];
+				outMat.specularColor[ 2 ] = col[ 2 ];
+				const float specLum = 0.2126f * col[ 0 ] + 0.7152f * col[ 1 ] + 0.0722f * col[ 2 ];
+				if ( !nameGlass && !nameWater && !isMirror ) {
+					if ( nameMetal ) {
+						outMat.specularColor[ 3 ] = idMath::ClampFloat( 0.16f, 0.65f, 0.58f - specLum * 0.35f );
+						outMat.emissiveColor[ 3 ] = idMath::ClampFloat( 0.08f, 0.16f, 0.08f + specLum * 0.08f );
+					} else {
+						outMat.specularColor[ 3 ] = idMath::ClampFloat( 0.24f, 0.88f, 0.82f - specLum * 0.38f );
+					}
+					if ( ( 1.0f - outMat.specularColor[ 3 ] ) >= 0.25f || outMat.emissiveColor[ 3 ] >= 0.25f ) {
+						matFlags |= RT_MAT_REFLECTIVE;
+					}
+				}
+				hasSpecProps = true;
+			}
 		} else if ( st->lighting == SL_AMBIENT ) {
 			const int srcB = st->drawStateBits & GLS_SRCBLEND_BITS;
 			const int dstB = st->drawStateBits & GLS_DSTBLEND_BITS;
@@ -3273,7 +3344,8 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 			const deform_t deform = shader->Deform();
 			if ( ( sort >= SS_DECAL && sort < SS_FAR ) || deform == DFRM_SPRITE
 					|| deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
-					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) {
+					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+					|| deform == DFRM_CORONA || deform == DFRM_BEAM ) {
 				return;
 			}
 			if ( shader->Coverage() == MC_TRANSLUCENT && !isSurfaceGui ) {
@@ -4171,12 +4243,13 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	fp.viewportInfo[ 2 ] = static_cast<uint32_t>( vkRT.frameCounter );
 	fp.viewportInfo[ 3 ] = vkRT.accumFrame[ eye ];
 
+	const bool effectivePrimaryRays = frameSnap.primaryRays && !vkRT.viewHasPortalSky;
 	uint32_t frameFlags = 0u;
 	if ( mode == 1 ) frameFlags |= RT_FLAG_HYBRID;
 	if ( mode == 2 ) frameFlags |= RT_FLAG_PATHTRACE;
 	if ( frameSnap.restir && !frameSnap.tiledScreenshot ) frameFlags |= RT_FLAG_RESTIR;
 	if ( frameSnap.denoise ) frameFlags |= RT_FLAG_DENOISE;
-	if ( frameSnap.primaryRays ) frameFlags |= RT_FLAG_PRIMARY_RAYS;
+	if ( effectivePrimaryRays ) frameFlags |= RT_FLAG_PRIMARY_RAYS;
 	if ( refAccumRequested ) frameFlags |= RT_FLAG_REFERENCE_ACC;
 	if ( VK_Exec_ActiveLowerOrigin() ) frameFlags |= RT_FLAG_LOWER_ORIGIN;
 	if ( !frameSnap.tiledScreenshot && VK_RT_HasMotionHistory( viewDef ) ) frameFlags |= RT_FLAG_HAS_MOTION;
@@ -4186,7 +4259,7 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	// The light-grid and irradiance-cache pipelines are optional; a missing one keeps its flag clear.
 	if ( frameSnap.lightGrid && vkCtx.rtSubgroupBallotSupported && VK_RT_LightGridAvailable() ) frameFlags |= RT_FLAG_LIGHT_GRID;
 	if ( frameSnap.irradianceCache && !refAccumRequested && VK_RT_IrradianceCacheAvailable() ) frameFlags |= RT_FLAG_IRRAD_CACHE;
-	if ( mode == 2 && frameSnap.sh1Detail && !refAccumRequested && !frameSnap.primaryRays ) frameFlags |= RT_FLAG_SH1_DETAIL;
+	if ( mode == 2 && frameSnap.sh1Detail && !refAccumRequested && !effectivePrimaryRays ) frameFlags |= RT_FLAG_SH1_DETAIL;
 	if ( mode == 1 && frameSnap.gi ) frameFlags |= RT_FLAG_HYBRID_GI;
 
 	// Pack direct light count in low 16 bits, total light count (direct + ambient) in high 16 bits.
@@ -4248,7 +4321,7 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	// with no trailing barrier so it overlaps with the graphics G-buffer pass on the GPU.
 	// When r_rtLitParticles is active in shadows-only Mode 1 (needGBuffer == false), emit a barrier
 	// immediately so fragment-stage soft_particle_rt.frag sees the populated light grid cleanly.
-	const bool needGBuffer = ( mode == 2 && !frameSnap.primaryRays )
+	const bool needGBuffer = ( mode == 2 && !effectivePrimaryRays )
 		|| ( mode == 1 && ( frameSnap.ao || frameSnap.reflections || frameSnap.gi || frameSnap.debug >= 2 ) );
 	const bool wantEarlyLightGrid = !reuseSharedScene
 		&& frameSnap.lightGrid && vkCtx.rtSubgroupBallotSupported && VK_RT_LightGridAvailable()
@@ -4505,7 +4578,8 @@ void VK_RayTracing_PrebuildWorldBLAS( const idRenderWorldLocal *world ) {
 			const deform_t deform = shader->Deform();
 			if ( ( sort >= SS_DECAL && sort < SS_FAR ) || deform == DFRM_SPRITE
 					|| deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
-					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) {
+					|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+					|| deform == DFRM_CORONA || deform == DFRM_BEAM ) {
 				continue;
 			}
 			if ( shader->Coverage() == MC_TRANSLUCENT ) {

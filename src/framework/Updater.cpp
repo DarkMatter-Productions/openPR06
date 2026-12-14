@@ -350,7 +350,7 @@ std::string InstallBlocker( const checkResult_t &check, const fs::path &install 
 	bool writable = false;
 	{
 		std::ofstream stream( probe, std::ios::binary | std::ios::trunc );
-		writable = stream && ( stream << "openQ4" );
+		writable = stream && ( stream << "openPR06" );
 	}
 	fs::remove( probe, ec );
 	fs::remove( updateDir, ec );	// only if empty; an install fills it again

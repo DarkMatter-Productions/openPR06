@@ -83,6 +83,7 @@ vec3 SafeNormalize(vec3 value) {
 }
 
 #include "enhanced_material.glsl"
+#include "stock_specular.glsl"
 
 vec3 ApplyFlatDiffuseSweep(vec3 diffuse, float localZ) {
     if (inter.flatDiffuseParams.x <= 0.0) {
@@ -329,6 +330,15 @@ void main() {
     float scaledProjPeak = projPeak * max(lightGain, 1.0);
     bool litProj = inLightFrustum && (scaledProjPeak > 0.003);
 
+    // Program-receiver visibility pass (VK_DrawProgramReceiverVisibility):
+    // Prey's per-light ARB programs cannot trace RT shadow rays directly, so
+    // this writes soft RT shadow visibility into destination alpha and their
+    // additive blend modulates by GL_DST_ALPHA.
+    if (pc.c.z < -0.5) {
+        outColor = vec4(0.0, 0.0, 0.0, litProj ? EvaluateRTShadow(faceCross) : 0.0);
+        return;
+    }
+
     if (pc.d.x > 0.5) {
         vec3 localNormal = PBRDirectNormal(bumpTexCoord);
         vec3 objectNormal = SafeNormalize(
@@ -361,7 +371,7 @@ void main() {
         discard;
     }
     vec3 localNormal = EnhancedMaterialActive() ? EnhancedLocalNormal(bumpSample)
-        : vec3(bumpSample.a, bumpSample.g, bumpSample.b) * 2.0 - 1.0;
+        : StockLocalNormal(bumpSample);
 
     vec3 lightDir = (pc.a.z > 0.5) ? pc.b.xyz : SafeNormalize(vLightVector);
     float ndotl = max(dot(lightDir, localNormal), 0.0);
@@ -380,7 +390,11 @@ void main() {
 
     vec3 light = vec3(ndotl) * falloffProj * shadowFactor;
 
-    vec3 diffuse = textureGrad(diffuseMap, diffuseTexCoord, diffDx, diffDy).rgb * inter.diffuseColor.rgb;
+    vec4 diffuseTex = textureGrad(diffuseMap, diffuseTexCoord, diffDx, diffDy);
+    if (inter.diffuseColor.a >= 0.0 && diffuseTex.a < inter.diffuseColor.a) {
+        discard;
+    }
+    vec3 diffuse = diffuseTex.rgb * inter.diffuseColor.rgb;
     diffuse = ApplyFlatDiffuseSweep(diffuse, vLightFalloffTexCoord.z);
 
     vec3 halfAngle = SafeNormalize(vHalfAngleVector);
@@ -389,8 +403,7 @@ void main() {
     if (EnhancedMaterialActive()) {
         specularTerm = EnhancedSpecularTerm(halfAngle, SafeNormalize(vViewVector), localNormal, specularSample);
     } else {
-        float specularDot = clamp(dot(halfAngle, localNormal), 0.0, 1.0);
-        specularTerm = textureLod(specularTableMap, vec2(specularDot, 0.5), 0.0).r * 2.0;
+        specularTerm = StockSpecularTerm(halfAngle, lightDir, SafeNormalize(vViewVector), localNormal) * 2.0;
     }
     specularTerm = CelSpecularTerm(specularTerm);
     vec3 specular = specularSample * inter.specularColor.rgb * specularTerm;

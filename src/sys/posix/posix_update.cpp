@@ -240,7 +240,7 @@ sysHttpsResult_t Sys_UpdateHttpsGet( const std::string &url, std::uint64_t maxBy
 	transfer_t transfer = { &api, curl, &onData, &onProgress, maxBytes, 0, false, false, false };
 	api.easySetopt( curl, CURLOPT_URL, url.c_str() );
 	api.easySetopt( curl, CURLOPT_ERRORBUFFER, errorBuffer );
-	api.easySetopt( curl, CURLOPT_USERAGENT, "openQ4-updater/1" );
+	api.easySetopt( curl, CURLOPT_USERAGENT, "openpr06-updater/1" );
 	api.easySetopt( curl, CURLOPT_NOSIGNAL, 1L );
 	api.easySetopt( curl, CURLOPT_FOLLOWLOCATION, 1L );
 	api.easySetopt( curl, CURLOPT_MAXREDIRS, 8L );

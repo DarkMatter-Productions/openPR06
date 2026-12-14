@@ -1098,6 +1098,11 @@ idSoundChannel::UpdateVolume), so the load music keeps the level it had there.
 */
 float idSoundSystemLocal::LoadingMusicGain() const
 {
+	if( muted || focusMuted )
+	{
+		return 0.0f;
+	}
+
 	// as retail: the music volume in place of the master volume for SC_MUSIC, the master
 	// volume alone for the rest (every stock mapload_* shader)
 	float volume;
@@ -1116,7 +1121,8 @@ float idSoundSystemLocal::LoadingMusicGain() const
 	}
 	float gain = loadingMusicParms.volume;
 	gain = FLOAT_IS_NAN( gain ) ? 0.0f : idMath::ClampFloat( 0.0f, 16.0f, gain );
-	return idMath::ClampFloat( 0.0f, 16.0f, gain * volume );
+	const float duckGain = idMath::ClampFloat( 0.0f, 1.0f, Sys_GetHostAudioDuckGain() );
+	return idMath::ClampFloat( 0.0f, 16.0f, gain * volume * duckGain );
 }
 
 /*

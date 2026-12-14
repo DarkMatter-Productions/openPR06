@@ -808,6 +808,7 @@ static void VK_ClassicInteraction_BuildBlocks(
 		sizeof( plan.block.specularMatrixT ) );
 	memcpy( plan.block.diffuseColor, primitive.diffuseColor,
 		sizeof( plan.block.diffuseColor ) );
+	plan.block.diffuseColor[ 3 ] = -1.0f;
 	memcpy( plan.block.specularColor, primitive.specularColor,
 		sizeof( plan.block.specularColor ) );
 	memcpy( plan.block.flatDiffuseParams, primitive.flatDiffuseParams,
@@ -3694,6 +3695,9 @@ static void VK_DrawSingleInteractionMode( const drawInteraction_t *din,
 	memcpy( block.specularMatrixT, din->specularMatrix[1].ToFloatPtr(), sizeof( block.specularMatrixT ) );
 	// the shader doubles the specular term (ARB2 doubles the env constant)
 	memcpy( block.diffuseColor, din->diffuseColor.ToFloatPtr(), sizeof( block.diffuseColor ) );
+	if ( !nativePBR ) {
+		block.diffuseColor[ 3 ] = din->alphaTestThreshold;
+	}
 	memcpy( block.specularColor, din->specularColor.ToFloatPtr(), sizeof( block.specularColor ) );
 	memcpy( block.flatDiffuseParams, din->flatDiffuseParams.ToFloatPtr(), sizeof( block.flatDiffuseParams ) );
 	// cel banding is decided per surface (RB_SetCelInteractionUniform)
@@ -4002,6 +4006,7 @@ static void VK_DrawCustomLightingStage( const shaderStage_t *surfaceStage,
 		customInter.specularColor[ component ] =
 			surfaceColor[ component ] * lightColor[ component ];
 	}
+	customInter.alphaTestThreshold = -1.0f;
 	customInter.vertexColor = surfaceStage->vertexColor;
 	idImage *flatImage = native ? customInter.diffuseImage : globalImages->whiteImage;
 	RB_ApplyFlatDiffuseStage( customInter.surf, &flatImage,
@@ -4058,10 +4063,12 @@ drawn: the stock receivers draw nothing without their shadow slice either.
 ====================
 */
 static bool VK_DrawProgramReceiverVisibility( const drawInteraction_t *lightInter ) {
-	if ( !interPass.shadowActive || ( interPass.shadowMode != 1 && interPass.shadowMode != 2 ) ) {
+	if ( !interPass.shadowActive || ( interPass.shadowMode != 1 && interPass.shadowMode != 2 && interPass.shadowMode != 3 ) ) {
 		return false;
 	}
-	const VkPipeline pipeline = VK_Exec_ShadowVisibilityPipeline( interPass.shadowMode == 2 );
+	const VkPipeline pipeline = ( interPass.shadowMode == 3 )
+		? VK_RayTracing_ShadowVisibilityPipeline()
+		: VK_Exec_ShadowVisibilityPipeline( interPass.shadowMode == 2 );
 	if ( pipeline == VK_NULL_HANDLE ) {
 		return false;
 	}
@@ -4070,13 +4077,15 @@ static bool VK_DrawProgramReceiverVisibility( const drawInteraction_t *lightInte
 	din.bumpImage = globalImages->flatNormalMap;
 	din.diffuseImage = globalImages->blackImage;
 	din.specularImage = globalImages->blackImage;
+	din.alphaTestThreshold = -1.0f;
 	VK_Exec_CmdBindPipeline( interPass.cmd, pipeline );
 	const int drawsBefore = interPass.drawCount;
 	interPass.programVisibility = true;
 	VK_DrawSingleInteractionMode( &din, false, 0.0f, 0.0f, false );
 	interPass.programVisibility = false;
 	VK_Exec_CmdBindPipeline( interPass.cmd,
-		interPass.shadowMode == 2 ? interPass.pipelinePointShadowed : interPass.pipelineShadowed );
+		interPass.shadowMode == 3 ? interPass.pipelineRTShadowed
+		: interPass.shadowMode == 2 ? interPass.pipelinePointShadowed : interPass.pipelineShadowed );
 	return interPass.drawCount > drawsBefore;
 }
 
@@ -5340,6 +5349,7 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 		inter.bumpImage = NULL;
 		inter.specularImage = NULL;
 		inter.diffuseImage = NULL;
+		inter.alphaTestThreshold = -1.0f;
 		inter.diffuseColor[0] = inter.diffuseColor[1] = inter.diffuseColor[2] = inter.diffuseColor[3] = 0;
 		inter.specularColor[0] = inter.specularColor[1] = inter.specularColor[2] = inter.specularColor[3] = 0;
 		inter.flatDiffuseParams.Zero();
@@ -5389,6 +5399,7 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					VK_SubmitInteraction( &inter, false );
 					inter.diffuseImage = NULL;
 					inter.specularImage = NULL;
+					inter.alphaTestThreshold = -1.0f;
 					VK_SetDrawInteraction( surfaceStage, surfaceRegs, &inter.bumpImage, inter.bumpMatrix, NULL );
 					break;
 				}
@@ -5399,6 +5410,7 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					}
 					if ( inter.diffuseImage ) {
 						VK_SubmitInteraction( &inter, false );
+						inter.alphaTestThreshold = -1.0f;
 					}
 					VK_SetDrawInteraction( surfaceStage, surfaceRegs, &inter.diffuseImage,
 											inter.diffuseMatrix, inter.diffuseColor.ToFloatPtr() );
@@ -5409,6 +5421,11 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					inter.diffuseColor[2] *= lightColor[2];
 					inter.diffuseColor[3] *= lightColor[3];
 					inter.vertexColor = surfaceStage->vertexColor;
+					if ( surfaceStage->hasAlphaTest ) {
+						inter.alphaTestThreshold = surfaceRegs[ surfaceStage->alphaTestRegister ] + ( 1.0f / 255.0f );
+					} else {
+						inter.alphaTestThreshold = -1.0f;
+					}
 					break;
 				}
 				case SL_SPECULAR: {
@@ -5537,11 +5554,10 @@ static void VK_DrawInteractionChain( const drawSurf_t *surf, bool authoredOnly =
 		}
 	}
 	for ( ; surf ; surf = surf->nextOnLight ) {
-		// The ray-traced receivers have no visibility pass, so a Prey per-light
-		// program keeps its stencil chain under them (VK_DrawProgramReceiverVisibility).
-		const bool authored = VK_MaterialPrograms_NeedsStencil( surf->material, surf->shaderRegisters )
-			|| ( interPass.rtShadowsActive && surf->material != NULL
-				&& surf->material->HasActiveInteractionProgramStage( surf->shaderRegisters ) );
+		// Maskable Prey per-light programs take VK_DrawProgramReceiverVisibility
+		// under shadow maps and hybrid RT shadows alike; only non-maskable stages
+		// and custom GLSL lighting fall back to stencil volumes.
+		const bool authored = VK_MaterialPrograms_NeedsStencil( surf->material, surf->shaderRegisters );
 		if ( authoredOnly && !authored ) { continue; }
 		if ( !authoredOnly && interPass.shadowActive && authored ) {
 			// Only these receivers need a second, stencil-filtered walk. Keep

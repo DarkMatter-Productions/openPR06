@@ -544,7 +544,7 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage ) {
 }
 
 static void R_PortalRender( drawSurf_t *surf, textureStage_t *stage ) {
-	if ( stage->dynamicFrameCount == tr.frameCount ) {
+	if ( stage->dynamicFrameCount == R_VR_EyeSubviewFrameKey() ) {
 		return;
 	}
 	viewDef_t *parms = R_PortalSubviewBySurface( surf );
@@ -566,16 +566,17 @@ static void R_PortalRender( drawSurf_t *surf, textureStage_t *stage ) {
 	parms->subviewSurface = surf;
 	R_RenderView( parms );
 
-	stage->dynamicFrameCount = tr.frameCount;
+	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
+	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL ) {
-		stage->image = globalImages->scratchImage;
+		stage->image = globalImages->ImageFromFile( "_portalRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	tr.CaptureRenderToImage( stage->image->GetName() );
 	tr.UnCrop();
 }
 
 static void R_SkyboxRender( drawSurf_t *surf, textureStage_t *stage ) {
-	if ( stage->dynamicFrameCount == tr.frameCount ) {
+	if ( stage->dynamicFrameCount == R_VR_EyeSubviewFrameKey() ) {
 		return;
 	}
 	viewDef_t *parms = R_PortalSkyboxSubviewBySurface( surf );
@@ -597,9 +598,10 @@ static void R_SkyboxRender( drawSurf_t *surf, textureStage_t *stage ) {
 	parms->subviewSurface = surf;
 	R_RenderView( parms );
 
-	stage->dynamicFrameCount = tr.frameCount;
+	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
+	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL ) {
-		stage->image = globalImages->scratchImage;
+		stage->image = globalImages->ImageFromFile( "_skyboxRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	tr.CaptureRenderToImage( stage->image->GetName() );
 	tr.UnCrop();
@@ -886,8 +888,8 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 		&& shader->IsDrawn()
 		&& !shader->IsPortalSky()
 		&& !shader->TestMaterialFlag( MF_SKY )
-		&& shader->Texgen() != TG_SKYBOX_CUBE
-		&& shader->Texgen() != TG_WOBBLESKY_CUBE
+		&& !shader->HasTexgen( TG_SKYBOX_CUBE )
+		&& !shader->HasTexgen( TG_WOBBLESKY_CUBE )
 		&& shader->GetSort() < SS_POST_PROCESS
 		&& !shader->TestMaterialFlag( MF_NEED_CURRENT_RENDER )
 		&& shader->GetEntityGui() == 0
@@ -898,7 +900,8 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 	if ( rtOwnsThisMirror ) {
 		const deform_t deform = shader->Deform();
 		if ( deform == DFRM_SPRITE || deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
-				|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE ) {
+				|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+				|| deform == DFRM_CORONA || deform == DFRM_BEAM ) {
 			rtOwnsThisMirror = false;
 		} else {
 			const int sc = shader->GetNumStages();

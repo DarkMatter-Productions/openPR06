@@ -1052,7 +1052,7 @@ static bool Key_LayoutBindings( int layout, idStr *bindings ) {
 	if ( layout == 1 ) {
 		const bool found = Key_ApplyConfigBinds( "default.cfg", true, false, bindings );
 		(void)Key_ApplyConfigBinds( "openpr06_bindings.cfg", true, false, bindings );	// openPR06: its controller binds, after default.cfg as at startup
-		(void)Key_ApplyConfigBinds( "openq4_defaults.cfg", true, false, bindings );
+		(void)Key_ApplyConfigBinds( "openpr06_defaults.cfg", true, false, bindings );
 		return found;
 	}
 	return Key_ApplyConfigBinds( Key_LayoutFile( layout ), true, false, bindings );
@@ -1066,11 +1066,12 @@ static void Key_ApplyControllerLayout( int layout ) {
 	if ( layout == 1 ) {
 		(void)Key_ApplyConfigBinds( "default.cfg", true, false, NULL );
 		(void)Key_ApplyConfigBinds( "openpr06_bindings.cfg", true, false, NULL );	// openPR06: its controller binds, after default.cfg as at startup
-		(void)Key_ApplyConfigBinds( "openq4_defaults.cfg", true, false, NULL );
+		(void)Key_ApplyConfigBinds( "openpr06_defaults.cfg", true, false, NULL );
 	} else if ( !Key_ApplyConfigBinds( Key_LayoutFile( layout ), true, true, NULL ) ) {
 		common->Warning( "controller layout '%s' is missing; restoring the classic layout", key_layoutNames[ layout ] );
 		(void)Key_ApplyConfigBinds( "default.cfg", true, false, NULL );
 		(void)Key_ApplyConfigBinds( "openpr06_bindings.cfg", true, false, NULL );	// openPR06: its controller binds, after default.cfg as at startup
+		(void)Key_ApplyConfigBinds( "openpr06_defaults.cfg", true, false, NULL );
 	}
 	key_layoutDirty = true;
 	common->Printf( "controller: %s layout\n", key_layoutNames[ layout ] );
@@ -1206,7 +1207,7 @@ static void Key_ResetKeyboardMouse_f( const idCmdArgs &args ) {
 	Key_UnbindFamily( false );
 	(void)Key_ApplyConfigBinds( "default.cfg", false, false, NULL );
 	(void)Key_ApplyConfigBinds( "openpr06_bindings.cfg", false, false, NULL );	// openPR06: its controller binds, after default.cfg as at startup
-	(void)Key_ApplyConfigBinds( "openq4_defaults.cfg", false, false, NULL );
+	(void)Key_ApplyConfigBinds( "openpr06_defaults.cfg", false, false, NULL );
 	common->Printf( "keyboard and mouse: bindings and settings reset\n" );
 }
 

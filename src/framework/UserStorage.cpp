@@ -308,7 +308,6 @@ void UserStorage_CollectCacheGeneratedDirs( idStrList &outDirs ) {
 	const char *const candidates[] = {
 		OPENQ4_GAMEDIR,
 		BASE_GAMEDIR,
-		"q4xbase",
 		UserStorage_ActiveGameDir()
 	};
 	for ( int r = 0; r < static_cast<int>( sizeof( roots ) / sizeof( roots[0] ) ); ++r ) {
@@ -890,9 +889,7 @@ bool UserStorage_ResolveInteractiveScreenshotTarget(
 	// Timestamped naming: <prefix>_<map>_YYYYMMDD-HHMMSS.<ext>
 	const char *prefix = NULL;
 	const char *activeGameDir = UserStorage_ActiveGameDir();
-	if ( FS_AwakeningActive() ) {
-		prefix = "awakening";
-	} else if ( activeGameDir != NULL && activeGameDir[0] != '\0' &&
+	if ( activeGameDir != NULL && activeGameDir[0] != '\0' &&
 		idStr::Icmp( activeGameDir, OPENQ4_GAMEDIR ) != 0 &&
 		idStr::Icmp( activeGameDir, BASE_GAMEDIR ) != 0 ) {
 		prefix = activeGameDir;

@@ -53,9 +53,6 @@ any cached payload can be accepted.
 #include <deque>
 #include <iomanip>
 #include <limits>
-#include <condition_variable>
-#include <cstdio>
-#include <deque>
 #include <mutex>
 #include <thread>
 #include <unordered_map>

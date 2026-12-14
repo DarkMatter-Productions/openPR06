@@ -1009,7 +1009,10 @@ const char *Sys_DefaultCDPath( void ) {
 #if defined( __ANDROID__ )
 	// The standalone host extracts packaged overlays into private storage.
 	// Keep the retail install, writable saves and APK native modules separate.
-	const char *contentRoot = getenv( "OPENQ4_CONTENT_ROOT" );
+	const char *contentRoot = getenv( "OPENPR06_CONTENT_ROOT" );
+	if ( contentRoot == NULL || contentRoot[0] != '/' ) {
+		contentRoot = getenv( "OPENQ4_CONTENT_ROOT" );
+	}
 	if ( contentRoot != NULL && contentRoot[0] == '/' ) {
 		return contentRoot;
 	}

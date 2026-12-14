@@ -198,6 +198,14 @@ bool Session_VRRequest( idUserInterface *gui, const char *request ) {
 	if ( request == NULL ) {
 		return false;
 	}
+	if ( !idStr::Icmp( request, "vrSetupOpen" ) ) {
+		if ( gui != NULL ) {
+			gui->HandleNamedEvent( "vrSetupModalShow" );
+		} else {
+			OpenSetup( "menu" );
+		}
+		return true;
+	}
 	if ( !idStr::Icmp( request, "vrRecenter" ) ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "vr_recenter\n" );
 		return true;

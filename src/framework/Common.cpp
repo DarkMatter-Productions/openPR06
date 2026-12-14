@@ -573,7 +573,7 @@ static void Common_MigrateLegacyAudioDefaults( void ) {
 		}
 	}
 	if ( applied < 3 && cvarSystem->GetCVarInteger( "s_openALHRTF" ) == 0 ) {
-		common->Printf( "Migrating legacy audio config: s_openALHRTF 0 -> 1 (headphone HRTF is off unless chosen; seta s_openALHRTF 2 turns it on)\n" );
+		common->Printf( "Migrating legacy audio config: s_openALHRTF 0 -> 1 (headphone HRTF is off unless chosen; Settings > Audio turns it on)\n" );
 		cvarSystem->SetCVarInteger( "s_openALHRTF", 1, CVAR_ARCHIVE );
 	}
 	s_audioDefaultsMigrated.SetInteger( OPENQ4_AUDIO_DEFAULTS_MIGRATION_STEPS );
@@ -6969,12 +6969,19 @@ static void Common_AppendLanguagesWithStringTables( const idStrList &langFiles, 
 		}
 		fileName = fileName.Right( fileName.Length() - prefixLength );
 
-		// "<language>_<category>.lang"
+		// Accept both "<language>_<category>.lang" (openPR06/Quake 4 style)
+		// and "<language>.lang" (Prey retail style, e.g. strings/german.lang).
 		const int separator = fileName.Find( '_' );
-		if ( separator <= 0 ) {
+		if ( separator > 0 ) {
+			fileName.CapLength( separator );
+		} else if ( separator == 0 ) {
 			continue;
+		} else {
+			fileName.StripFileExtension();
+			if ( fileName.Length() <= 0 ) {
+				continue;
+			}
 		}
-		fileName.CapLength( separator );
 		fileName.ToLower();
 
 		// Only names the engine actually knows, so a stray file cannot invent a
@@ -8998,10 +9005,10 @@ static void openQ4_NormalizeGameTypeForModule( const char *moduleName ) {
 		return;
 	}
 
-	// game_mp cannot initialize against an unsupported or single-player mode.
+	// Unified game module cannot initialize multiplayer against an unsupported or single-player mode.
 	// This covers joins, listen servers, and dedicated startup alike.
-	common->Printf( "Selected game_mp with unsupported si_gameType '%s'; using DM for multiplayer module initialization.\n", currentGameType );
-	cvarSystem->SetCVarString( "si_gameType", "DM" );
+	common->Printf( "Selected multiplayer with unsupported si_gameType '%s'; using deathmatch for multiplayer initialization.\n", currentGameType );
+	cvarSystem->SetCVarString( "si_gameType", "deathmatch" );
 }
 
 static const char *openPR06_SelectGameModuleBaseName( void ) {

@@ -411,6 +411,7 @@ enum vkSpecialPipelineKind_t {
 	// programs: destination alpha only (VK_Exec_ShadowVisibilityPipeline).
 	VK_SPECIAL_SHADOW_VISIBILITY,
 	VK_SPECIAL_POINT_SHADOW_VISIBILITY,
+	VK_SPECIAL_RT_SHADOW_VISIBILITY,
 	// Two-layer vertex-color PBR terrain blend pipelines (set 0 carries
 	// screen AO + Layer 2 albedo/normal/data samplers).
 	VK_SPECIAL_PBR_BLEND_INTERACTION,
@@ -3606,6 +3607,32 @@ VkPipeline VK_Exec_CreateRTShadowInteractionPipeline( VkShaderModule vertModule,
 			: ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE );
 	return VK_Exec_StoreSpecialPipeline( kind, target,
 			VK_Exec_CreatePipeline( vertModule, chosenFrag, &vertexInput, blendBits,
+				layout, false, false, target ) );
+}
+
+VkPipeline VK_Exec_CreateRTShadowVisibilityPipeline( VkShaderModule vertModule,
+		VkShaderModule fragModule, VkShaderModule hdrFragModule,
+		VkPipelineLayout layout ) {
+	const vkPipelineTarget_t target = VK_Exec_CurrentPipelineTarget();
+	VkPipeline cached = VK_Exec_FindSpecialPipeline( VK_SPECIAL_RT_SHADOW_VISIBILITY, target );
+	if ( cached == VK_NULL_HANDLE && VK_Exec_SpecialPipelineSetFull() ) { return VK_NULL_HANDLE; }
+	if ( cached != VK_NULL_HANDLE ) {
+		return cached;
+	}
+	VkShaderModule chosenFrag = ( target.hdrAccumulation && hdrFragModule != VK_NULL_HANDLE )
+			? hdrFragModule : fragModule;
+	if ( vertModule == VK_NULL_HANDLE || chosenFrag == VK_NULL_HANDLE || layout == VK_NULL_HANDLE ) {
+		return VK_NULL_HANDLE;
+	}
+
+	VkVertexInputBindingDescription binding;
+	VkVertexInputAttributeDescription attrs[ 6 ];
+	VkPipelineVertexInputStateCreateInfo vertexInput;
+	VK_Exec_InteractionVertexInput( binding, attrs, vertexInput );
+
+	return VK_Exec_StoreSpecialPipeline( VK_SPECIAL_RT_SHADOW_VISIBILITY, target,
+			VK_Exec_CreatePipeline( vertModule, chosenFrag, &vertexInput,
+				GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_COLORMASK,
 				layout, false, false, target ) );
 }
 
@@ -19996,6 +20023,7 @@ static const char *VK_Exec_HDRSceneRejection( const viewDef_t *view ) {
 		if ( surf == NULL || surf->material == NULL || surf->shaderRegisters == NULL ) { return "surface"; }
 		const idMaterial *material = surf->material;
 		if ( material->IsPortalSky() || material->GetSort() == SS_PORTAL_SKY ) { return "portal-sky"; }
+		if ( material->GetSort() == SS_SUBVIEW ) { return "inline-subview"; }
 		if ( material->GetSort() >= SS_POST_PROCESS ) { continue; }
 		if ( material->Coverage() == MC_TRANSLUCENT ) {
 			if ( r_skipAmbient.GetBool() || material->GetSort() < SS_MEDIUM
@@ -20400,8 +20428,8 @@ static void VK_Exec_DrawGlowStages( const viewDef_t *viewDef, const viewDef_t *o
 	const int slot = vkExec.frameSlot;
 	const int fbHeight = VK_Exec_ActiveFramebufferHeight();
 	viewport.maxDepth = 1.0f;
-	vkCmdSetViewport( cmd, 0, 1, &viewport );
-	vkCmdSetStencilTestEnable( cmd, VK_FALSE );
+	VK_Exec_CmdSetViewport( cmd, viewport );
+	VK_Exec_CmdSetStencilTestEnable( cmd, VK_FALSE );
 	const viewEntity_t *currentSpace = NULL;
 	bool weaponDepthRange = false;
 	float mvp[ 16 ];
@@ -20428,39 +20456,41 @@ static void VK_Exec_DrawGlowStages( const viewDef_t *viewDef, const viewDef_t *o
 			continue;
 		}
 		VK_Exec_SetSurfScissor( cmd, viewDef, drawSurf, fbHeight );
+		vkSurfaceWinding_t winding( cmd, drawSurf );
 		if ( drawSurf->space != currentSpace ) {
 			currentSpace = drawSurf->space;
-			const bool wantWeaponRange = drawSurf->space->weaponDepthHack;
+			VK_Exec_StateCacheBeginSpace();
+			const bool wantWeaponRange = VK_UsesWeaponDepthRange( drawSurf->space );
 			if ( wantWeaponRange != weaponDepthRange ) {
 				weaponDepthRange = wantWeaponRange;
 				viewport.maxDepth = wantWeaponRange ? 0.5f : 1.0f;
-				vkCmdSetViewport( cmd, 0, 1, &viewport );
+				VK_Exec_CmdSetViewport( cmd, viewport );
 			}
 		}
 		VK_BuildSurfMVP( viewDef, drawSurf, mvp );
 		switch ( shader->GetCullType() ) {
 			case CT_TWO_SIDED:
-				vkCmdSetCullMode( cmd, VK_CULL_MODE_NONE );
+				VK_Exec_CmdSetCullMode( cmd, VK_CULL_MODE_NONE );
 				break;
 			case CT_BACK_SIDED:
-				vkCmdSetCullMode( cmd, viewDef->isMirror ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT );
+				VK_Exec_CmdSetCullMode( cmd, viewDef->isMirror ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT );
 				break;
 			default:
-				vkCmdSetCullMode( cmd, viewDef->isMirror ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_FRONT_BIT );
+				VK_Exec_CmdSetCullMode( cmd, viewDef->isMirror ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_FRONT_BIT );
 				break;
 		}
 		if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
-			vkCmdSetDepthBiasEnable( cmd, VK_TRUE );
-			vkCmdSetDepthBias( cmd, r_offsetUnits.GetFloat() * shader->GetPolygonOffset(), 0.0f, r_offsetFactor.GetFloat() );
+			VK_Exec_CmdSetDepthBiasEnable( cmd, VK_TRUE );
+			VK_Exec_CmdSetDepthBias( cmd, r_offsetUnits.GetFloat() * shader->GetPolygonOffset(), r_offsetFactor.GetFloat() );
+		} else {
+			VK_Exec_CmdSetDepthBiasEnable( cmd, VK_FALSE );
 		}
-		vkCmdSetDepthTestEnable( cmd, VK_TRUE );
+		VK_Exec_CmdSetDepthTestEnable( cmd, VK_TRUE );
 		vkExec.alphaToCoverageSurface = VK_Exec_UseAlphaToCoverage( shader );
 		VK_Exec_DrawAmbientStages( viewDef, drawSurf, tri, mvp, true );
 		vkExec.alphaToCoverageSurface = false;
-		if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
-			vkCmdSetDepthBiasEnable( cmd, VK_FALSE );
-		}
 	}
+	VK_Exec_CmdSetDepthBiasEnable( cmd, VK_FALSE );
 	vkExec.glowViewOnly = false;
 }
 
@@ -20996,7 +21026,8 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 				currentSpace = NULL;
 				weaponDepthRange = false;
 				viewport.maxDepth = 1.0f;
-				vkCmdSetViewport( cmd, 0, 1, &viewport );
+				VK_Exec_InvalidateStateCache();
+				VK_Exec_CmdSetViewport( cmd, viewport );
 			}
 			// REN-09: the scattered light and the medium over the opaque
 			// scene, before fog, blend lights and translucent surfaces.
@@ -21049,7 +21080,8 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 				currentSpace = NULL;
 				weaponDepthRange = false;
 				viewport.maxDepth = 1.0f;
-				vkCmdSetViewport( cmd, 0, 1, &viewport );
+				VK_Exec_InvalidateStateCache();
+				VK_Exec_CmdSetViewport( cmd, viewport );
 			}
 		}
 		// RB_STD_DrawView runs them after the post-fog passes and before
@@ -21188,6 +21220,8 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 							&& shader->Deform() != DFRM_PARTICLE
 							&& shader->Deform() != DFRM_PARTICLE2
 							&& shader->Deform() != DFRM_FLARE
+							&& shader->Deform() != DFRM_CORONA
+							&& shader->Deform() != DFRM_BEAM
 							&& ( drawSurf->space == NULL || !drawSurf->space->surfaceGuiSpace )
 							&& !VK_RayTracing_MaterialIsSky( shader )
 							&& ( VK_RT_ClassifyMaterial( shader ) & RT_CLASS_NON_MIRROR_SUBVIEW ) == 0u ) {
@@ -21309,7 +21343,24 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 		currentSpace = NULL;
 		weaponDepthRange = false;
 		viewport.maxDepth = 1.0f;
-		vkCmdSetViewport( cmd, 0, 1, &viewport );
+		VK_Exec_InvalidateStateCache();
+		VK_Exec_CmdSetViewport( cmd, viewport );
+		// HDR display output (VK-08): Prey's glow overlay runs after the pass-2
+		// scene reference capture; refresh the reference so glowing emissive
+		// halos are not misclassified as HUD/UI and clamped to SDR paper-white.
+		const int glowViewW = viewDef->viewport.x2 - viewDef->viewport.x1 + 1;
+		const int glowViewH = viewDef->viewport.y2 - viewDef->viewport.y1 + 1;
+		if ( VK_HDROutput_Active()
+				&& vkHDROut.sceneFrame == backEnd.frameCount
+				&& vkHDROut.sceneViews == 1
+				&& vkHDROut.sceneReference != NULL
+				&& viewDef->viewport.x1 == 0 && viewDef->viewport.y1 == 0
+				&& glowViewW == (int)vkCtx.swapchainExtent.width
+				&& glowViewH == (int)vkCtx.swapchainExtent.height
+				&& glowViewW == VK_Exec_ActiveFramebufferWidth()
+				&& glowViewH == VK_Exec_ActiveFramebufferHeight() ) {
+			VK_Exec_CopyRender( vkHDROut.sceneReference, 0, 0, glowViewW, glowViewH, 0, false );
+		}
 	}
 
 	// RC_DRAW_SPECIAL_EFFECTS immediately precedes this view in the command

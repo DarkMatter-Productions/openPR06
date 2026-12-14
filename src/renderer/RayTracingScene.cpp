@@ -60,7 +60,10 @@ static void R_RT_AppendExtraLight( rtSceneSet_t *set, const rtSceneLight_t &ligh
 	rtScratchExtraLights.push_back( light );
 }
 
-static ID_INLINE idSoundEmitter *R_RT_GetSoundEmitter( int soundEmitterHandle ) {
+static ID_INLINE idSoundEmitter *R_RT_GetSoundEmitter( idSoundEmitter *directEmitter, int soundEmitterHandle ) {
+	if ( directEmitter != NULL ) {
+		return directEmitter;
+	}
 	if ( soundEmitterHandle == 0 || soundSystem == NULL ) {
 		return NULL;
 	}
@@ -68,7 +71,8 @@ static ID_INLINE idSoundEmitter *R_RT_GetSoundEmitter( int soundEmitterHandle ) 
 }
 
 static const float *R_RT_EvalMaterialRegs( const viewDef_t *viewDef, const idMaterial *material,
-		const float shaderParms[ MAX_ENTITY_SHADER_PARMS ], int soundEmitterHandle ) {
+		const float shaderParms[ MAX_ENTITY_SHADER_PARMS ], idSoundEmitter *directEmitter,
+		int soundEmitterHandle, float distanceToView ) {
 	if ( material == NULL ) {
 		return NULL;
 	}
@@ -84,7 +88,10 @@ static const float *R_RT_EvalMaterialRegs( const viewDef_t *viewDef, const idMat
 	for ( int i = 0; i < MAX_ENTITY_SHADER_PARMS; ++i ) {
 		localParms[ i ] = shaderParms != NULL ? shaderParms[ i ] : 1.0f;
 	}
-	material->EvaluateRegisters( regs, localParms, viewDef, R_RT_GetSoundEmitter( soundEmitterHandle ) );
+	if ( SHADERPARM_DISTANCE < MAX_ENTITY_SHADER_PARMS ) {
+		localParms[ SHADERPARM_DISTANCE ] = distanceToView;
+	}
+	material->EvaluateRegisters( regs, localParms, viewDef, R_RT_GetSoundEmitter( directEmitter, soundEmitterHandle ) );
 	return regs;
 }
 
@@ -191,8 +198,9 @@ static void R_RT_AppendEntitySurfaces( const viewDef_t *viewDef, rtSceneSet_t *s
 		if ( !isShadowOnly && ( shader->GetSort() == SS_DECAL || deform == DFRM_SPRITE
 				|| deform == DFRM_RECTSPRITE || deform == DFRM_TUBE
 				|| deform == DFRM_PARTICLE || deform == DFRM_PARTICLE2 || deform == DFRM_FLARE
+				|| deform == DFRM_CORONA || deform == DFRM_BEAM
 				|| shader->TestMaterialFlag( MF_SKY )
-				|| shader->Texgen() == TG_SKYBOX_CUBE || shader->Texgen() == TG_WOBBLESKY_CUBE ) ) {
+				|| shader->HasTexgen( TG_SKYBOX_CUBE ) || shader->HasTexgen( TG_WOBBLESKY_CUBE ) ) ) {
 			continue;
 		}
 		if ( isShadowOnly && ( def->parms.noShadow || !shader->SurfaceCastsShadow() ) ) {
@@ -219,7 +227,8 @@ static void R_RT_AppendEntitySurfaces( const viewDef_t *viewDef, rtSceneSet_t *s
 		memset( &rec, 0, sizeof( rec ) );
 		rec.tri = tri;
 		rec.material = shader;
-		rec.shaderRegisters = isShadowOnly ? NULL : R_RT_EvalMaterialRegs( viewDef, shader, def->parms.shaderParms, def->parms.referenceSoundHandle );
+		const float entDist = ( def->parms.origin - viewDef->renderView.vieworg ).Length();
+		rec.shaderRegisters = isShadowOnly ? NULL : R_RT_EvalMaterialRegs( viewDef, shader, def->parms.shaderParms, def->parms.referenceSound, def->parms.referenceSoundHandle, entDist );
 		memcpy( rec.modelMatrix, def->modelMatrix, sizeof( rec.modelMatrix ) );
 		rec.entityIndex = def->index;
 		rec.suppressSurfaceInViewID = def->parms.suppressSurfaceInViewID;
@@ -227,8 +236,9 @@ static void R_RT_AppendEntitySurfaces( const viewDef_t *viewDef, rtSceneSet_t *s
 		rec.suppressShadowInViewID = def->parms.suppressShadowInViewID;
 		rec.noShadows = def->parms.noShadow || !shader->SurfaceCastsShadow();
 		rec.noSelfShadow = def->parms.noSelfShadow || shader->TestMaterialFlag( MF_NOSELFSHADOW );
-		rec.weaponDepthHack = def->parms.weaponDepthHackInViewID != 0
-				&& def->parms.weaponDepthHackInViewID == viewDef->renderView.viewID;
+		rec.weaponDepthHack = def->parms.weaponDepthHack
+				|| ( def->parms.weaponDepthHackInViewID != 0
+					&& def->parms.weaponDepthHackInViewID == viewDef->renderView.viewID );
 		rec.isDynamic = isDynamic;
 		rec.isWorldStatic = isWorldStatic;
 		rec.isSurfaceGui = false;
@@ -464,6 +474,16 @@ void R_RayTracing_BuildSceneSet( viewDef_t *viewDef ) {
 				}
 				entitySeen[ def->index ] = 1;
 
+				// Prey spirit-walk visibility: never leak spirit-only barriers or
+				// hidden mortal geometry from off-screen areas into the RT TLAS.
+				if ( viewDef->renderView.viewSpiritEntities ) {
+					if ( def->parms.onlyInvisibleInSpirit ) {
+						continue;
+					}
+				} else if ( def->parms.onlyVisibleInSpirit ) {
+					continue;
+				}
+
 				// Distance cull against entity world bounds.
 				if ( !def->referenceBounds.IsCleared() ) {
 					const idVec3 center = def->parms.origin + def->referenceBounds.GetCenter() * def->parms.axis;
@@ -535,7 +555,8 @@ void R_RayTracing_BuildSceneSet( viewDef_t *viewDef ) {
 					continue;
 				}
 
-				const float *lregs = R_RT_EvalMaterialRegs( viewDef, lshader, ldef->parms.shaderParms, ldef->parms.referenceSoundHandle );
+				const float lightDist = ( ldef->globalLightOrigin - camOrigin ).Length();
+				const float *lregs = R_RT_EvalMaterialRegs( viewDef, lshader, ldef->parms.shaderParms, ldef->parms.referenceSound, ldef->parms.referenceSoundHandle, lightDist );
 				const float e = R_RT_EstimateLightEnergy( lshader, lregs );
 				if ( e > 1e-4f ) {
 					set->totalSampledLights++;

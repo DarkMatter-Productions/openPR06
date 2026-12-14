@@ -42,6 +42,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "SessionVR.h"
 #include "NativeInputPublications.h"
 #include "../ui/Rectangle.h"
+#include "../renderer/RendererModule.h"
+#include "../renderer/RendererDeviceCatalog.h"
 #include "../sys/ControllerRoster.h"
 #include "OnScreenKeyboard.h"
 #include "Console.h"
@@ -451,9 +453,13 @@ static const char *const PREY_CONTROLS_BINDINGS[] = {
 	"_left", "_right", "_lookUp", "_lookDown", "_mlook", "_impulse18",
 	"_attack", "_attackAlt", "_impulse15", "_impulse14", "_zoom", "_impulse25", "_weaponWheel", "_impulse16", "_impulse54",
 	"_impulse1", "_impulse2", "_impulse3", "_impulse4", "_impulse5", "_impulse6", "_impulse7",
-	"savegame quick", "loadgame quick", "screenshot",
+	"savegame quick", "loadgame quick", "screenshot", "toggleVideo",
 	"clientMessageMode", "clientMessageMode 1", "_impulse20", "_impulse22", "_impulse17", "_impulse28", "_impulse29", "_impulse19"
 };
+static const char *const PREY_GAME_LANGUAGES[] = {
+	"english", "french", "italian", "spanish"
+};
+static const int PREY_GAME_LANGUAGE_COUNT = sizeof( PREY_GAME_LANGUAGES ) / sizeof( PREY_GAME_LANGUAGES[0] );
 static const int PREY_CONTROLS_ROWS = sizeof( PREY_CONTROLS_BINDINGS ) / sizeof( PREY_CONTROLS_BINDINGS[0] );
 // The Profiles page's list holds this many profiles (PROFILE_ROWS in the generator).
 static const int RETAINED_PROFILE_ROWS = 32;
@@ -5101,25 +5107,31 @@ static const char *const MAINMENU_RESET_GAME_CVARS[] = {
 	// Feel
 	"m_pitch", "m_smooth", "sensitivity", "in_freelook", "in_toggleZoom",
 	// The retained page's General, HUD, Accessibility, System, Files & Storage, and Virtual Reality tabs
-	"ui_autoSwitch", "g_fov", "cl_gunfov", "cl_gunfov_adjust", "g_showPlayerShadow", "g_bloodEffects", "g_ragdollDecals",
-	"g_showBrass", "g_muzzleFlash", "g_projectileLights", "g_tips", "com_showFPS", "ui_chatScale", "ui_chatLines",
-	"ui_chatAlpha", "ui_chatTime", "ui_subtitleUntranscribed", "g_doubleVision", "r_underwater", "ui_retainedReducedMotion",
+	"ui_autoSwitch", "ui_autoReload", "g_autoSkipCinematics", "g_fov", "cl_gunfov", "cl_gunfov_adjust", "g_showPlayerShadow",
+	"g_bloodEffects", "g_ragdollDecals", "g_showBrass", "g_muzzleFlash", "g_projectileLights", "g_tips", "com_showFPS",
+	"ui_chatScale", "ui_chatLines", "ui_chatAlpha", "ui_chatTime", "ui_subtitleUntranscribed", "g_doubleVision", "r_underwater",
+	"ui_reducedFlashing", "ui_cinematicShake", "ui_retainedReducedMotion",
 	"ui_retainedOpaqueBacking", "gui_textBackground", "ui_menuScene", "con_allowConsole", "ui_antialias", "ui_tooltips",
 	"r_screenshotFormat", "r_screenshotJpgQuality", "r_screenshotNaming", "r_screenshotCopyClipboard",
 	"r_screenshotNotice", "r_screenshotSound", "com_skipLogoVideos", "com_updateCheck",
+	"com_videoFormat", "com_videoQuality", "com_videoFPS", "com_videoHeight", "com_videoAudio", "com_videoTiming",
 	"ui_weaponWheelOffset", "in_weaponWheelSensitivity",
 	"vr_enable", "vr_aimMode", "vr_leftHanded", "vr_turnMode", "vr_snapTurnAngle", "vr_moveDirection",
 	"vr_roomScale", "vr_aimLaser", "vr_hapticStrength", "vr_comfortVignette", "vr_physicalCrouch",
-	"vr_playSpace", "vr_weaponPitch", "vr_weaponYaw", "vr_hudWidth", "vr_hrtf", "vr_separateConfig"
+	"vr_playSpace", "vr_body", "vr_hudMode", "vr_twoHanded", "vr_weaponPitch", "vr_weaponYaw", "vr_hudWidth", "vr_hrtf",
+	"vr_separateConfig", "sys_lang"
 };
 
 // The retained page's Mouse and Controller tabs, beyond Feel's rows above.
 static const char *const MAINMENU_RESET_CONTROLS_CVARS[] = {
-	"m_invertLook", "in_grabKeyboard", "in_ignoreConsoleKey",
+	"m_invertLook", "m_cpi", "m_filter", "in_grabKeyboard", "in_ignoreConsoleKey",
 	"in_alwaysRun", "in_toggleCrouch", "cl_mouseAccel", "cl_mouseAccelOffset", "cl_mouseAccelPower", "cl_mouseSensCap",
-	"in_joystick", "in_joystickSouthpaw", "in_joystickDeadZone", "in_joystickLookSensitivity", "in_joystickLookCurve",
+	"in_joystick", "in_joystickLayout", "in_joystickSouthpaw", "in_joystickResponse", "in_aimAssist",
+	"in_joystickDeadZone", "in_joystickLookDeadZone", "in_joystickMoveDeadZone", "in_joystickLookSensitivity", "in_joystickLookCurve",
 	"in_joystickMoveCurve", "in_joystickInvertLook", "in_promptStyle", "in_swapConfirmBack", "in_joystickTriggerThreshold",
-	"in_joystickRumble", "in_joystickRumbleScale", "in_gyro", "in_gyroSensitivity", "in_touchpadMode", "in_touchpadSensitivity"
+	"in_joystickRumble", "in_joystickRumbleScale", "in_joystickAdaptiveTriggers", "in_joystickTriggerRumble", "in_joystickDirectionalRumble",
+	"in_gyro", "in_gyroSensitivity", "in_gyroActivation", "in_gyroSpace", "in_gyroDeadZone", "in_gyroInvertYaw", "in_gyroInvertPitch",
+	"in_gyroMenuPointer", "in_touchpadMode", "in_touchpadSensitivity"
 };
 
 static const char *const MAINMENU_RESET_VIDEO_CVARS[] = {
@@ -5127,20 +5139,25 @@ static const char *const MAINMENU_RESET_VIDEO_CVARS[] = {
 	"com_performancePreset", "r_mode", "r_fullscreen", "r_screenFraction", "r_swapInterval",
 	"r_brightness", "r_gamma",
 	// Display
-	"r_renderApi", "r_screen", "r_fullscreenDesktop", "r_borderless", "r_displayRefresh", "com_maxfps",
+	"r_renderApi", "r_renderDevice", "r_screen", "r_fullscreenDesktop", "r_borderless", "r_displayRefresh", "com_maxfps",
 	"r_multiScreen", "r_windowWidth", "r_windowHeight", "r_customWidth", "r_customHeight",
+	"r_stereo3D", "r_stereoSeparation", "r_stereoConvergence", "r_stereoSwapEyes",
 	// Advanced 1 and 2
 	"r_skipNewAmbient", "r_shaderLevel", "r_shadows", "r_useShadowMap", "r_skipSpecular", "r_skipBump",
 	"r_correctspecular", "r_normalizebumpmap", "r_skipGlowOverlay", "r_useFastSkinning", "image_anisotropy",
+	"r_shadowMapCharacterSelfShadow", "r_shadowMapCSM", "r_useLightGrid", "r_lightGridPreload", "r_skipSky",
 	// Post FX and Advanced FX
-	"r_multiSamples", "r_postAA", "r_ssao", "r_bloom", "r_bloomIntensity", "r_crt", "r_hdrToneMap",
+	"r_multiSamples", "r_postAA", "r_ssao", "r_ssaoMethod", "r_bloom", "r_bloomIntensity", "r_crt", "r_hdrToneMap",
 	"r_hdrExposure", "r_motionBlur", "r_msaaAlphaToCoverage", "r_ssaoRadius", "r_ssaoIntensity",
 	"r_bloomRadius", "r_hdrWhitePoint", "r_hdrSaturation", "r_hdrContrast", "r_crtAmount", "r_crtChromatic",
 	// The retained page's rows beyond the stock ones
 	"r_resolutionScaleMode", "r_resolutionScaleSharpness", "r_shadowMapSize", "r_shadowMapFilterMode",
 	"r_shadowMapPointFilterMode", "r_shadowMapAdaptiveResolution", "image_mipStreaming", "r_softParticles",
 	"r_hdrOutput", "r_hdrOutputPeak", "r_hdrOutputPaperWhite", "r_hdrOutputSDRCurve",
-	"r_temporalAA", "r_bloomThreshold", "r_motionBlurStrength", "r_glowStrength", "r_depthOfField", "r_depthOfFieldRadius"
+	"r_temporalAA", "r_bloomThreshold", "r_motionBlurStrength", "r_glowStrength", "r_depthOfField", "r_depthOfFieldRadius",
+	// Experimental
+	"r_rayTracing", "r_rendererFroxelVolumetrics", "r_volumetricResolution", "r_rendererSSR", "r_rendererSSGI",
+	"r_rendererDynamicResolution", "r_dynamicResolutionMinScale", "r_gpuSkinning", "r_md5Subdivision"
 };
 
 /*
@@ -5196,14 +5213,14 @@ static const char *const MAINMENU_RESET_VIDEO_RESTART_CVARS[] = {
 
 static const char *const MAINMENU_RESET_AUDIO_CVARS[] = {
 	"s_volume_dB", "s_musicvolume_dB", "g_levelloadmusic", "s_useOpenAL", "s_numberOfSpeakers",
-	"s_reverse", "s_deviceName", "s_useEAXReverb",
+	"s_reverse", "s_deviceName", "s_useEAXReverb", "s_openALHRTF",
 	// The retained page's rows beyond the stock ones
 	"s_dialogueVolume", "s_useEAXOcclusion", "s_airAbsorption", "s_outputLimiter", "s_muteUnfocused", "s_retailUpsampling"
 };
 
 // The audio cvars the sound system reads only when it starts.
 static const char *const MAINMENU_RESET_AUDIO_RESTART_CVARS[] = {
-	"s_useOpenAL", "s_numberOfSpeakers", "s_deviceName", "s_useEAXReverb", "s_retailUpsampling"
+	"s_useOpenAL", "s_numberOfSpeakers", "s_deviceName", "s_useEAXReverb", "s_openALHRTF", "s_retailUpsampling"
 };
 
 #define MAINMENU_RESET_COUNT( list ) static_cast<int>( sizeof( list ) / sizeof( list[0] ) )
@@ -7328,6 +7345,7 @@ void idSessionLocal::MenuEvent( const sysEvent_t *event ) {
 
 #ifndef ID_DEDICATED
 static void Session_SyncPreyOptionsVideoPreset( idUserInterface *page );
+static void Session_TickPreyVideoConfirm( idUserInterface *page );
 #endif
 
 /*
@@ -7376,6 +7394,7 @@ void idSessionLocal::GuiFrameEvents() {
 #ifndef ID_DEDICATED
 	if ( guiRetainedSettingsPage != NULL && guiActive == guiRetainedSettingsPage ) {
 		Session_SyncPreyOptionsVideoPreset( guiActive );
+		Session_TickPreyVideoConfirm( guiActive );
 	}
 #endif
 	PrefetchRetainedNextPages();
@@ -10042,6 +10061,14 @@ static void Session_PublishPreyOptionsAudio( idUserInterface *page ) {
 	}
 	page->SetStateInt( "audio.device.count", count );
 	page->SetStateInt( "audio.device", device );
+	page->SetStateInt( "audio.hrtf", idMath::ClampInt( 0, 2, cvarSystem->GetCVarInteger( "s_openALHRTF" ) ) );
+	int language = 0;
+	for ( int i = 0; i < PREY_GAME_LANGUAGE_COUNT; ++i ) {
+		if ( !idStr::Icmp( cvarSystem->GetCVarString( "sys_lang" ), PREY_GAME_LANGUAGES[ i ] ) ) {
+			language = i;
+		}
+	}
+	page->SetStateInt( "game.language", language );
 	page->StateChanged( common->GetPresentationTime() );
 }
 
@@ -10063,6 +10090,69 @@ static const int PREY_VIDEO_MODES = 48;
 static const int PREY_VIDEO_MONITORS = 8;
 static const int PREY_VIDEO_REFRESH = 24;
 static const int PREY_VIDEO_MAXFPS = 16;
+static const int PREY_VIDEO_DEVICES = 8;
+
+static void Session_BuildPreyRenderDeviceChoices( idStr &names, idStr &values ) {
+	names = common->GetLanguageDict()->GetString( "#str_122360" );
+	if ( names.IsEmpty() || names[0] == '#' ) {
+		names = "Automatic";
+	}
+	values = "auto";
+#ifndef ID_DEDICATED
+	renderDeviceCatalog_t catalog;
+	if ( R_RendererModule_RecentRenderingDevices( catalog ) ) {
+		const unsigned limit = Min( catalog.count, static_cast<unsigned>( PREY_VIDEO_DEVICES - 1 ) );
+		for ( unsigned i = 0; i < limit; ++i ) {
+			if ( !catalog.devices[ i ].id[ 0 ] || !catalog.devices[ i ].name[ 0 ] ) {
+				continue;
+			}
+			names += ";";
+			names += catalog.devices[ i ].name;
+			values += ";";
+			values += catalog.devices[ i ].id;
+		}
+	}
+#endif
+}
+
+struct preyVideoConfirmSnapshot_t {
+	bool active = false;
+	int expiresAt = 0;
+	int lastSeconds = -1;
+	idStr values[ 12 ];
+	bool fullscreen = false;
+};
+static preyVideoConfirmSnapshot_t preyVideoConfirm;
+
+static void Session_ClearPreyVideoConfirm( idUserInterface *page ) {
+	preyVideoConfirm.active = false;
+	preyVideoConfirm.lastSeconds = -1;
+	if ( page != NULL ) {
+		page->SetStateBool( "video.confirmOpen", false );
+		page->SetStateInt( "video.confirmSeconds", 0 );
+		page->StateChanged( common->GetPresentationTime() );
+	}
+}
+
+static void Session_SnapshotPreyVideoForConfirm( void );
+static void Session_RevertPreyVideoConfirm( idUserInterface *page );
+
+static void Session_TickPreyVideoConfirm( idUserInterface *page ) {
+	if ( !preyVideoConfirm.active ) {
+		return;
+	}
+	const int remainingMs = preyVideoConfirm.expiresAt - common->GetPresentationTime();
+	if ( remainingMs <= 0 ) {
+		Session_RevertPreyVideoConfirm( page );
+		return;
+	}
+	const int seconds = ( remainingMs + 999 ) / 1000;
+	if ( seconds != preyVideoConfirm.lastSeconds && page != NULL ) {
+		preyVideoConfirm.lastSeconds = seconds;
+		page->SetStateInt( "video.confirmSeconds", seconds );
+		page->StateChanged( common->GetPresentationTime() );
+	}
+}
 // The Quality Preset row's values, in the stock choice's order.
 static const char *const PREY_VIDEO_PRESETS[] = {
 	"minimum", "lowpower", "low", "performance", "balanced", "enhanced", "quality", "ultra", "maximum"
@@ -10140,14 +10230,22 @@ static void Session_PublishPreyOptionsVideo( idUserInterface *page, bool applied
 	Session_PublishPreyChoiceList( page, "video.refresh", PREY_VIDEO_REFRESH, names, values, cvarSystem->GetCVarString( "r_displayRefresh" ) );
 	BuildMainMenuFrameLimitChoices( names, values );
 	Session_PublishPreyChoiceList( page, "video.maxfps", PREY_VIDEO_MAXFPS, names, values, cvarSystem->GetCVarString( "com_maxfps" ) );
+	Session_BuildPreyRenderDeviceChoices( names, values );
+	const char *renderDevice = cvarSystem->GetCVarString( "r_renderDevice" );
+	Session_PublishPreyChoiceList( page, "video.device", PREY_VIDEO_DEVICES, names, values,
+		( renderDevice && renderDevice[0] ) ? renderDevice : "auto" );
 	page->SetStateInt( "video.preset", Session_PreyVideoPresetIndex() );
 	static idStr startedWithApi;
+	static idStr startedWithDevice;
 	static bool haveStartedWithApi = false;
 	if ( !haveStartedWithApi ) {
 		startedWithApi = cvarSystem->GetCVarString( "r_renderApi" );
+		const char *dev = cvarSystem->GetCVarString( "r_renderDevice" );
+		startedWithDevice = ( dev && dev[0] ) ? dev : "auto";
 		haveStartedWithApi = true;
 	}
 	page->SetStateString( "applied.r_renderApi", startedWithApi.c_str() );
+	page->SetStateString( "applied.r_renderDevice", startedWithDevice.c_str() );
 	if ( applied ) {
 		page->SetStateBool( "video.fullscreen", cvarSystem->GetCVarBool( "r_fullscreen" ) );
 		for ( int i = 0; i < static_cast<int>( sizeof( PREY_VIDEO_RESTART_CVARS ) / sizeof( PREY_VIDEO_RESTART_CVARS[0] ) ); ++i ) {
@@ -10156,6 +10254,35 @@ static void Session_PublishPreyOptionsVideo( idUserInterface *page, bool applied
 		page->SetStateString( "applied.com_performancePreset", cvarSystem->GetCVarString( "com_performancePreset" ) );
 	}
 	page->StateChanged( common->GetPresentationTime() );
+}
+
+static void Session_SnapshotPreyVideoForConfirm( void ) {
+	const int count = static_cast<int>( sizeof( PREY_VIDEO_RESTART_CVARS ) / sizeof( PREY_VIDEO_RESTART_CVARS[0] ) );
+	for ( int i = 0; i < count && i < 12; ++i ) {
+		preyVideoConfirm.values[ i ] = cvarSystem->GetCVarString( PREY_VIDEO_RESTART_CVARS[ i ] );
+	}
+	preyVideoConfirm.fullscreen = cvarSystem->GetCVarBool( "r_fullscreen" );
+}
+
+static void Session_RevertPreyVideoConfirm( idUserInterface *page ) {
+	if ( !preyVideoConfirm.active ) {
+		return;
+	}
+	preyVideoConfirm.active = false;
+	preyVideoConfirm.lastSeconds = -1;
+	const int count = static_cast<int>( sizeof( PREY_VIDEO_RESTART_CVARS ) / sizeof( PREY_VIDEO_RESTART_CVARS[0] ) );
+	for ( int i = 0; i < count && i < 12; ++i ) {
+		cvarSystem->SetCVarString( PREY_VIDEO_RESTART_CVARS[ i ], preyVideoConfirm.values[ i ].c_str() );
+	}
+	cvarSystem->SetCVarBool( "r_fullscreen", preyVideoConfirm.fullscreen );
+	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart\n" );
+	if ( page != NULL ) {
+		page->SetStateBool( "video.confirmOpen", false );
+		page->SetStateInt( "video.confirmSeconds", 0 );
+		Session_PublishPreyOptionsVideo( page, true );
+		page->HandleNamedEvent( "videoConfirmHide" );
+		page->HandleNamedEvent( "videoApplied" );
+	}
 }
 #endif
 
@@ -11691,9 +11818,10 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 		if ( Session_HandleRetainedStorageRequest( *this, gui, request ) ) {
 			return;
 		}
-		// The Controls tab's binding rows: Accept waits for a key, which
-		// RetainedControlsKey takes, and the west face button clears.
-		if ( !idStr::Icmp( request, "controlsBind" ) || !idStr::Icmp( request, "controlsClear" ) ) {
+		// The Controls tab's binding rows and controller/gyro actions.
+		if ( !idStr::Icmp( request, "controlsBind" ) || !idStr::Icmp( request, "controlsClear" )
+			|| !idStr::Icmp( request, "controlsResetController" ) || !idStr::Icmp( request, "controlsResetKeyboard" )
+			|| !idStr::Icmp( request, "controlsCalibrateGyro" ) || !idStr::Icmp( request, "controlsRumbleTest" ) ) {
 			HandleRetainedControlsRequest( gui, request );
 			return;
 		}
@@ -11784,6 +11912,9 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 			} else if ( !idStr::Icmp( verb, "audioEax" ) ) {
 				cvarSystem->SetCVarBool( "s_useEAXReverb", value != 0 );
 				HandleMainMenuCommands( "sound eax" );
+			} else if ( !idStr::Icmp( verb, "audioHrtf" ) ) {
+				cvarSystem->SetCVarInteger( "s_openALHRTF", idMath::ClampInt( 0, 2, value ) );
+				HandleMainMenuCommands( "sound drivar" );
 			} else if ( !idStr::Icmp( verb, "audioRetailUpsampling" ) ) {
 				// Original Game Sound: the sound system restarts, so every sample is uploaded the chosen way.
 				cvarSystem->SetCVarBool( "s_retailUpsampling", value != 0 );
@@ -11795,6 +11926,16 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 				// A message box may have taken the screen; the page still reads.
 				Session_RefreshMainMenuAudioState( gui );
 				Session_PublishPreyOptionsAudio( gui );
+				return;
+			}
+			if ( !idStr::Icmp( verb, "gameLanguage" ) ) {
+				if ( value >= 0 && value < PREY_GAME_LANGUAGE_COUNT ) {
+					if ( idStr::Icmp( cvarSystem->GetCVarString( "sys_lang" ), PREY_GAME_LANGUAGES[ value ] ) ) {
+						cvarSystem->SetCVarString( "sys_lang", PREY_GAME_LANGUAGES[ value ] );
+						HandleMainMenuCommands( "reloadLanguage ; reloadGuis" );
+					}
+					Session_PublishPreyOptionsAudio( gui );
+				}
 				return;
 			}
 			// The Video tab's rows that are lists the session builds, or that
@@ -11826,6 +11967,12 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 				if ( value >= 0 && value < valueList.Num() ) {
 					cvarSystem->SetCVarString( "com_maxfps", valueList[ value ].c_str() );
 				}
+			} else if ( !idStr::Icmp( verb, "videoDevice" ) ) {
+				Session_BuildPreyRenderDeviceChoices( names, values );
+				Session_ChoiceListItems( values.c_str(), valueList );
+				if ( value >= 0 && value < valueList.Num() ) {
+					cvarSystem->SetCVarString( "r_renderDevice", valueList[ value ].c_str() );
+				}
 			} else if ( !idStr::Icmp( verb, "videoPreset" ) ) {
 				if ( value >= 0 && value < PREY_VIDEO_PRESET_COUNT ) {
 					HandleMainMenuCommands( va( "applyPerformancePreset %s", PREY_VIDEO_PRESETS[ value ] ) );
@@ -11836,21 +11983,51 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 			} else if ( !idStr::Icmp( verb, "videoDetect" ) ) {
 				HandleMainMenuCommands( "play guisounds_menu_clickin ; autoDetectPerformancePreset" );
 			} else if ( !idStr::Icmp( verb, "videoApply" ) ) {
+				const bool modeChanged =
+					gui->State().GetBool( "video.fullscreen" ) != cvarSystem->GetCVarBool( "r_fullscreen" ) ||
+					gui->State().GetInt( "applied.r_mode" ) != cvarSystem->GetCVarInteger( "r_mode" ) ||
+					gui->State().GetInt( "applied.r_customWidth" ) != cvarSystem->GetCVarInteger( "r_customWidth" ) ||
+					gui->State().GetInt( "applied.r_customHeight" ) != cvarSystem->GetCVarInteger( "r_customHeight" ) ||
+					gui->State().GetInt( "applied.r_screen" ) != cvarSystem->GetCVarInteger( "r_screen" ) ||
+					gui->State().GetInt( "applied.r_fullscreenDesktop" ) != cvarSystem->GetCVarInteger( "r_fullscreenDesktop" ) ||
+					gui->State().GetInt( "applied.r_borderless" ) != cvarSystem->GetCVarInteger( "r_borderless" ) ||
+					gui->State().GetInt( "applied.r_displayRefresh" ) != cvarSystem->GetCVarInteger( "r_displayRefresh" ) ||
+					gui->State().GetInt( "applied.r_windowWidth" ) != cvarSystem->GetCVarInteger( "r_windowWidth" ) ||
+					gui->State().GetInt( "applied.r_windowHeight" ) != cvarSystem->GetCVarInteger( "r_windowHeight" );
+				if ( modeChanged ) {
+					Session_SnapshotPreyVideoForConfirm();
+				}
 				cvarSystem->SetCVarBool( "r_fullscreen", gui->State().GetBool( "video.fullscreen" ) );
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart\n" );
-				// The restart can normalise the request (a display that went
-				// away, a mode the device refused): the rows show what is now
-				// in effect.
 				applied = true;
+				if ( modeChanged ) {
+					preyVideoConfirm.active = true;
+					preyVideoConfirm.expiresAt = common->GetPresentationTime() + 15000;
+					preyVideoConfirm.lastSeconds = 15;
+					gui->SetStateBool( "video.confirmOpen", true );
+					gui->SetStateInt( "video.confirmSeconds", 15 );
+				}
+			} else if ( !idStr::Icmp( verb, "videoKeep" ) ) {
+				Session_ClearPreyVideoConfirm( gui );
+				gui->HandleNamedEvent( "videoConfirmHide" );
+				gui->HandleNamedEvent( "videoApplied" );
+				PumpApplicationActions( gui );
+				return;
+			} else if ( !idStr::Icmp( verb, "videoRevert" ) ) {
+				Session_RevertPreyVideoConfirm( gui );
+				PumpApplicationActions( gui );
+				return;
 			} else {
 				video = false;
 			}
 			if ( video ) {
 				Session_PublishPreyOptionsVideo( gui, applied );
 				if ( applied ) {
-					// The restart rebuilt the page's view, which dropped the
-					// focus: the page puts it back on the tab it shows.
-					gui->HandleNamedEvent( "videoApplied" );
+					if ( preyVideoConfirm.active ) {
+						gui->HandleNamedEvent( "videoConfirmShow" );
+					} else {
+						gui->HandleNamedEvent( "videoApplied" );
+					}
 					PumpApplicationActions( gui );
 				}
 				return;
@@ -12317,7 +12494,7 @@ static int Session_RetainedCreateDefaultValue( const retainedCreateSetting_t &se
 
 static const char *Session_RetainedCreateDefaultText( const char *cvar ) {
 	if ( !idStr::Icmp( cvar, "si_name" ) ) {
-		return "openQ4 Server";
+		return "openPR06 Server";
 	}
 	if ( !idStr::Icmp( cvar, "g_mapCycle" ) ) {
 		return "mapcycle";
@@ -13880,6 +14057,9 @@ void idSessionLocal::HandleRetainedNoticeAction( idUserInterface *gui, int slot 
 		if ( guiRetainedJoin != NULL && guiActive == guiRetainedJoin ) {
 			PublishRetainedJoinGame( guiRetainedJoin );
 		}
+		if ( guiRetainedMpPage != NULL && guiActive == guiRetainedMpPage ) {
+			PublishRetainedJoinGame( guiRetainedMpPage );
+		}
 	}
 	notice.leavingAt = common->GetPresentationTime();
 	gui->HandleNamedEvent( va( "noticeLeave%d", slot ) );
@@ -14210,6 +14390,7 @@ Servers tab asks on arrival.
 void idSessionLocal::PublishRetainedMultiPrey( idUserInterface *page ) {
 #ifndef ID_DEDICATED
 	page->SetStateString( "mp.name", cvarSystem->GetCVarString( "ui_name" ) );
+	page->SetStateString( "mp.master", cvarSystem->GetCVarString( "net_masterCustom" ) );
 	Session_ScanPlayerModels( page, common->GetPresentationTime() );
 	// Any levelshot the idle frames have not read yet, so browsing the maps
 	// never loads one.
@@ -14250,6 +14431,13 @@ bool idSessionLocal::HandleRetainedMultiPreyRequest( idUserInterface *gui, const
 		const idStr name = Session_RetainedCreateText( gui, "mp.name", 40 );
 		cvarSystem->SetCVarString( "ui_name", name.c_str() );
 		gui->SetStateString( "mp.name", cvarSystem->GetCVarString( "ui_name" ) );
+		gui->StateChanged( common->GetPresentationTime() );
+		return true;
+	}
+	if ( !idStr::Icmp( request, "mpPreyMaster" ) ) {
+		const idStr master = Session_RetainedCreateText( gui, "mp.master", 96 );
+		cvarSystem->SetCVarString( "net_masterCustom", master.c_str() );
+		gui->SetStateString( "mp.master", cvarSystem->GetCVarString( "net_masterCustom" ) );
 		gui->StateChanged( common->GetPresentationTime() );
 		return true;
 	}
