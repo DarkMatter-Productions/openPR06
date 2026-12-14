@@ -302,6 +302,10 @@ static idList<idMaterial *>	r_shaderLevelMaterials;
 static idList<int>			r_shaderLevelMaterialKeys;
 static int					r_shaderLevelCheckedKey = -1;
 
+#ifdef OPENQ4_RENDERER_VK_MODULE
+int VK_Exec_ARBTranslationMode( void );
+#endif
+
 /*
 =============
 R_EffectiveShaderLevel
@@ -309,9 +313,16 @@ R_EffectiveShaderLevel
 The stages a shader level adds are mostly Prey's custom ARB interaction
 programs (skin, cloth, masked interactions). Both renderers run them: OpenGL
 directly, Vulkan through its ARB translation (VK_DrawPreyInteractionProgramStage).
+With that translation off (r_vkARBTranslation 0) Vulkan cannot draw them, so
+it parses at level 0 and draws the fallback stages instead.
 =============
 */
 static int R_EffectiveShaderLevel( void ) {
+#ifdef OPENQ4_RENDERER_VK_MODULE
+	if ( VK_Exec_ARBTranslationMode() == 0 ) {
+		return 0;
+	}
+#endif
 	return idMath::ClampInt( 0, 3, r_shaderLevel.GetInteger() );
 }
 
