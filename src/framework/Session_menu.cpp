@@ -5734,7 +5734,9 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
                 if ( !idStr::Icmp( map, "game/airdefense1" ) && FS_AwakeningActive() ) map = "game/m01_stranarus_trench1";
                 StartNewGame( map );
 			} else {
-#ifndef ID_DEMO_BUILD
+#if defined( HUMANHEAD )
+				StartNewGame( "game/roadhouse" );
+#elif !defined( ID_DEMO_BUILD )
 				StartNewGame( FS_AwakeningActive() ? "game/m01_stranarus_trench1" : "game/airdefense1" );
 #else
 				StartNewGame( "game/demo_mars_city1" );
@@ -5753,7 +5755,9 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
                 if ( !idStr::Icmp( map, "game/airdefense1" ) && FS_AwakeningActive() ) map = "game/m01_stranarus_trench1";
                 StartNewGame( map );
 			} else {
-#ifndef ID_DEMO_BUILD
+#if defined( HUMANHEAD )
+				StartNewGame( "game/roadhouse" );
+#elif !defined( ID_DEMO_BUILD )
 				StartNewGame( FS_AwakeningActive() ? "game/m01_stranarus_trench1" : "game/airdefense1" );
 #else
 				StartNewGame( "game/demo_mars_city1" );
@@ -12491,8 +12495,8 @@ static int Session_RetainedCreateArchiveFlags( const char *cvar ) {
 // matching the CVar declarations in SysCvar.cpp and AsyncNetwork.cpp.
 static int Session_RetainedCreateDefaultValue( const retainedCreateSetting_t &setting ) {
 	if ( !idStr::Icmp( setting.state, "pure" ) ) {
-		const char *gameType = cvarSystem->GetCVarString( "si_gameType" );
-		return ( gameType[0] == '\0' || !idStr::Icmp( gameType, "singleplayer" ) ) ? 0 : 1;
+		// openPR06's unified game module always registers si_pure with default 1 (SysCvar.cpp).
+		return 1;
 	}
 	struct retainedCreateDefault_t {
 		const char *	state;
@@ -12577,6 +12581,16 @@ static void Session_SyncRetainedHordeWaveBounds( const char *changedCVar, int va
 	}
 }
 
+// Update Create Server's chosen game type without overwriting a single-player
+// si_gameType until the server actually starts (createStart).
+static void Session_UpdateRetainedCreateGameType( const char *gameType, bool clearSaved ) {
+	const char *current = cvarSystem->GetCVarString( "si_gameType" );
+	if ( current != NULL && current[ 0 ] != '\0' && idStr::Icmp( current, "singleplayer" ) != 0 ) {
+		cvarSystem->SetCVarString( "si_gameType", gameType, CVAR_ARCHIVE );
+	}
+	cvarSystem->SetCVarString( "gui_createServerGameType", clearSaved ? "" : gameType, CVAR_ARCHIVE );
+}
+
 static bool Session_ResetRetainedCreateSetting( const char *state, bool &gameTypeChanged ) {
 	gameTypeChanged = false;
 	if ( state == NULL || state[ 0 ] == '\0' ) {
@@ -12584,8 +12598,7 @@ static bool Session_ResetRetainedCreateSetting( const char *state, bool &gameTyp
 	}
 	if ( !idStr::Icmp( state, "gametype" ) ) {
 		const int before = Session_RetainedCreateGameType();
-		cvarSystem->SetCVarString( "si_gameType", RETAINED_CREATE_GAMETYPES[ 0 ], CVAR_ARCHIVE );
-		cvarSystem->SetCVarString( "gui_createServerGameType", "", CVAR_ARCHIVE );
+		Session_UpdateRetainedCreateGameType( RETAINED_CREATE_GAMETYPES[ 0 ], true );
 		Session_SyncRetainedCreateProfile();
 		gameTypeChanged = ( before != 0 );
 		return true;
@@ -12625,8 +12638,7 @@ static bool Session_ResetRetainedCreateSetting( const char *state, bool &gameTyp
 static void Session_ResetRetainedCreateDefaults( bool &gameTypeChanged ) {
 	const int before = Session_RetainedCreateGameType();
 	cvarSystem->SetCVarString( "si_preset", "", CVAR_ARCHIVE );
-	cvarSystem->SetCVarString( "si_gameType", RETAINED_CREATE_GAMETYPES[ 0 ], CVAR_ARCHIVE );
-	cvarSystem->SetCVarString( "gui_createServerGameType", "", CVAR_ARCHIVE );
+	Session_UpdateRetainedCreateGameType( RETAINED_CREATE_GAMETYPES[ 0 ], true );
 	for ( int i = 0; i < RETAINED_CREATE_SETTING_COUNT; ++i ) {
 		const retainedCreateSetting_t &setting = RETAINED_CREATE_SETTINGS[ i ];
 		if ( !idStr::Icmp( setting.verb, "createPreset" ) ) {
@@ -12985,8 +12997,7 @@ void idSessionLocal::HandleRetainedCreateServerRequest( idUserInterface *gui, co
 			common->Warning( "retained UI: Create Server asked for game type %d", value );
 			return;
 		}
-		cvarSystem->SetCVarString( "si_gameType", RETAINED_CREATE_GAMETYPES[ value ], CVAR_ARCHIVE );
-		cvarSystem->SetCVarString( "gui_createServerGameType", RETAINED_CREATE_GAMETYPES[ value ], CVAR_ARCHIVE );
+		Session_UpdateRetainedCreateGameType( RETAINED_CREATE_GAMETYPES[ value ], false );
 		Session_SyncRetainedCreateProfile();
 		PublishRetainedCreateServer( gui );
 		PublishRetainedCreateMaps( gui, true );
@@ -15358,9 +15369,16 @@ void idSessionLocal::ReleaseRetainedLevelGuis() {
 // Whether the map change under way loads a multiplayer level, as
 // LoadLoadingGui decides it from the same spawn data.
 static bool Session_MultiplayerMapLoad( const idDict &serverInfo ) {
+	if ( idAsyncNetwork::IsActive() || idAsyncNetwork::multiViewDemo.IsPlaying() ) {
+		return true;
+	}
 	const char *gameType = serverInfo.GetString( "si_gameType", cvarSystem->GetCVarString( "si_gameType" ) );
+	if ( gameType[ 0 ] != '\0' ) {
+		return idStr::Icmp( gameType, "singleplayer" ) != 0;
+	}
 	const char *mapPath = serverInfo.GetString( "si_map", "" );
-	return !idStr::Icmpn( mapPath, "mp/", 3 ) || ( gameType[ 0 ] != '\0' && idStr::Icmp( gameType, "singleplayer" ) != 0 );
+	const char *entityFilter = serverInfo.GetString( "si_entityFilter", "" );
+	return Session_IsMultiplayerMapPath( mapPath, entityFilter );
 }
 #endif
 

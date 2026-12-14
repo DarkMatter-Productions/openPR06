@@ -6805,7 +6805,7 @@ void Com_ReloadGameModule_f( const idCmdArgs &args ) {
 			// are rebuilt; the user's archived settings replay normally afterwards.
 			cvarSystem->SetCVarString(
 				"si_gameType",
-				idStr::Icmp( previousModule.c_str(), "game_mp" ) == 0 ? "DM" : "singleplayer" );
+				idStr::Icmp( previousModule.c_str(), "game_mp" ) == 0 ? OPENPR06_SI_GAMETYPE_DEATHMATCH : "singleplayer" );
 			cvarSystem->SetCVarString( "com_nextGameModule", previousModule.c_str() );
 			try {
 				commonLocal.InitGame();

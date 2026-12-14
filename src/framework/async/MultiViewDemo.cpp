@@ -5117,7 +5117,10 @@ bool idMultiViewDemo::PrepareRecordedCampaign( const idCmdArgs &replay, const ch
 	refused = false;
 	const bool reloadPending = mvdCampaignReloadPending;
 	mvdCampaignReloadPending = false;
-	const bool moduleSwap = idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_mp" ) != 0;
+	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
+	const bool moduleSwap = activeModule[ 0 ] == '\0' || (
+		idStr::Icmp( activeModule, "game" ) != 0 &&
+		idStr::Icmp( activeModule, "game_mp" ) != 0 );
 	bool awakening = false;
 	// one that cannot be read is left to playback, which says why
 	const bool known = idAsyncNetwork::multiViewDemo.ReadRecordedCampaign( name, awakening );
@@ -5146,13 +5149,13 @@ bool idMultiViewDemo::PrepareRecordedCampaign( const idCmdArgs &replay, const ch
 			}
 		}
 		common->Printf( "The demo was recorded %s The Awakening. Restarting..\n", awakening ? "over" : "without" );
-		cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
+		cvarSystem->SetCVarString( "com_nextGameModule", "game" );
 		mvdCampaignReloadPending = true;
 		cmdSystem->SetupReloadEngineMenu( replay );
 		return true;
 	}
 	if ( moduleSwap ) {
-		cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
+		cvarSystem->SetCVarString( "com_nextGameModule", "game" );
 		cmdSystem->SetupReloadGameModule( replay );
 		return true;
 	}
@@ -5912,9 +5915,14 @@ void idMultiViewDemo::Play_f( const idCmdArgs &args ) {
 		if ( PrepareRecordedCampaign( reloadArgs, args.Argv( 1 ), refused ) && !refused ) {
 			return;
 		}
-	} else if ( idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_mp" ) != 0 ) {
-		common->Printf( "usage: %s <demo>\n", args.Argv( 0 ) );
-		return;
+	} else {
+		const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
+		if ( activeModule[ 0 ] == '\0' || (
+				idStr::Icmp( activeModule, "game" ) != 0 &&
+				idStr::Icmp( activeModule, "game_mp" ) != 0 ) ) {
+			common->Printf( "usage: %s <demo>\n", args.Argv( 0 ) );
+			return;
+		}
 	}
 	if ( refused || !idAsyncNetwork::multiViewDemo.StartPlayback( args ) ) {
 #ifndef ID_DEDICATED

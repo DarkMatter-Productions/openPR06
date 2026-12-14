@@ -183,8 +183,7 @@ static const idMaterial *Session_FindCompatibleWipeMaterial( const char *request
 [[maybe_unused]] static bool Session_ModuleSupportsSingleplayer( const char *moduleName ) {
 	return moduleName != NULL && moduleName[0] != '\0' && (
 		idStr::Icmp( moduleName, "game" ) == 0 ||
-		idStr::Icmp( moduleName, "game_sp" ) == 0 ||
-		idStr::Icmp( moduleName, "game_mp" ) == 0 );
+		idStr::Icmp( moduleName, "game_sp" ) == 0 );
 }
 
 [[maybe_unused]] static bool Session_ModuleSupportsMultiplayer( const char *moduleName ) {
@@ -2319,6 +2318,35 @@ static bool Session_GetMapDeclDict( const char *mapPath, const char *entityFilte
 	return false;
 }
 
+bool Session_IsMultiplayerMapPath( const char *mapPath, const char *entityFilter ) {
+	if ( mapPath == NULL || mapPath[0] == '\0' ) {
+		return false;
+	}
+
+	idDict mapDecl;
+	if ( declManager != NULL && fileSystem != NULL && Session_GetMapDeclDict( mapPath, entityFilter != NULL ? entityFilter : "", mapDecl ) ) {
+		static const char *const mpModeKeys[] = {
+			"Deathmatch", "DM", "Team DM", "TeamDM", "Tourney", "Last Man", "CTF", "Arena CTF", "DeadZone"
+		};
+		for ( int i = 0; i < static_cast<int>( sizeof( mpModeKeys ) / sizeof( mpModeKeys[0] ) ); ++i ) {
+			if ( mapDecl.GetBool( mpModeKeys[i] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	idStr normalized = mapPath;
+	normalized.BackSlashesToSlashes();
+	normalized.StripFileExtension();
+	if ( !idStr::Icmpn( normalized.c_str(), "maps/", 5 ) ) {
+		normalized.StripLeadingOnce( "maps/" );
+	}
+	return !idStr::Icmpn( normalized.c_str(), "mp/", 3 ) ||
+		!idStr::Icmpn( normalized.c_str(), "game/dm", 7 ) ||
+		!idStr::Icmpn( normalized.c_str(), "dm", 2 );
+}
+
 /*
 ===============
 Session_DeathwalkMapForMap
@@ -3537,7 +3565,7 @@ void Session_PublishSI_f( const idCmdArgs &args ) {
 
 #ifndef ID_DEDICATED
 static bool Session_IsLightGridBakeMultiplayerMap( const idStr &mapName ) {
-	return idStr::Icmpn( mapName.c_str(), "mp/", 3 ) == 0;
+	return Session_IsMultiplayerMapPath( mapName.c_str(), "" );
 }
 
 static void Session_NormalizeLightGridMapName( idStr &mapName ) {
@@ -3984,7 +4012,7 @@ static void Session_BuildLightGridBakeResumeArgs( const lightGridBakeOptions_t &
 
 static void Session_ReloadLightGridBakeBatch( const lightGridBakeOptions_t &options, const idList<idStr> &mapTargets,
 	bool bakeAll, bool bakeAllMultiplayer, bool forceBake, bool autoQuit, int resumeIndex, bool useMultiplayerModule ) {
-	cvarSystem->SetCVarString( "si_gameType", useMultiplayerModule ? "deathmatch" : "singleplayer" );
+	cvarSystem->SetCVarString( "si_gameType", useMultiplayerModule ? OPENPR06_SI_GAMETYPE_DEATHMATCH : "singleplayer" );
 	cvarSystem->SetCVarString( "com_nextGameModule", "game" );
 
 	idCmdArgs reloadArgs;
@@ -4347,7 +4375,12 @@ static void Session_DevMap_f( const idCmdArgs &args ) {
 
 	const char *activeModule = cvarSystem->GetCVarString( "com_activeGameModule" );
 	const char *gameType = cvarSystem->GetCVarString( "si_gameType" );
-	if ( Session_ModuleSupportsMultiplayer( activeModule ) && Session_IsMultiplayerGameType( gameType ) ) {
+	// Under openPR06's unified game module, si_gameType may stay archived as a
+	// multiplayer mode after a prior MP session. Route devmap to spawnServer
+	// only when both si_gameType and the requested map are multiplayer; single-
+	// player maps (e.g. game/roadhouse, game/biolabsa) always start in SP.
+	if ( Session_ModuleSupportsMultiplayer( activeModule ) && Session_IsMultiplayerGameType( gameType ) &&
+		 Session_IsMultiplayerMapPath( map.c_str(), entityFilter.c_str() ) ) {
 		idAsyncNetwork::SetCheatsEnabled( true );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "spawnServer %s", map.c_str() ) );
 		return;
@@ -7112,6 +7145,13 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap, const char 
 		return;
 	}
 
+	// Keep si_gameType synchronized with single-player even when openPR06's
+	// unified game module avoids a module reload, so archived MP modes do not
+	// leak into SP checks, subsequent devmap launches, or saved configs.
+	if ( idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) != 0 ) {
+		cvarSystem->SetCVarString( "si_gameType", "singleplayer" );
+	}
+
 	// clear the userInfo so the player starts out with the defaults
 	mapSpawnData.userInfo[0].Clear();
 	mapSpawnData.persistentPlayerInfo[0].Clear();
@@ -8180,8 +8220,9 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	const char *spawnGameType = mapSpawnData.serverInfo.GetString( "si_gameType", cvarSystem->GetCVarString( "si_gameType" ) );
 	const char *spawnMapPath = mapSpawnData.serverInfo.GetString( "si_map", mapName );
 	const char *spawnEntityFilter = mapSpawnData.serverInfo.GetString( "si_entityFilter", "" );
-	const bool mapLooksMultiplayer = !idStr::Icmpn( spawnMapPath, "mp/", 3 );
-	const bool isMultiplayerLoad = mapLooksMultiplayer || ( spawnGameType[ 0 ] != '\0' && idStr::Icmp( spawnGameType, "singleplayer" ) != 0 );
+	const bool mapLooksMultiplayer = Session_IsMultiplayerMapPath( spawnMapPath, spawnEntityFilter );
+	const bool isMultiplayerLoad = idAsyncNetwork::IsActive() || idAsyncNetwork::multiViewDemo.IsPlaying() ||
+		Session_IsMultiplayerGameType( spawnGameType ) || ( spawnGameType[ 0 ] == '\0' && mapLooksMultiplayer );
 	PrepareRetainedLevel( spawnMapPath, isMultiplayerLoad );
 
 	idDict mapDeclDict;
@@ -11018,6 +11059,11 @@ bool idSessionLocal::LoadGame( const char *saveName, const char *preferredGameDi
 	} saveGameRestoreScope( savegameFile, payload );
 
 	if ( saveMap.Length() > 0 ) {
+		// Keep si_gameType synchronized with single-player on unified-module save loads.
+		if ( idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) != 0 ) {
+			cvarSystem->SetCVarString( "si_gameType", "singleplayer" );
+		}
+
 		// Start loading map
 		mapSpawnData.serverInfo.Clear();
 

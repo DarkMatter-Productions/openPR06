@@ -521,7 +521,7 @@ bool idLevelEditorSession::Play( std::string &error ) {
 	if ( IsMultiplayerMapName( name ) ) {
 		args.insert( args.end(), { "+set", "si_map", name, "+spawnServer" } );
 	} else {
-		args.insert( args.end(), { "+devmap", name } );
+		args.insert( args.end(), { "+set", "si_gameType", "singleplayer", "+devmap", name } );
 	}
 	SaveViewState();
 	play = std::make_unique<idLevelEditorChild>();

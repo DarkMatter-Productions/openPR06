@@ -901,7 +901,7 @@ const idDict* idGameLocal::SetUserInfo( int clientNum, const idDict &userInfo, b
 			modifiedInfo |= static_cast<idPlayer *>( entities[ clientNum ] )->UserInfoChanged( canModify );
 		}
 
-		if ( !isClient ) {
+		if ( !isClient && isMultiplayer ) {
 			// now mark this client in game
 			mpGame.EnterGame( clientNum );
 		}
@@ -1539,14 +1539,12 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	uniqueObjects.Clear(); // HUMANHEAD mdl
 
-	this->isServer = isServer;
-	this->isClient = isClient;
-	this->isMultiplayer = isServer || isClient;
+	const bool nextMultiplayer = isServer || isClient;
 	botCharacterManager.ResetChatThrottle();
 
 	// HUMANHEAD mdl:  Playtime
 	if ( playTimeStart != -1 ) {
-		if ( isMultiplayer ) {
+		if ( nextMultiplayer ) {
 			playTime = 0; // No playtime for MP
 		} else {
 			playTime += gameLocal.time - playTimeStart;
@@ -1558,6 +1556,10 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	if ( mapFileName.Length() ) {
 		MapShutdown();
 	}
+
+	this->isServer = isServer;
+	this->isClient = isClient;
+	this->isMultiplayer = nextMultiplayer;
 
 	Printf( "----------- Game Map Init ------------\n" );
 
@@ -1631,6 +1633,14 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	if ( mapFileName.Length() ) {
 		MapShutdown();
 	}
+
+	// Reset multiplayer mode flags before precaching entities or restoring
+	// serverInfo so a prior multiplayer session cannot leak into a SP load.
+	isServer = false;
+	isClient = false;
+	isMultiplayer = false;
+	isCoop = false;
+	gameType = GAME_SP;
 
 	Printf( "------- Game Map Init SaveGame -------\n" );
 
@@ -2062,6 +2072,12 @@ void idGameLocal::MapShutdown( void ) {
 
 	gameRenderWorld = NULL;
 	gameSoundWorld = NULL;
+
+	isServer = false;
+	isClient = false;
+	isMultiplayer = false;
+	isCoop = false;
+	gameType = GAME_SP;
 
 	gamestate = GAMESTATE_NOMAP;
 
@@ -5673,6 +5689,7 @@ idGameLocal::UpdateServerInfoFlags
 */
 void idGameLocal::UpdateServerInfoFlags() {
 	gameType = GAME_SP;
+	isCoop = false;
 	if ( ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "deathmatch" ) == 0 ) ) {
 		gameType = GAME_DM;
 	} else if ( ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "notsupported1" ) == 0 ) ) { //HUMANHEAD rww
@@ -5956,7 +5973,7 @@ void idGameLocal::HandleMainMenuCommands( const char *menuCommand, idUserInterfa
 			limits = va( "%s %d", ( fragLbl && fragLbl[0] && fragLbl[0] != '#' ) ? fragLbl : "Frag Limit", fragLimit );
 		}
 		if ( timeLimit > 0 ) {
-			const char *timeLbl = common->GetLocalizedString( "#str_200061" );
+			const char *timeLbl = common->GetLocalizedString( "#str_107659" );
 			if ( limits.Length() > 0 ) {
 				limits += " - ";
 			}

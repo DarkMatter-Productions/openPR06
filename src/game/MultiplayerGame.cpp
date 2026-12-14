@@ -5477,12 +5477,13 @@ void idMultiplayerGame::XmitVoiceData( void ) {
 	const bool pttHeld = player != NULL && ( ( player->usercmd.buttons & BUTTON_VOICECHAT ) != 0 );
 	const bool send = soundSystem->UpdateVoiceChat( active, pttHeld, cvarSystem->GetCVarBool( "s_voiceChatTest" ) );
 
-	if ( mainGui != NULL ) {
+	if ( mainGui != NULL && player != NULL ) {
 		static const char *statusKeys[] = { "#str_231306", "#str_231302", "#str_231303", "#str_231304", "#str_231305" };
 		mainGui->SetStateFloat( "s_micLevel", soundSystem->GetVoiceLevel() );
 		mainGui->SetStateInt( "voiceCaptureAllowed", cvarSystem->GetCVarBool( "s_voiceChatCapture" ) ? 1 : 0 );
 		const int statusIdx = idMath::ClampInt( 0, 4, cvarSystem->GetCVarInteger( "s_voiceChatStatus" ) );
-		mainGui->SetStateString( "voiceStatusText", common->GetLanguageDict()->GetString( statusKeys[ statusIdx ] ) );
+		const char *statusText = common->GetLanguageDict()->FindString( statusKeys[ statusIdx ] );
+		mainGui->SetStateString( "voiceStatusText", statusText != NULL ? statusText : "" );
 	}
 	if ( !active ) {
 		return;

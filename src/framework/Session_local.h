@@ -1378,4 +1378,6 @@ private:
 
 extern idSessionLocal	sessLocal;
 
+bool Session_IsMultiplayerMapPath( const char *mapPath, const char *entityFilter = "" );
+
 #endif /* !__SESSIONLOCAL_H__ */
