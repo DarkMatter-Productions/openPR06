@@ -15784,7 +15784,7 @@ static int					vkGuiLastCinematicSerial = 0;
 static unsigned long long	vkGuiLastCinematicStorageGeneration = 0;
 
 /*
-===========/*
+==================
 VK_Exec_StageReadsDestinationAlpha
 
 True when a stage's blend weights by the destination alpha.
@@ -15842,7 +15842,7 @@ static void VK_Exec_ClampDestinationAlpha( VkCommandBuffer cmd, const srfTriangl
 	}
 }
 
-=======
+/*
 ====================
 VK_Exec_DrawAmbientStages
 
