@@ -40,8 +40,13 @@ If you have questions concerning this license or the applicable additional terms
 #include "../ui/RetainedUI.h"
 #include <atomic>
 #include <thread>
+#if defined( __ANDROID__ ) || defined( OPENQ4_APPLE_MOBILE )
+#define OPENQ4_HAS_TOUCH_MOTION 1
+#endif
 #ifdef __ANDROID__
 #include "../sys/android/android_public.h"
+#endif
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 #include "TouchInput.h"
 #endif
 
@@ -442,7 +447,7 @@ public:
 	void			TriggerImpulse( int impulseNum );
 	void			SetGameSensitivityFactor( float factor );
 	void			SetUsercmdButton( int action, bool down );	// not part of idUsercmdGen, see Sys_SetUsercmdButton
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	void			SetTouchMotion( const openq4::touch::Motion &motion ) { touchMotion.Submit( motion ); }
 	void			ResetTouchMotion();
 	void			SetTouchButtons( unsigned buttons );
@@ -502,7 +507,7 @@ private:
 	int				buttonState[UB_MAX_BUTTONS];
 	bool			keyState[K_LAST_KEY];
 	bool			directButtonState[UB_MAX_BUTTONS];	// SetUsercmdButton's own held-state, see Key()'s keyState
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	openq4::touch::MotionState touchMotion;
 #endif
     bool nativeUnknownKeyBlocked[K_LAST_KEY] = {};
@@ -546,14 +551,16 @@ private:
 	int				scoreboardStickDirection;			// the right stick's scroll of the held scoreboard
 	int				scoreboardStickRepeat;				// when the held stick scrolls again
 	openq4::TurnBoostState	turnBoost;					// how long the look stick has been held hard over (PAD-02)
-	std::thread::id	mainThreadId;
+	std::atomic<std::thread::id> mainThreadId{ std::thread::id() };
+	friend bool		UsercmdGen_AdoptMainThread( void );
 	std::atomic<int>	pendingRadialStickActive{ -1 };
 	std::atomic<bool>	pendingRadialCancel{ false };
 	std::atomic<int>	pendingScoreboardScrollRows{ 0 };
 	std::atomic<bool>	cachedJoystickInvertLook{ false };
 
 	bool			IsMainThread( void ) const {
-		return mainThreadId == std::thread::id() || std::this_thread::get_id() == mainThreadId;
+		const std::thread::id owner = mainThreadId.load( std::memory_order_acquire );
+		return owner == std::thread::id() || std::this_thread::get_id() == owner;
 	}
 	void			FlushMainThreadEffects( void );
 
@@ -568,6 +575,7 @@ private:
 	static idCVar	sensitivity;
 	static idCVar	m_pitch;
 	static idCVar	m_yaw;
+	static idCVar	m_invertLook;
 	static idCVar	m_strafeScale;
 	static idCVar	m_smooth;
 	static idCVar	m_strafeSmooth;
@@ -599,6 +607,7 @@ idCVar idUsercmdGenLocal::in_toggleZoom( "in_toggleZoom", "0", CVAR_SYSTEM | CVA
 idCVar idUsercmdGenLocal::sensitivity( "sensitivity", "5", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "mouse view sensitivity" );
 idCVar idUsercmdGenLocal::m_pitch( "m_pitch", "0.022", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "mouse pitch scale" );
 idCVar idUsercmdGenLocal::m_yaw( "m_yaw", "0.022", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "mouse yaw scale" );
+idCVar idUsercmdGenLocal::m_invertLook( "m_invertLook", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER, "invert mouse look axes: 0 = off, 1 = vertical (pitch), 2 = horizontal (yaw), 3 = both", 0, 3, idCmdSystem::ArgCompletion_Integer<0,3> );
 idCVar idUsercmdGenLocal::m_strafeScale( "m_strafeScale", "6.25", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "mouse strafe movement scale" );
 idCVar idUsercmdGenLocal::m_smooth( "m_smooth", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER, "number of samples blended for mouse viewing", 1, 8, idCmdSystem::ArgCompletion_Integer<1,8> );
 idCVar idUsercmdGenLocal::m_strafeSmooth( "m_strafeSmooth", "4", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER, "number of samples blended for mouse moving", 1, 8, idCmdSystem::ArgCompletion_Integer<1,8> );
@@ -1185,14 +1194,18 @@ void idUsercmdGenLocal::MouseMove( void ) {
 		}
 	}
 
+	const int invertLookMask = m_invertLook.GetInteger();
+	const float yawInvertSign = ( invertLookMask & 2 ) != 0 ? -1.0f : 1.0f;
+	const float pitchInvertSign = ( invertLookMask & 1 ) != 0 ? -1.0f : 1.0f;
+
 	if ( !ButtonState( UB_STRAFE ) ) {
-		viewangles[YAW] -= m_yaw.GetFloat() * mouseAxisScale * mx;
+		viewangles[YAW] -= m_yaw.GetFloat() * yawInvertSign * mouseAxisScale * mx;
 	} else {
 		cmd.rightmove = idMath::ClampChar( (int)(cmd.rightmove + strafeMx) );
 	}
 
 	if ( !ButtonState( UB_STRAFE ) && ( cmd.buttons & BUTTON_MLOOK ) ) {
-		viewangles[PITCH] += m_pitch.GetFloat() * mouseAxisScale * my;
+		viewangles[PITCH] += m_pitch.GetFloat() * pitchInvertSign * mouseAxisScale * my;
 	} else {
 		cmd.forwardmove = idMath::ClampChar( (int)(cmd.forwardmove - strafeMy) );
 	}
@@ -1549,7 +1562,7 @@ void idUsercmdGenLocal::MakeCurrent( void ) {
 	int		i;
 
 	oldAngles = viewangles;
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	const openq4::touch::Motion touch = touchMotion.Take();
 #ifndef OPENQ4_SIGMATOUCH
 	SetTouchButtons( touch.buttons );
@@ -1564,7 +1577,7 @@ void idUsercmdGenLocal::MakeCurrent( void ) {
 		(void)Sys_GetGyroLook( droppedYaw, droppedPitch, true );
 	}
 	if ( !Inhibited() ) {
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 		if ( touch.impulse >= 0 ) TriggerImpulse( touch.impulse );
 #endif
 		// update toggled key states
@@ -1591,7 +1604,7 @@ void idUsercmdGenLocal::MakeCurrent( void ) {
 
 		// gyro aim, in its own units
 		GyroMove();
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 		cmd.rightmove = idMath::ClampChar( cmd.rightmove + idMath::FtoiFast( touch.side * 127.0f ) );
 		cmd.forwardmove = idMath::ClampChar( cmd.forwardmove + idMath::FtoiFast( touch.forward * 127.0f ) );
 		const float touchZoomScale = GetZoomLookSensitivityScale();
@@ -1623,7 +1636,7 @@ void idUsercmdGenLocal::MakeCurrent( void ) {
 	} else {
 		mouseDx = 0;
 		mouseDy = 0;
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 		touchMotion.Block();
 #endif
 	}
@@ -1684,7 +1697,7 @@ idUsercmdGenLocal::Init
 static void Usercmd_TouchTap_f( const idCmdArgs &args );
 
 void idUsercmdGenLocal::Init( void ) {
-	mainThreadId = std::this_thread::get_id();
+	mainThreadId.store( std::this_thread::get_id(), std::memory_order_release );
 	MigrateLegacyRunDefaults();
 	toggled_run.on = in_alwaysRun.GetBool();
 	if ( cvarSystem != NULL ) {
@@ -1751,7 +1764,7 @@ idUsercmdGenLocal::Clear
 ================
 */
 void idUsercmdGenLocal::Clear( void ) {
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	touchMotion.Block();
 #endif
 	// clears all key states 
@@ -2180,7 +2193,7 @@ void idUsercmdGenLocal::Joystick( void ) {
 }
 
 void idUsercmdGenLocal::RetainedInputChanged() {
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	touchMotion.Block();
 #endif
 	for ( int key = 0; key < K_LAST_KEY; ++key )
@@ -2269,7 +2282,7 @@ void idUsercmdGenLocal::NativeInputSource(std::uint64_t route,std::uint64_t wind
     if(down){if(vacant)*vacant={route,window,device,source,key,true};else nativeSourceExhausted=true;}
 }
 void idUsercmdGenLocal::NativeInputChanged() noexcept {
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
     touchMotion.Block();
 #endif
     if(NativeInput_Inhibited()) {
@@ -2341,7 +2354,7 @@ bool idUsercmdGenLocal::GetPresentationViewAngles( float &yaw, float &pitch ) {
 	if ( !in_presentationView.GetBool() || !initialized || Inhibited() ) {
 		return false;
 	}
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 	// touch look arrives as a per-usercmd delta with no continuous sample
 	return false;
 #else
@@ -2400,10 +2413,13 @@ bool idUsercmdGenLocal::GetPresentationViewAngles( float &yaw, float &pitch ) {
 		float strafeMy = 0.0f;
 		const float mouseAxisScale = NormalizeMouseDeltasForCpi( mx, my, strafeMx, strafeMy );
 		const float mouseSensitivity = CalculateMouseSensitivity( mx, my, NULL, NULL ) * GetZoomLookSensitivityScale();
+		const int invertLookMask = m_invertLook.GetInteger();
+		const float yawInvertSign = ( invertLookMask & 2 ) != 0 ? -1.0f : 1.0f;
+		const float pitchInvertSign = ( invertLookMask & 1 ) != 0 ? -1.0f : 1.0f;
 		if ( !strafe ) {
-			yaw -= m_yaw.GetFloat() * mouseAxisScale * mx * mouseSensitivity;
+			yaw -= m_yaw.GetFloat() * yawInvertSign * mouseAxisScale * mx * mouseSensitivity;
 			if ( mouseLook ) {
-				pitch += m_pitch.GetFloat() * mouseAxisScale * my * mouseSensitivity;
+				pitch += m_pitch.GetFloat() * pitchInvertSign * mouseAxisScale * my * mouseSensitivity;
 			}
 		}
 	}
@@ -2595,14 +2611,15 @@ static void Usercmd_TouchTap_f( const idCmdArgs &args ) {
 	Sys_SetTouchScreenTap( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ) );
 }
 
-#ifdef __ANDROID__
+#ifdef OPENQ4_HAS_TOUCH_MOTION
 /*
 ================
 Sys_SetUsercmdButton
 
 The touch controls have no key that could be rebound, so they name the action
-itself; this is what mobile/quake4_bridge.h's Quake4_PostButton reaches. Here
-rather than in sys/android because idUsercmdGenLocal never leaves this file.
+itself; this is shared between Android (mobile/quake4_bridge.h) and Apple
+mobile (mobile/apple/shell/). Here rather than in sys/ because
+idUsercmdGenLocal never leaves this file.
 ================
 */
 void Sys_SetUsercmdButton( int action, bool down ) {
@@ -2612,10 +2629,13 @@ void Sys_SetUsercmdButton( int action, bool down ) {
 }
 
 void idUsercmdGenLocal::SetTouchButtons( unsigned buttons ) {
-	static const int actions[QUAKE4_BTN_COUNT] = {
+	static const int actions[8] = {
 		UB_ATTACK, UB_ZOOM, UB_UP, UB_DOWN, UB_SPEED, UB_STRAFE, UB_WEAPONWHEEL, UB_SHOWSCORES
 	};
-	for ( int i = 0; i < QUAKE4_BTN_COUNT; ++i ) SetUsercmdButton( actions[i], ( buttons & ( 1u << i ) ) != 0 );
+#ifdef __ANDROID__
+	static_assert( QUAKE4_BTN_COUNT == 8, "Touch button count must match UsercmdGen actions" );
+#endif
+	for ( int i = 0; i < 8; ++i ) SetUsercmdButton( actions[i], ( buttons & ( 1u << i ) ) != 0 );
 }
 
 void idUsercmdGenLocal::ResetTouchMotion() {
@@ -2636,3 +2656,8 @@ void Sys_ResetTouchMotion() {
 	Sys_LeaveCriticalSection();
 }
 #endif
+
+bool UsercmdGen_AdoptMainThread( void ) {
+	localUsercmdGen.mainThreadId.store( std::this_thread::get_id(), std::memory_order_release );
+	return true;
+}

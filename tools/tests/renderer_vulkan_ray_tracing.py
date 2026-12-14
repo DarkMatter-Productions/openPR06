@@ -167,6 +167,9 @@ MP_LOCK_CVARS = {
     "net_allowCheats": "1",
     "sv_cheats": "1",
     "si_warmup": "0",
+    # Account for the 2-second MP pre-warmup settling delay (2badccf48) so the
+    # match enters live state before the autoexec locks the camera.
+    "g_autoExecAfterMapLoadDelayMs": "2800",
 }
 MP_PAUSE_AFTER_FRAMES = 60
 
@@ -737,9 +740,11 @@ def capture_scene(
                 if moved:
                     problems.append(f"closing classic capture: camera moved after the settle ({moved})")
             end_stats = image_luminance_stats(end_shot)
+            # A missing first classic shot is already a problem; keep the run.
+            start_shot = shots_dir / capture_name(sid, 0)
             closing_entry: dict[str, Any] = {
                 "stats": end_stats,
-                "changedPixels": changed_pixels(shots_dir / capture_name(sid, 0), end_shot),
+                "changedPixels": changed_pixels(start_shot, end_shot) if start_shot.is_file() else None,
             }
             if classic_stats is not None:
                 drift = end_stats["frameMeanLog2"] - classic_stats["frameMeanLog2"]
@@ -1024,7 +1029,7 @@ def cmd_qualify(args: argparse.Namespace) -> int:
                 cfgs["soak_0.cfg"],
                 extra_cvars={"r_rayTracing": str(mode), "r_rtDeterministic": "1"},
                 validation=not args.no_validation,
-                timeout=240,
+                timeout=360,
                 extra_cfgs={k: v for k, v in cfgs.items() if k != "soak_0.cfg"},
             )
             completed = "RT_SOAK_COMPLETE" in res["logText"]

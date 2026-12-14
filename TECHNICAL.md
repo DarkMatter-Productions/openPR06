@@ -110,7 +110,7 @@ openPR06 checks at startup that your PREY installation has the required official
 
 `fs_validateOfficialPaks 1` (the default, set at startup) enables these checks. The [official PK4 checksum reference](docs/dev/prey-rebase/official-pk4-checksums.md) lists the expected files.
 
-openPR06 also checks its own `basepr/pak0.pk4` and `pak1.pk4` against checksums built into the executable, and refuses to start if one is missing or modified. A dedicated server needs only `pak0.pk4`; `pak1.pk4` is client-only. A pack that passed is remembered in `generated/packs/verified.txt` under `fs_cachepath` and hashed again only after the file changes. `+set fs_cacheVerifiedPaks 0` hashes every pack at every launch. See [Content Pack Distribution](docs/dev/content-pack-distribution.md).
+openPR06 also checks its own `basepr/pak0.pk4` and `pak1.pk4` against checksums built into the executable, and refuses to start if one is missing or modified. A dedicated server needs only `pak0.pk4`; `pak1.pk4` is client-only. A pack that passed is remembered in `generated/packs/verified.txt` under `fs_cachepath` and hashed again only after the file changes. `+set fs_cacheVerifiedPaks 0` hashes every pack at every launch. See [Content Pack Distribution](docs/dev/content-pack-distribution.md) and [Runtime Pack Verification](docs/dev/runtime-pack-verification.md).
 
 ---
 
@@ -276,10 +276,14 @@ The registry and known-root candidates are written to the log, which helps when 
 
 - `fs_basepath` — PREY installation directory, the folder that contains `base/` (detected automatically).
 - `fs_homepath` — writable user directory.
-- `fs_savepath` — saves, configuration and logs (defaults to `fs_homepath`): `%LOCALAPPDATA%\openPR06` on Windows, `$XDG_DATA_HOME/openpr06` or `~/.local/share/openpr06` on Linux. Each game directory keeps its own folder here, so openPR06 uses `basepr`.
-- `fs_cachepath` — regenerable `generated/` caches (defaults to `fs_savepath`). Safe to delete.
+- `fs_savepath` — saves, configuration, demos, logs and crash dumps (defaults to `fs_homepath`): `%LOCALAPPDATA%\openPR06` on Windows, `$XDG_DATA_HOME/openpr06` or `~/.local/share/openpr06` on Linux. Each game directory keeps its own folder here, so openPR06 uses `basepr`.
+- `fs_cachepath` — regenerable image, shader and audio caches (`generated/`). On standard installs this defaults to the operating system cache root (`%LOCALAPPDATA%\openPR06\Cache` on Windows, `$XDG_CACHE_HOME/openpr06` / `~/.cache/openpr06` on Linux), in portable mode to `<install>/user/cache`, and when `+set fs_savepath` is passed on the command line it stays inside `fs_savepath`. Safe to delete.
+- `fs_screenshotPath` / `fs_videoPath` — interactive screenshot and video destinations (`system` default routes to the OS `Pictures/openPR06` and `Videos/openPR06` folders, or `user/screenshots` and `user/videos` in portable mode; `savepath` keeps them under `<fs_savepath>/<gamedir>/`; an absolute OS directory path routes them to a custom folder). Explicit CLI `+set fs_savepath` overrides keep `system` isolated inside `fs_savepath`.
+- `fs_portable` / `--portable` / `portable.txt` — enables portable mode when `portable.txt` exists beside the executable or `--portable` / `+set fs_portable 1` is passed, storing user data under `<exeDir>/user/` and caches under `<exeDir>/user/cache/` (`fs_portableActive` reports active state).
 - `fs_game` — active game directory (`basepr`, or a mod).
 - `fs_cdpath` — extra read-only search root, set at startup only; used for local `.install/` overlays, so launch from `.install/` when testing.
+
+Run `paths` in the console to print all active storage paths, or `openSaveFolder`, `openConfigFolder`, `openScreenshotsFolder`, `openVideosFolder`, `openDemosFolder`, `openLogsFolder` and `openCrashesFolder` to open them in the desktop file manager (suppressed on dedicated servers and SteamOS Gaming Mode).
 
 If your PREY installation is not found automatically, launch with:
 
@@ -293,7 +297,7 @@ Point it at the folder that contains `base/`, not at `base/` itself.
 
 ## Crash Reports
 
-On Windows, a crash writes `openpr06_crash_*.log` and `openpr06_crash_*.dmp` files to a `crashes/` folder beside the executable. Please attach both files when [reporting a crash](https://github.com/themuffinator/openPR06/issues). On Linux, a fatal signal prints the signal and the last renderer and game-module startup phases to the terminal and appends the same line to `logs/fatal.txt` under `fs_savepath/basepr/`. macOS isn't supported; if you build it anyway, follow the [macOS support-data guide](docs/user/macos-support-data.md).
+On Windows, a crash writes `openpr06_crash_*.log` and `openpr06_crash_*.dmp` files to `basepr/crashes/` inside your active `fs_savepath` (reachable via `openCrashesFolder`, with automatic fallback to `crashes/` beside the executable or `%TEMP%\openPR06_crashes` if startup has not initialized the save path yet or the install folder is read-only). Release packages include matching debug symbols, so please attach both files when [reporting a crash](https://github.com/themuffinator/openPR06/issues). On Linux, a fatal signal prints the signal and the last renderer and game-module startup phases to the terminal and appends the same line to `logs/fatal.txt` under `fs_savepath/basepr/`. macOS isn't supported; if you build it anyway, follow the [macOS support-data guide](docs/user/macos-support-data.md).
 
 <a id="debugging-and-local-validation"></a>
 

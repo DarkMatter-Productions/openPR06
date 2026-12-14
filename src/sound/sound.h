@@ -690,6 +690,18 @@ public:
 	// resident sample loops in OpenAL without main-thread service anyway.
 	virtual bool			StartLoadingMusic( const char* shaderName ) = 0;
 	virtual void			StopLoadingMusic() = 0;
+
+	// Unified per-resource residency accounting snapshot (CORE-13 / TOOL-06).
+	virtual void			GetResidencyStats( int64 *residentBytes, int64 *staticBytes, int64 *dynamicBytes,
+								int *residentCount, int *staticCount, int *dynamicCount, int64 *evictionCount ) const {
+		if ( residentBytes ) *residentBytes = 0;
+		if ( staticBytes ) *staticBytes = 0;
+		if ( dynamicBytes ) *dynamicBytes = 0;
+		if ( residentCount ) *residentCount = 0;
+		if ( staticCount ) *staticCount = 0;
+		if ( dynamicCount ) *dynamicCount = 0;
+		if ( evictionCount ) *evictionCount = 0;
+	}
 };
 
 extern idSoundSystem*	soundSystem;

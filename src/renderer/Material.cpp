@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "tr_local.h"
 #include "RendererResourceSettings.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <mutex>
 #include <unordered_map>
@@ -419,6 +420,9 @@ void idMaterial::CommonInit() {
 	constantRegisters = NULL;
 	numStages = 0;
 	numAmbientStages = 0;
+	cachedTexgen = TG_EXPLICIT;
+	dynamicRegisterMask[0] = 0;
+	dynamicRegisterMask[1] = 0;
 	hasCustomGLSLLightingStage = false;
 	hasInteractionProgramStage = false;
 	readsHighQualityHint = false;
@@ -570,6 +574,12 @@ const rvDeclMatType* idMaterial::GetMaterialType( idVec2& tc ) const {
 	return resolvedMaterialType != NULL ? resolvedMaterialType : materialType;
 }
 
+static std::atomic<uint32_t> g_materialDeclGeneration{ 1u };
+
+uint32_t R_MaterialDeclGeneration( void ) {
+	return g_materialDeclGeneration.load( std::memory_order_acquire );
+}
+
 /*
 ===============
 idMaterial::FreeData
@@ -578,6 +588,7 @@ idMaterial::FreeData
 void idMaterial::FreeData() {
 	if ( !R_ImagePolicyContentMutation() ) return;
 	R_RenderThread_Sync( "material teardown" );
+	g_materialDeclGeneration.fetch_add( 1u, std::memory_order_release );
 	if (R_ConsumedPolicyThread()) { consumedPolicy = {}; consumedParseRevision = R_ImagePolicyNewResourceIdentity(); }
 	int i;
 
@@ -620,6 +631,9 @@ void idMaterial::FreeData() {
 	MTAHeight = 0;
 	numStages = 0;
 	numAmbientStages = 0;
+	cachedTexgen = TG_EXPLICIT;
+	dynamicRegisterMask[0] = 0;
+	dynamicRegisterMask[1] = 0;
 	numOps = 0;
 	numRegisters = 0;
 	gui = NULL;
@@ -1493,6 +1507,33 @@ void idMaterial::ParseBlend( idLexer &src, shaderStage_t *stage ) {
 
 /*
 ================
+R_ReadProgramParmSeparator
+
+Reads what follows a vertexParm or fragmentParm value on its line. True for a
+comma: another value follows. Retail reads any other token and drops it, so
+it is not left for the stage parser to reject. A closing brace is the one
+token put back, since it ends a single-line stage.
+================
+*/
+static bool R_ReadProgramParmSeparator( idLexer &src, const char *parmName, int parm, const char *materialName ) {
+	idToken token;
+
+	if ( !src.ReadTokenOnLine( &token ) ) {
+		return false;
+	}
+	if ( !token.Icmp( "," ) ) {
+		return true;
+	}
+	if ( !token.Icmp( "}" ) ) {
+		src.UnreadToken( &token );
+	} else {
+		src.Warning( "ignoring '%s' after %s %d in material '%s'", token.c_str(), parmName, parm, materialName );
+	}
+	return false;
+}
+
+/*
+================
 idMaterial::ParseVertexParm
 
 If there is a single value, it will be repeated across all elements
@@ -1520,10 +1561,7 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->vertexParms[parm][0] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "vertexParm", parm, GetName() ) ) {
 		newStage->vertexParms[parm][1] =
 		newStage->vertexParms[parm][2] =
 		newStage->vertexParms[parm][3] = newStage->vertexParms[parm][0];
@@ -1532,10 +1570,7 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->vertexParms[parm][1] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "vertexParm", parm, GetName() ) ) {
 		newStage->vertexParms[parm][2] = GetExpressionConstant( 0 );
 		newStage->vertexParms[parm][3] = GetExpressionConstant( 1 );
 		return;
@@ -1543,10 +1578,7 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->vertexParms[parm][2] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "vertexParm", parm, GetName() ) ) {
 		newStage->vertexParms[parm][3] = GetExpressionConstant( 1 );
 		return;
 	}
@@ -1583,10 +1615,7 @@ void idMaterial::ParseFragmentParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->fragmentParms[parm][0] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "fragmentParm", parm, GetName() ) ) {
 		newStage->fragmentParms[parm][1] =
 		newStage->fragmentParms[parm][2] =
 		newStage->fragmentParms[parm][3] = newStage->fragmentParms[parm][0];
@@ -1595,10 +1624,7 @@ void idMaterial::ParseFragmentParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->fragmentParms[parm][1] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "fragmentParm", parm, GetName() ) ) {
 		newStage->fragmentParms[parm][2] = GetExpressionConstant( 0 );
 		newStage->fragmentParms[parm][3] = GetExpressionConstant( 1 );
 		return;
@@ -1606,10 +1632,7 @@ void idMaterial::ParseFragmentParm( idLexer &src, newShaderStage_t *newStage ) {
 
 	newStage->fragmentParms[parm][2] = ParseExpression( src );
 
-	if ( !src.ReadTokenOnLine( &token ) || token.Icmp( "," ) ) {
-		if ( token.Length() > 0 && token.Icmp( "," ) ) {
-			src.UnreadToken( &token );
-		}
+	if ( !R_ReadProgramParmSeparator( src, "fragmentParm", parm, GetName() ) ) {
 		newStage->fragmentParms[parm][3] = GetExpressionConstant( 1 );
 		return;
 	}
@@ -4491,9 +4514,11 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			trpDefault = TR_CLAMP;
 			continue;
 		}
-		// global alpha zero clamp
+		// global alpha zero clamp: retail and Doom 3 give the material-level
+		// keyword the opaque zero border; only the stage keyword is
+		// TR_CLAMP_TO_ZERO_ALPHA
 		else if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trpDefault = TR_CLAMP_TO_ZERO_ALPHA;
+			trpDefault = TR_CLAMP_TO_ZERO;
 			continue;
 		}
 		// global mirrored repeat
@@ -5069,11 +5094,14 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 	}
 
 	hasCustomGLSLLightingStage = false;
+	cachedTexgen = TG_EXPLICIT;
 	for ( i = 0 ; i < numStages ; i++ ) {
+		if ( cachedTexgen == TG_EXPLICIT && stages[i].texture.texgen != TG_EXPLICIT ) {
+			cachedTexgen = stages[i].texture.texgen;
+		}
 		const newShaderStage_t *newStage = stages[i].newStage;
 		if ( newStage != NULL && newStage->customLighting && newStage->glslProgram ) {
 			hasCustomGLSLLightingStage = true;
-			break;
 		}
 	}
 
@@ -5086,9 +5114,17 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		}
 	}
 
+	dynamicRegisterMask[0] = 0;
+	dynamicRegisterMask[1] = 0;
 	if ( numOps ) {
 		ops = (expOp_t *)R_StaticAlloc( numOps * sizeof( ops[0] ) );
 		memcpy( ops, pd->shaderOps, numOps * sizeof( ops[0] ) );
+		for ( i = 0 ; i < numOps ; i++ ) {
+			const int dest = ops[i].c;
+			if ( dest >= 0 && dest < 128 ) {
+				dynamicRegisterMask[dest >> 6] |= ( 1ull << ( dest & 63 ) );
+			}
+		}
 	}
 
 	if ( numRegisters ) {
@@ -5588,23 +5624,6 @@ void idMaterial::EvaluateStageRegisters( int stageIndex, float *registers,
 
 /*
 =============
-idMaterial::Texgen
-=============
-*/
-texgen_t idMaterial::Texgen() const {
-	if ( stages ) {
-		for ( int i = 0; i < numStages; i++ ) {
-			if ( stages[ i ].texture.texgen != TG_EXPLICIT ) {
-				return stages[ i ].texture.texgen;
-			}
-		}
-	}
-	
-	return TG_EXPLICIT;
-}
-
-/*
-=============
 idMaterial::HasTexgen
 =============
 */
@@ -5760,8 +5779,14 @@ bool idMaterial::GetConstantRegisterValue( int registerIndex, float &value ) con
 	// Expression folding already turns constant arithmetic into literals.
 	// A destination of a remaining operation must be evaluated for the view;
 	// reading its parse-time value would incorrectly admit dynamic colors.
-	for ( int i = 0; i < numOps; ++i ) {
-		if ( ops[i].c == registerIndex ) { return false; }
+	if ( registerIndex < 128 ) {
+		if ( ( dynamicRegisterMask[registerIndex >> 6] & ( 1ull << ( registerIndex & 63 ) ) ) != 0 ) {
+			return false;
+		}
+	} else {
+		for ( int i = 0; i < numOps; ++i ) {
+			if ( ops[i].c == registerIndex ) { return false; }
+		}
 	}
 	value = expressionRegisters[registerIndex];
 	return true;
@@ -5946,6 +5971,25 @@ bool idMaterial::SetDefaultText( void ) {
 		// The menus' pointer (src/ui/PointerCursor.cpp): a premultiplied RGBA8
 		// picture drawn texel for pixel at whole pixels.
 		SetText(va("material %s { sort gui twoSided { blend gl_one, gl_one_minus_src_alpha vertexColor nopicmip linear clamp map _retainedPointerImage%s } }",GetName(),slot));
+		return true;
+	}
+	if ( idStr::Icmp(GetName(),"_retainedBlur/death") == 0 || idStr::Icmp(GetName(),"_retainedBlur/deathWindow") == 0 ) {
+		// Retained death optics: opaque, over the scratch target's copy of the
+		// view or, where the view is the whole window, the window capture.
+		// parm0..3 carry grade, trauma, tunnel and pulse; tangent/bitangent
+		// carry precomputed metrics, focal UV, Strogg flag and 2D defocus scale.
+		SetText(va("material %s { sort gui twoSided { blend gl_one, gl_zero glslProgram glsl/retained_death.glsl "
+			"shaderParm death parm0, parm1, parm2, parm3 shaderTexture Source linear clamp nopicmip %s } }",
+			GetName(),idStr::Icmp(GetName(),"_retainedBlur/deathWindow") == 0 ? "_retainedBackdrop" : "_retainedBlurScratch"));
+		return true;
+	}
+	if ( idStr::Icmp(GetName(),"_retainedBlur/wake") == 0 || idStr::Icmp(GetName(),"_retainedBlur/wakeWindow") == 0 ) {
+		// Retained wake / consciousness optics: single-pass curved eyelids,
+		// concussive defocus, binocular convergence drift and warm bloom.
+		// parm0..3 carry focus, lids, drift and warmth; tangent carries metrics.
+		SetText(va("material %s { sort gui twoSided { blend gl_one, gl_zero glslProgram glsl/retained_wake.glsl "
+			"shaderParm wake parm0, parm1, parm2, parm3 shaderTexture Source linear clamp nopicmip %s } }",
+			GetName(),idStr::Icmp(GetName(),"_retainedBlur/wakeWindow") == 0 ? "_retainedBackdrop" : "_retainedBlurScratch"));
 		return true;
 	}
 	if ( idStr::Icmp(GetName(),"_retainedSolid") == 0 ) {

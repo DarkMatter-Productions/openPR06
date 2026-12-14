@@ -751,6 +751,8 @@ public:
 	virtual bool			StartLoadingMusic( const char* shaderName );
 	virtual void			StopLoadingMusic();
 	float					LoadingMusicGain() const;
+	virtual void			GetResidencyStats( int64 *residentBytes, int64 *staticBytes, int64 *dynamicBytes,
+								int *residentCount, int *staticCount, int *dynamicCount, int64 *evictionCount ) const;
 
 	//-------------------------
 
@@ -837,6 +839,7 @@ public:
 	bool						needsRestart;
 
 	bool						insideLevelLoad;
+	int64						residencyEvictionCount = 0;
 	// samples whose PCM is decoding on a job worker (LoadResourceAsync), or whose
 	// streamed envelope is (LoadSampleOutsideLevelLoad)
 	idList<idSoundSample*>		decodingSamples;

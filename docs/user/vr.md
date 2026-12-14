@@ -160,7 +160,8 @@ naturally, nudge it relative to the controller:
 | `vr_weaponOffsetX` | 0 | along the controller's aim, in game units |
 | `vr_weaponOffsetY` | 0 | to the controller's left |
 | `vr_weaponOffsetZ` | 0 | up |
-| `vr_weaponPitch` | 0 | tilt in degrees; positive tilts down |
+| `vr_weaponPitch` | 0 | **Weapon Aim Pitch**: tilts hand-aimed weapons, shots, laser sight and menu pointer in degrees (-45 to 45); positive tilts down |
+| `vr_weaponYaw` | 0 | **Weapon Aim Yaw**: turns hand-aimed weapons, shots, laser sight and menu pointer in degrees (-30 to 30); positive turns left |
 
 Aiming with your head (`vr_aimMode 0`), the gun stays ahead of your eyes as on
 the desktop.
@@ -224,7 +225,7 @@ height and the size of your play area.
 | `vr_renderScale` | 1.0 | multiplies the headset's recommended resolution (0.5-2.0; apply with `vr_restart`) |
 | `vr_worldScale` | 39.37 | game units per metre; lower makes the world feel bigger |
 | `vr_hudDistance` | 1.4 | HUD distance in metres |
-| `vr_hudWidth` | 1.2 | HUD width in metres |
+| `vr_hudWidth` | 2.0 | **VR HUD Size**: width in metres of the floating VR HUD layer (0.8-3.0 in the settings, up to 4.0 in the console); a saved 1.2 is upgraded to 2.0 once |
 | `vr_hudHeightOffset` | -0.1 | HUD height relative to your eyes, in metres, when you aim with the controller (head aiming centres the HUD so its crosshair lines up) |
 | `vr_screenDistance` | 2.5 | menu and cinematic screen distance in metres |
 | `vr_screenWidth` | 3.0 | menu and cinematic screen width in metres |
@@ -251,6 +252,16 @@ Your aim reaches the server the same way a mouse's does, so a VR player can
 join an openPR06 server without anything extra on the server. The server can't
 see your hand, so it fires your shots from your view, as on the desktop; only
 your own game draws them leaving the gun in your hand.
+
+## Separate VR settings profile
+
+By default (`vr_separateConfig 1`), openPR06 keeps your VR graphics, renderer, headset audio device, comfort and controller settings separate from your desktop setup, so switching between monitor play and a headset does not clobber either configuration.
+
+- **Shared base (`openPR06Config.cfg`)** keeps everything that belongs to both modes: language, player name and multiplayer preferences, subtitles, save and screenshot folders, `vr_*` options, keyboard and mouse bindings, and your flatscreen baseline.
+- **VR overlay (`openQ4_vr.cfg`)** sits beside it and stores only VR-scoped settings: graphics and performance preset options, renderer backend and device (`r_renderApi`, `r_renderDevice`), headset audio output (`s_deviceName`, `s_openALHRTF`), comfort and HUD tweaks, and `JOY1` to `JOY32` controller bindings.
+- **First-time VR safe defaults:** the first time VR starts with no VR overlay yet, openPR06 starts from your desktop baseline and turns off screen shake, view kick, CRT, stereoscopic 3D, motion blur, ray tracing and HDR output inside VR, leaving your desktop config untouched. Command-line `+set` overrides still take precedence.
+- **Optional `autoexec_vr.cfg`:** place one beside `openPR06Config.cfg` to run extra console commands whenever a VR session begins.
+- **Profile tools:** the `vr_profile` console command takes `status`, `copy` (copy the desktop baseline into the VR overlay), `reset` (reset the overlay to safe VR defaults) or `simulate <0|1>` (test the VR profile on the desktop). Set `vr_separateConfig 0` to share a single config across both modes.
 
 ## Troubleshooting
 

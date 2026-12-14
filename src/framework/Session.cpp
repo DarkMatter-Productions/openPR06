@@ -65,12 +65,22 @@ If you have questions concerning this license or the applicable additional terms
 #include "LoadingPresentation.h"
 #include "SaveGameTransaction.h"
 #include "VideoCapture.h"
+#include "UserStorage.h"
 #include <filesystem>
 #if defined( USE_SDL3 )
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_error.h>
 #endif
 #include "ParallelJobSystem.h"
+#if defined( __APPLE__ )
+#include <TargetConditionals.h>
+#endif
+
+#if defined( __APPLE__ ) && TARGET_OS_IPHONE
+// Optional shell callback (mobile/apple/shell/openq4_apple_touch.m), called on
+// the engine thread once a map has loaded.
+extern "C" __attribute__((weak)) void OpenQ4_Apple_OnMapLoaded( void );
+#endif
 
 struct sessionSaveStorageJob_t;
 struct sessionSavePreviewJob_t;
@@ -599,13 +609,19 @@ static const char *Session_GetSaveGameWireABI( void ) {
 // dedicated builds compile the commit operations but never call them.
 static inline bool Session_MoveSaveFileDurably( const std::string &from, const std::string &to,
 	std::string &durabilityUnconfirmed, std::string &error ) {
-	// fs_savepath may be relative to the working directory.
+	// fs_savepath may be relative to the working directory. OS paths are narrow
+	// native text (the ANSI code page on Windows), as the narrow path
+	// constructor and string() read and write them; a path they cannot convert
+	// goes through unchanged and the durable move rejects it.
 	const auto native = []( const std::string &path ) {
-		std::error_code code;
-		const auto absolute = std::filesystem::absolute( std::filesystem::u8path( path ), code );
-		if ( code ) return path;
-		const auto bytes = absolute.lexically_normal().u8string();
-		return std::string( reinterpret_cast<const char *>( bytes.data() ), bytes.size() );
+		try {
+			std::error_code code;
+			const auto absolute = std::filesystem::absolute( std::filesystem::path( path ), code );
+			if ( code ) return path;
+			return absolute.lexically_normal().string();
+		} catch ( const std::exception & ) {
+			return path;
+		}
 	};
 	bool moved = false;
 	if ( openq4::DurableMoveExact( native( from ), native( to ), moved, error ) ) return true;
@@ -1317,11 +1333,90 @@ static bool Session_ValidateStagedSavePreview( const idStr &previewPath ) {
 
 	unsigned char header[18];
 	const int bytesRead = file->Read( header, static_cast<int>( sizeof( header ) ) );
-	fileSystem->CloseFile( file );
 	if ( bytesRead != static_cast<int>( sizeof( header ) ) ) {
-		common->Warning( "Staged save preview '%s' is truncated while reading TGA header", previewPath.c_str() );
+		fileSystem->CloseFile( file );
+		common->Warning( "Staged save preview '%s' is truncated while reading header", previewPath.c_str() );
 		return false;
 	}
+
+	if ( header[0] == 0xFF && header[1] == 0xD8 ) {
+		idTempArray<unsigned char> buffer( static_cast<unsigned int>( len ) );
+		memcpy( buffer.Ptr(), header, sizeof( header ) );
+		const int remaining = len - static_cast<int>( sizeof( header ) );
+		const int tailRead = remaining > 0 ? file->Read( buffer.Ptr() + sizeof( header ), remaining ) : 0;
+		fileSystem->CloseFile( file );
+		if ( tailRead != remaining ) {
+			common->Warning( "Staged save preview '%s' is truncated while reading JPEG data", previewPath.c_str() );
+			return false;
+		}
+		const unsigned char *data = buffer.Ptr();
+		const size_t size = static_cast<size_t>( len );
+		if ( data[size - 2] != 0xFF || data[size - 1] != 0xD9 ) {
+			common->Warning( "Staged save preview '%s' is missing JPEG end-of-image marker", previewPath.c_str() );
+			return false;
+		}
+		bool sawSof = false;
+		bool sawSos = false;
+		int width = 0;
+		int height = 0;
+		size_t pos = 2;
+		while ( pos + 1 < size ) {
+			while ( pos < size && data[pos] != 0xFF ) {
+				++pos;
+			}
+			while ( pos < size && data[pos] == 0xFF ) {
+				++pos;
+			}
+			if ( pos >= size ) {
+				break;
+			}
+			const unsigned char marker = data[pos++];
+			if ( marker == 0xD9 ) {
+				break;
+			}
+			if ( marker == 0xDA ) {
+				sawSos = true;
+				break;
+			}
+			if ( marker == 0x01 || ( marker >= 0xD0 && marker <= 0xD8 ) ) {
+				continue;
+			}
+			if ( pos + 2 > size ) {
+				sawSof = false;
+				break;
+			}
+			const size_t segLen = ( static_cast<size_t>( data[pos] ) << 8 ) | static_cast<size_t>( data[pos + 1] );
+			if ( segLen < 2 || pos + segLen > size ) {
+				sawSof = false;
+				break;
+			}
+			if ( marker == 0xC0 || marker == 0xC2 ) {
+				if ( segLen < 8 ) {
+					sawSof = false;
+					break;
+				}
+				const int precision = data[pos + 2];
+				height = ( static_cast<int>( data[pos + 3] ) << 8 ) | static_cast<int>( data[pos + 4] );
+				width = ( static_cast<int>( data[pos + 5] ) << 8 ) | static_cast<int>( data[pos + 6] );
+				const int components = data[pos + 7];
+				if ( precision != 8 || ( components != 1 && components != 3 ) ||
+						width <= 0 || height <= 0 || width > 8192 || height > 8192 ) {
+					common->Warning( "Staged save preview '%s' has invalid JPEG frame %dx%d (%d-bit, %d ch)",
+						previewPath.c_str(), width, height, precision, components );
+					return false;
+				}
+				sawSof = true;
+			}
+			pos += segLen;
+		}
+		if ( !sawSof || !sawSos ) {
+			common->Warning( "Staged save preview '%s' has malformed JPEG structure", previewPath.c_str() );
+			return false;
+		}
+		return true;
+	}
+
+	fileSystem->CloseFile( file );
 
 	const int imageType = header[2];
 	const int width = header[12] | ( header[13] << 8 );
@@ -4663,6 +4758,10 @@ void idSessionLocal::Clear() {
 	retainedNoticesDirty = false;
 	retainedNoticesGui = NULL;
 	retainedNoticeGamepad.Clear();
+	guiCaptureNotice = NULL;
+	captureNoticeText.Clear();
+	captureNoticeShownAt = -1;
+	captureNoticeLeavingAt = -1;
 	retainedDemoRows.Clear();
 	retainedDemoFirst = 0;
 	retainedDemoSelected = -1;
@@ -5281,26 +5380,77 @@ void idSessionLocal::StartWipe( const char *_wipeMaterial, bool hold ) {
 ================
 idSessionLocal::WarmFirstGameFrame
 
-Draws the player's view once into a capture, as a save preview does, while the
-loading screen still owns the screen: nothing is presented, and the next
-loading frame draws over it. Single player only; a network client has no
-snapshot to draw yet.
+Draws one view into a capture, as a save preview does, while the loading screen
+still owns the screen: nothing is presented, and the next loading frame draws
+over it. Single player draws the player's view through game->Draw(0).
+Multiplayer warms the loaded render world directly with a synthetic camera
+inside a valid portal area so render targets, shader/pipeline caches, and
+static GPU buffers warm before the first server snapshot arrives.
 ================
 */
 int idSessionLocal::WarmFirstGameFrame() {
 #ifdef ID_DEDICATED
 	return 0;
 #else
-	if ( IsDedicatedServer() || !com_loadingWarmFirstFrame.GetBool() || idAsyncNetwork::IsActive() || IsMultiplayer() ||
+	if ( IsDedicatedServer() || !com_loadingWarmFirstFrame.GetBool() ||
 			readDemo || timeDemo != TD_NO || com_skipGameDraw.GetBool() || renderSystem == NULL || !renderSystem->IsOpenGLRunning() ) {
+		return 0;
+	}
+	const bool multiplayerWarm = idAsyncNetwork::IsActive() || IsMultiplayer();
+	if ( multiplayerWarm && ( rw == NULL || rw->NumAreas() <= 0 ) ) {
 		return 0;
 	}
 	const int start = Sys_Milliseconds();
 	{
 		sessionCaptureDrawGuard_t warmDraw( *this );
-		sessionRenderCropGuard_t warmCrop( renderSystem->GetScreenWidth(), renderSystem->GetScreenHeight() );
-		common->SetRenderableGameFrame( true );
-		game->Draw( 0 );
+		const int screenW = renderSystem->GetScreenWidth();
+		const int screenH = renderSystem->GetScreenHeight();
+		sessionRenderCropGuard_t warmCrop( screenW, screenH );
+		if ( !multiplayerWarm ) {
+			common->SetRenderableGameFrame( true );
+			game->Draw( 0 );
+		} else {
+			renderView_t warmView;
+			memset( &warmView, 0, sizeof( warmView ) );
+			warmView.x = 0;
+			warmView.y = 0;
+			warmView.width = SCREEN_WIDTH;
+			warmView.height = SCREEN_HEIGHT;
+			warmView.fov_x = 90.0f;
+			warmView.fov_y = 60.0f;
+			warmView.viewaxis.Identity();
+			warmView.vieworg.Zero();
+			warmView.time = 0;
+			warmView.shaderParms[0] = 1.0f;
+			warmView.shaderParms[1] = 1.0f;
+			warmView.shaderParms[2] = 1.0f;
+			warmView.shaderParms[3] = 1.0f;
+			if ( rw->PointInArea( warmView.vieworg ) < 0 ) {
+				const int numAreas = rw->NumAreas();
+				for ( int area = 0; area < numAreas; area++ ) {
+					if ( rw->NumPortalsInArea( area ) > 0 ) {
+						const exitPortal_t portal = rw->GetPortal( area, 0 );
+						if ( portal.w != NULL && portal.w->GetNumPoints() > 0 ) {
+							const idVec3 center = portal.w->GetCenter();
+							idPlane portalPlane;
+							portal.w->GetPlane( portalPlane );
+							const idVec3 normal = portalPlane.Normal();
+							const idVec3 posA = center + normal * 8.0f;
+							const idVec3 posB = center - normal * 8.0f;
+							if ( rw->PointInArea( posA ) >= 0 ) {
+								warmView.vieworg = posA;
+								break;
+							}
+							if ( rw->PointInArea( posB ) >= 0 ) {
+								warmView.vieworg = posB;
+								break;
+							}
+						}
+					}
+				}
+			}
+			rw->RenderScene( &warmView );
+		}
 		// Runs the queued view through the back end without a present.
 		renderSystem->CaptureRenderToImage( "_scratch" );
 	}
@@ -5894,12 +6044,40 @@ static void Session_SummaryChat_f( const idCmdArgs &args ) {
 		sessLocal.PublishRetainedSummaryChat();
 	} else if ( !idStr::Icmp( args.Argv( 1 ), "caret" ) && args.Argc() == 3 ) {
 		sessLocal.BeginRetainedSummaryChat( false );
-		sessLocal.retainedSummaryCaret = atoi( args.Argv( 2 ) );
+		const idStr current = summary->State().GetString( "chattext" );
+		int caret = idMath::ClampInt( 0, current.Length(), atoi( args.Argv( 2 ) ) );
+		while ( caret > 0 && caret < current.Length() && ( static_cast<unsigned char>( current[ caret ] ) & 0xc0 ) == 0x80 ) {
+			caret--;
+		}
+		sessLocal.retainedSummaryCaret = caret;
 		sessLocal.PublishRetainedSummaryChat();
 	} else {
 		sessLocal.BeginRetainedSummaryChat( false );
-		idStr text = args.Args( 1, -1 );
-		text = text.Left( idSessionLocal::RETAINED_SUMMARY_CHAT_LIMIT );
+		const idStr raw = args.Args( 1, -1 );
+		idStr text;
+		for ( int i = 0; i < raw.Length(); ) {
+			const unsigned char b = static_cast<unsigned char>( raw[ i ] );
+			int len = 1;
+			if ( b < 0x80 ) {
+				len = 1;
+			} else if ( ( b & 0xe0 ) == 0xc0 && i + 1 < raw.Length() && ( static_cast<unsigned char>( raw[ i + 1 ] ) & 0xc0 ) == 0x80 ) {
+				len = 2;
+			} else if ( ( b & 0xf0 ) == 0xe0 && i + 2 < raw.Length() && ( static_cast<unsigned char>( raw[ i + 1 ] ) & 0xc0 ) == 0x80 &&
+				( static_cast<unsigned char>( raw[ i + 2 ] ) & 0xc0 ) == 0x80 ) {
+				len = 3;
+			} else if ( ( b & 0xf8 ) == 0xf0 && i + 3 < raw.Length() && ( static_cast<unsigned char>( raw[ i + 1 ] ) & 0xc0 ) == 0x80 &&
+				( static_cast<unsigned char>( raw[ i + 2 ] ) & 0xc0 ) == 0x80 && ( static_cast<unsigned char>( raw[ i + 3 ] ) & 0xc0 ) == 0x80 ) {
+				len = 4;
+			} else {
+				i++;
+				continue;
+			}
+			if ( text.Length() + len > idSessionLocal::RETAINED_SUMMARY_CHAT_LIMIT ) {
+				break;
+			}
+			text.Append( raw.c_str() + i, len );
+			i += len;
+		}
 		summary->SetStateString( "chattext", text.c_str() );
 		sessLocal.retainedSummaryCaret = text.Length();
 		sessLocal.PublishRetainedSummaryChat();
@@ -6101,7 +6279,11 @@ static void Session_TimeDemo_f( const idCmdArgs &args ) {
 		// openQ4 MP-22: a multi-view demo, a recording of one player's view or a
 		// Quake 4 1.4.2 network demo times as well
 		if ( idStr( args.Argv( 1 ) ).CheckExtension( ".mvd" ) || openq4_retail::IsRetailNetDemoName( args.Argv( 1 ) ) ) {
-			idAsyncNetwork::multiViewDemo.StartTimeDemo( args.Argv( 1 ), false );
+			// openQ4 MP-26: under the campaign it was recorded with
+			bool refused = false;
+			if ( !idMultiViewDemo::PrepareRecordedCampaign( args, args.Argv( 1 ), refused ) ) {
+				idAsyncNetwork::multiViewDemo.StartTimeDemo( args.Argv( 1 ), false );
+			}
 			return;
 		}
 		sessLocal.TimeRenderDemo( va( "demos/%s", args.Argv(1) ), ( args.Argc() > 2 ) );
@@ -6116,7 +6298,11 @@ Session_TimeDemoQuit_f
 static void Session_TimeDemoQuit_f( const idCmdArgs &args ) {
 	if ( args.Argc() >= 2 && ( idStr( args.Argv( 1 ) ).CheckExtension( ".mvd" ) ||
 			openq4_retail::IsRetailNetDemoName( args.Argv( 1 ) ) ) ) {
-		idAsyncNetwork::multiViewDemo.StartTimeDemo( args.Argv( 1 ), true );
+		// openQ4 MP-26: under the campaign it was recorded with
+		bool refused = false;
+		if ( !idMultiViewDemo::PrepareRecordedCampaign( args, args.Argv( 1 ), refused ) ) {
+			idAsyncNetwork::multiViewDemo.StartTimeDemo( args.Argv( 1 ), true );
+		}
 		return;
 	}
 	sessLocal.TimeRenderDemo( va( "demos/%s", args.Argv(1) ) );
@@ -7795,6 +7981,82 @@ idStr Session_RetainedPlayerText( const char *text, int maxBytes, int maxLines )
 	return out;
 }
 
+idStr Session_RetainedColoredText( const char *text, int maxBytes, int maxLines ) {
+	idStr colored = text != NULL ? text : "";
+	colored.RemoveEscapes( S_ESCAPE_ICON | S_ESCAPE_COMMAND );
+	idStr out;
+	int lines = 1;
+	bool lineStart = true;
+	for ( int i = 0; i < colored.Length(); i++ ) {
+		if ( colored[ i ] == '^' ) {
+			int escType = 0;
+			const int escLen = idStr::IsEscape( colored.c_str() + i, &escType );
+			if ( escLen > 0 ) {
+				if ( ( escType & ( S_ESCAPE_COLOR | S_ESCAPE_COLORINDEX ) ) != 0 ) {
+					if ( out.Length() + escLen > maxBytes ) {
+						break;
+					}
+					out.Append( colored.c_str() + i, escLen );
+				}
+				i += escLen - 1;
+				continue;
+			}
+		}
+		const unsigned char c = static_cast<unsigned char>( colored[ i ] );
+		if ( c == '\n' || c == '\t' ) {
+			const char last = out.Length() > 0 ? out[ out.Length() - 1 ] : '\n';
+			if ( c != '\t' && lines < maxLines && !lineStart ) {
+				if ( out.Length() + 1 > maxBytes ) {
+					break;
+				}
+				lines++;
+				out += '\n';
+				lineStart = true;
+			} else if ( !lineStart && last != ' ' && out.Length() < maxBytes ) {
+				out += ' ';
+			}
+			continue;
+		}
+		if ( c < 0x20 || c == 0x7f || ( c >= 0x80 && c < 0xc0 ) || c >= 0xf8 ||
+			( c == ' ' && lineStart ) ) {
+			continue;
+		}
+		const int length = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
+		bool whole = i + length <= colored.Length();
+		for ( int byte = 1; whole && byte < length; byte++ ) {
+			whole = ( static_cast<unsigned char>( colored[ i + byte ] ) & 0xc0 ) == 0x80;
+		}
+		if ( !whole ) {
+			continue;
+		}
+		if ( out.Length() + length > maxBytes ) {
+			break;
+		}
+		out.Append( colored.c_str() + i, length );
+		lineStart = false;
+		i += length - 1;
+	}
+	while ( out.Length() > 0 && ( out[ out.Length() - 1 ] == '\n' || out[ out.Length() - 1 ] == ' ' ) ) {
+		out.CapLength( out.Length() - 1 );
+	}
+	idStr visible = out;
+	visible.RemoveEscapes();
+	bool anyVisible = false;
+	for ( int i = 0; i < visible.Length(); i++ ) {
+		if ( visible[ i ] != ' ' && visible[ i ] != '\n' ) {
+			anyVisible = true;
+			break;
+		}
+	}
+	if ( !anyVisible ) {
+		return "";
+	}
+	if ( idStr::Icmpn( visible.c_str(), "#str_", 5 ) == 0 ) {
+		out.Insert( ' ', 0 );
+	}
+	return out;
+}
+
 // The loading server card's rows: six names per list, then "+N more".
 static const int RETAINED_ROSTER_ROWS = 7;
 
@@ -7806,7 +8068,7 @@ void idSessionLocal::ClearRetainedLoadingRoster() {
 
 void idSessionLocal::NoteRetainedLoadingPlayer( const idDict &userInfo ) {
 	retainedRosterKnown = true;
-	const idStr name = Session_RetainedPlayerText( userInfo.GetString( "ui_name" ), 48, 1 );
+	const idStr name = Session_RetainedColoredText( userInfo.GetString( "ui_name" ), 48, 1 );
 	if ( retainedRosterCount >= RETAINED_ROSTER_SLOTS || name.Length() == 0 ) {
 		return;
 	}
@@ -7828,7 +8090,7 @@ void idSessionLocal::NoteRetainedLoadingConnecting( int count ) {
 void idSessionLocal::PublishRetainedLoadingServer( const idDict &serverInfo ) {
 	static const char *const queried[] = { "si_gameType", "si_fragLimit", "si_captureLimit", "si_controlTime", "si_roundLimit",
 		"si_scoreLimit", "si_timeLimit", "si_instagib", "si_quadHog", "si_vampiric", "si_weaponsFrenzy", "si_weaponArena",
-		"si_powerups" };
+		"si_powerups", "si_tourneyLimit", "si_hordeWaves" };
 	for ( int i = 0; i < static_cast<int>( sizeof( queried ) / sizeof( queried[0] ) ); i++ ) {
 		guiLoading->SetStateString( va( "query_%s", queried[ i ] ), serverInfo.GetString( queried[ i ] ) );
 	}
@@ -7841,7 +8103,7 @@ void idSessionLocal::PublishRetainedLoadingServer( const idDict &serverInfo ) {
 	const bool teams = answered && guiLoading->State().GetBool( "server_team_mode" );
 
 	// The card wraps the message and clips it at three lines.
-	const idStr message = Session_RetainedPlayerText( serverInfo.GetString( "si_motd" ), 256, 3 );
+	const idStr message = Session_RetainedColoredText( serverInfo.GetString( "si_motd" ), 256, 3 );
 	guiLoading->SetStateString( "server_message", message.c_str() );
 
 	idStr lists[ 3 ];
@@ -7856,6 +8118,7 @@ void idSessionLocal::PublishRetainedLoadingServer( const idDict &serverInfo ) {
 		if ( counts[ list ] < RETAINED_ROSTER_ROWS - 1 ) {
 			lists[ list ] += lists[ list ].Length() ? "\n" : "";
 			lists[ list ] += retainedRosterName[ i ];
+			lists[ list ] += "^0";
 		}
 		counts[ list ]++;
 	}
@@ -8022,7 +8285,7 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 
 			if ( serverName && serverName[ 0 ] ) {
 				guiLoading->SetStateString( "server_name", retainedLoading ?
-					Session_RetainedPlayerText( serverName, 96, 1 ).c_str() : serverName );
+					Session_RetainedColoredText( serverName, 96, 1 ).c_str() : serverName );
 			}
 			if ( serverAddress.Length() ) {
 				guiLoading->SetStateString( "server_ip", serverAddress.c_str() );
@@ -9256,6 +9519,13 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 
 	usercmdGen->Clear();
+#if defined( __APPLE__ ) && TARGET_OS_IPHONE
+	// a level change made in play never shows the shell play stopping, so it
+	// drops its own touch state (a latched Objectives toggle) here
+	if ( OpenQ4_Apple_OnMapLoaded != NULL ) {
+		OpenQ4_Apple_OnMapLoaded();
+	}
+#endif
 
 	// start saving commands for possible writeCmdDemo usage
 	logIndex = 0;
@@ -9384,6 +9654,38 @@ bool idSessionLocal::HandleQuickLoad( void ) {
 
 	return LoadGame( NULL );
 }
+
+#ifndef ID_DEDICATED
+/*
+===============
+LoadNewestGame_f
+
+openq4://continue and the Continue App Intent: the title's CONTINUE. While the
+retained title presents it is that CONTINUE, which opens the Load Game page
+with the reason a load fails; elsewhere the newest save loads. A game already
+running is the one to continue, so it is never replaced by a save.
+===============
+*/
+static void LoadNewestGame_f( const idCmdArgs & ) {
+	console->Close();
+	if ( sessLocal.mapSpawned ) {
+		common->Printf( "loadNewestGame: a game is already running\n" );
+		return;
+	}
+	if ( sessLocal.guiRetainedHome != NULL && sessLocal.guiActive == sessLocal.guiMainMenu ) {
+		sessLocal.HandleRetainedSessionRequest( sessLocal.guiRetainedHome, "continue" );
+		return;
+	}
+	idStrList fileList;
+	idList<fileTIME_T> fileTimes;
+	sessLocal.GetSaveGameList( fileList, fileTimes );
+	if ( fileTimes.Num() == 0 ) {
+		common->Printf( "loadNewestGame: no saved game to continue\n" );
+		return;
+	}
+	sessLocal.LoadGame( fileList[ fileTimes[0].index ].c_str() );
+}
+#endif
 
 /*
 ===============
@@ -9569,7 +9871,7 @@ struct sessionSaveStorageJob_t {
 };
 
 // No game, VFS, console or CVar calls are made by commit workers. Renames are
-// durable (see Session_MoveSaveFileDurably) and SDL's exact remove is
+// durable (see Session_MoveSaveFileDurably) and the exact remove is
 // thread-safe; metadata inspection also rejects nonregular leaf paths and
 // distinguishes a missing file from an access error.
 struct sessionSaveCommitFileOps_t {
@@ -9577,7 +9879,12 @@ struct sessionSaveCommitFileOps_t {
 	std::string durabilityUnconfirmed;
 	bool Exists( const std::string& path, bool& exists, std::string& error ) {
 		std::error_code code;
-		const auto status = std::filesystem::symlink_status( std::filesystem::u8path( path ), code );
+		std::filesystem::file_status status;
+		try {
+			status = std::filesystem::symlink_status( std::filesystem::path( path ), code );
+		} catch ( const std::exception & ) {
+			code = std::make_error_code( std::errc::invalid_argument );
+		}
 		if ( status.type() == std::filesystem::file_type::not_found ) { exists = false; return true; }
 		if ( code || !std::filesystem::is_regular_file( status ) ) {
 			error = "cannot inspect regular save file: " + path;
@@ -9593,12 +9900,17 @@ struct sessionSaveCommitFileOps_t {
 		bool exists = false;
 		if ( !Exists( path, exists, error ) ) return false;
 		if ( !exists ) return true;
-#if defined( USE_SDL3 )
+#if defined( USE_SDL3 ) && !defined( _WIN32 )
 		if ( SDL_RemovePath( path.c_str() ) ) return true;
 		error = SDL_GetError();
 #else
+		// SDL reads paths as UTF-8; Windows OS paths are ANSI code page text.
 		std::error_code code;
-		std::filesystem::remove( std::filesystem::u8path( path ), code );
+		try {
+			std::filesystem::remove( std::filesystem::path( path ), code );
+		} catch ( const std::exception & ) {
+			code = std::make_error_code( std::errc::invalid_argument );
+		}
 		if ( !code ) return true;
 		error = code.message();
 #endif
@@ -9650,25 +9962,68 @@ struct sessionSavePreviewJob_t {
 	double msec = 0.0;
 };
 
-// PollSavePreview has closed the renderer's small TGA before this job starts.
+// PollSavePreview has closed the renderer's small JPEG before this job starts.
 // Persist and verify that exact image off the game thread; ordinary saves and
 // unavailable/disabled workers retain the existing checked synchronous path.
 static void Session_PersistCheckpointPreview( const idJobContext &context ) {
 	sessionSavePreviewJob_t &preview = *static_cast<sessionSavePreviewJob_t *>( context.data );
 	const auto begin = std::chrono::steady_clock::now();
-	constexpr size_t thumbnailBytes = 18 + 320 * 240 * 4;
+	constexpr size_t maxThumbnailBytes = 256 * 1024;
 	std::string bytes;
-	if ( openq4::DurableReadExact( preview.path, thumbnailBytes, bytes, preview.error ) == openq4::DurableReadResult::Present &&
-		bytes.size() == thumbnailBytes ) {
-		const unsigned char *header = reinterpret_cast<const unsigned char *>( bytes.data() );
-		// This proof is deliberately limited to the renderer's uncompressed,
-		// bottom-up 320x240 BGRA output, not arbitrary save-menu images.
-		const bool valid = header[0] == 0 && header[1] == 0 && header[2] == 2 &&
-			( header[12] | ( header[13] << 8 ) ) == 320 &&
-			( header[14] | ( header[15] << 8 ) ) == 240 && header[16] == 32 && header[17] == 0;
-		if ( valid && openq4::DurableReplaceExact( preview.path, bytes, preview.error ) ) {
+	if ( openq4::DurableReadExact( preview.path, maxThumbnailBytes, bytes, preview.error ) == openq4::DurableReadResult::Present &&
+		bytes.size() >= 18 && bytes.size() <= maxThumbnailBytes ) {
+		const unsigned char *data = reinterpret_cast<const unsigned char *>( bytes.data() );
+		const size_t size = bytes.size();
+		// This proof is deliberately limited to the renderer's baseline 8-bit
+		// 3-component 320x240 JPEG output, not arbitrary save-menu images.
+		bool valid = data[0] == 0xFF && data[1] == 0xD8 && data[size - 2] == 0xFF && data[size - 1] == 0xD9;
+		bool sawSof0 = false;
+		bool sawSos = false;
+		size_t pos = 2;
+		while ( valid && pos + 1 < size ) {
+			if ( data[pos] != 0xFF ) {
+				valid = false;
+				break;
+			}
+			while ( pos < size && data[pos] == 0xFF ) ++pos;
+			if ( pos >= size ) {
+				valid = false;
+				break;
+			}
+			const unsigned char marker = data[pos++];
+			if ( marker == 0xDA ) {
+				sawSos = true;
+				break;
+			}
+			if ( marker == 0xD9 ) break;
+			if ( marker == 0x01 || ( marker >= 0xD0 && marker <= 0xD8 ) ) continue;
+			if ( pos + 2 > size ) {
+				valid = false;
+				break;
+			}
+			const size_t segLen = ( static_cast<size_t>( data[pos] ) << 8 ) | static_cast<size_t>( data[pos + 1] );
+			if ( segLen < 2 || pos + segLen > size ) {
+				valid = false;
+				break;
+			}
+			if ( marker == 0xC0 ) {
+				if ( segLen < 8 || data[pos + 2] != 8 ||
+					( ( static_cast<int>( data[pos + 3] ) << 8 ) | static_cast<int>( data[pos + 4] ) ) != 240 ||
+					( ( static_cast<int>( data[pos + 5] ) << 8 ) | static_cast<int>( data[pos + 6] ) ) != 320 ||
+					data[pos + 7] != 3 ) {
+					valid = false;
+					break;
+				}
+				sawSof0 = true;
+			} else if ( marker >= 0xC1 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC ) {
+				valid = false;
+				break;
+			}
+			pos += segLen;
+		}
+		if ( valid && sawSof0 && sawSos && openq4::DurableReplaceExact( preview.path, bytes, preview.error ) ) {
 			std::string verified;
-			preview.success = openq4::DurableReadExact( preview.path, thumbnailBytes, verified, preview.error ) == openq4::DurableReadResult::Present &&
+			preview.success = openq4::DurableReadExact( preview.path, bytes.size(), verified, preview.error ) == openq4::DurableReadResult::Present &&
 				verified == bytes;
 		}
 	}
@@ -9991,7 +10346,9 @@ bool idSessionLocal::SaveGame( const char *saveName, saveType_t saveType ) {
 	gameFile.SetFileExtension( ".save" );
 
 	previewFile = gameFile;
-	previewFile.SetFileExtension( ".tga" );
+	previewFile.SetFileExtension( ".jpg" );
+	idStr legacyPreviewFile = gameFile;
+	legacyPreviewFile.SetFileExtension( ".tga" );
 
 	descriptionFile = gameFile;
 	descriptionFile.SetFileExtension( ".txt" );
@@ -10338,6 +10695,10 @@ bool idSessionLocal::SaveGame( const char *saveName, saveType_t saveType ) {
 				if ( !commit->durabilityUnconfirmed.empty() ) Session_WarnSaveDurabilityUnconfirmed( commit->durabilityUnconfirmed );
 			}
 			if ( !previewReady && !commit ) Session_RemoveRelativeSaveFile( previewFile );
+			// Remove any legacy TGA thumbnail left by an earlier build for this slot.
+			Session_RemoveRelativeSaveFile( legacyPreviewFile );
+			Session_RemoveRelativeSaveFile( legacyPreviewFile + ".tmp" );
+			Session_RemoveRelativeSaveFile( legacyPreviewFile + ".prev" );
 			if ( com_saveGameProfile.GetInteger() >= 3 ) profile.Mark( "commit-preview" );
 
 			// A deferred save never held a frame, so there is no gap to resync.
@@ -10525,10 +10886,18 @@ bool idSessionLocal::LoadGame( const char *saveName, const char *preferredGameDi
 	idStr descriptionPath = in;
 	descriptionPath.SetFileExtension( ".txt" );
 	idStr previewPath = in;
-	previewPath.SetFileExtension( ".tga" );
+	previewPath.SetFileExtension( ".jpg" );
 	if ( !Session_RecoverInterruptedSaveFiles( in, descriptionPath, previewPath ) ) {
 		common->Warning( "Could not recover interrupted save files for '%s'", in.c_str() );
 		return false;
+	}
+	idStr legacyPreviewPath = in;
+	legacyPreviewPath.SetFileExtension( ".tga" );
+	if ( Session_RelativeSaveFileExists( legacyPreviewPath + ".tmp" ) || Session_RelativeSaveFileExists( legacyPreviewPath + ".prev" ) ) {
+		if ( !Session_RecoverInterruptedSaveFiles( in, descriptionPath, legacyPreviewPath ) ) {
+			common->Warning( "Could not recover interrupted legacy preview files for '%s'", in.c_str() );
+			return false;
+		}
 	}
 
 	// Search the active mod first, then openPR06's basepr and the retail base directory.
@@ -10710,7 +11079,8 @@ bool idSessionLocal::DeleteGame( const char *saveName, const char *preferredGame
 		com_lastQuicksave.SetString( quicksaveName );
 	}
 
-	static const char *extensions[] = { ".save", ".tga", ".txt" };
+	// .jpg is the save preview; .tga is the preview older saves wrote.
+	static const char *extensions[] = { ".save", ".jpg", ".tga", ".txt" };
 	for ( int i = 0; i < static_cast<int>( sizeof( extensions ) / sizeof( extensions[0] ) ); i++ ) {
 		const idStr relativePath = va( "savegames/%s%s", deleteFile.c_str(), extensions[i] );
 		if ( preferredGameDir != NULL && preferredGameDir[0] != '\0' ) {
@@ -10718,11 +11088,13 @@ bool idSessionLocal::DeleteGame( const char *saveName, const char *preferredGame
 			if ( savePath != NULL && savePath[0] != '\0' ) {
 				const idStr osPath = fileSystem->BuildOSPath( savePath, preferredGameDir, relativePath.c_str() );
 				fileSystem->RemoveExplicitFile( osPath.c_str() );
+				fileSystem->RemoveExplicitFile( va( "%s.tmp", osPath.c_str() ) );
+				fileSystem->RemoveExplicitFile( va( "%s.prev", osPath.c_str() ) );
 				continue;
 			}
 		}
 		fileSystem->RemoveFile( relativePath.c_str() );
-		// Upstream's staged writes leave .tmp and .prev siblings beside each file.
+		// Staged writes leave .tmp and .prev siblings beside each file.
 		fileSystem->RemoveFile( va( "%s.tmp", relativePath.c_str() ) );
 		fileSystem->RemoveFile( va( "savegames/%s%s.prev", deleteFile.c_str(), extensions[i] ) );
 	}
@@ -10766,7 +11138,8 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	// pad can always reach the menu. The View button does not (PAD-06): in play
 	// it follows its binding, the scoreboard or the objectives while held, as
 	// the shipped layout and section 13.5 have it; inside a menu it goes back.
-	if ( !guiActive && !guiTest && !RetainedUI_IsOpen() && event->evType == SE_KEY && event->evValue2 == 1 &&
+	if ( !( event->evValue == K_ESCAPE && idKeyInput::IsDown( K_SHIFT ) ) &&
+		!guiActive && !guiTest && !RetainedUI_IsOpen() && event->evType == SE_KEY && event->evValue2 == 1 &&
 		( ( event->evValue == K_ESCAPE && !console->Active() ) || event->evValue == K_JOY7 ) ) {
 		console->Close();
 		if (!NativeInput_SessionCurrent()) return true;
@@ -11740,6 +12113,11 @@ void idSessionLocal::Draw() {
 	// the on-screen keyboard stands over whichever screen holds the field it types into
 	DrawOnScreenKeyboard( presentationTime );
 
+	// non-interactive gameplay capture confirmation toast (suppressed during screenshot capture)
+	if ( guiActive == NULL && !insideExecuteMapChange && !StartViewActive() && !cvarSystem->GetCVarBool( "r_screenshotInProgress" ) ) {
+		DrawCaptureNotice( presentationTime );
+	}
+
 	// draw the wipe material on top of this if it hasn't completed yet
 	RetainedUI_Draw();
 	DrawWipeModel();
@@ -12280,6 +12658,11 @@ void Session_DeclareMultiplayerMenuGameCVars( void ) {
 		{ "si_overtime",			"120",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_mercyLimit",			"0",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_roundLimit",			"8",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_hordeWaves",			"12",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_hordeStartWave",		"1",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_hordeDifficulty",		"1",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_hordeLives",			"1",	CVAR_INTEGER | CVAR_SERVERINFO },
+		{ "si_hordeAwakening",		"0",	CVAR_BOOL | CVAR_SERVERINFO },
 		{ "si_maxBrightskin",		"1",	CVAR_FLOAT | CVAR_SERVERINFO },
 		{ "si_forcedModels",		"1",	CVAR_BOOL | CVAR_SERVERINFO },
 		{ "ui_weaponOrder",			"",		CVAR_USERINFO },
@@ -12321,7 +12704,6 @@ void Session_DeclareMultiplayerMenuGameCVars( void ) {
 		{ "g_forceMarineModel",		"",		0 },
 		{ "g_forceStroggModel",		"",		0 },
 		{ "g_simpleItems",			"0",	CVAR_INTEGER },
-		{ "g_mpFlatOpponentWeapons","0",	CVAR_BOOL },
 		{ "g_skipPlayerShadowsMP",	"0",	CVAR_BOOL },
 		{ "g_skipItemShadowsMP",	"0",	CVAR_BOOL },
 		{ "cl_player_outline_enemy",	"0",	CVAR_FLOAT },
@@ -12370,6 +12752,7 @@ void idSessionLocal::Init() {
 	cmdSystem->AddCommand( "writePrecache", Sess_WritePrecache_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "writes precache commands" );
 
 	VideoCapture_Init();
+	UserStorage_InitCommands();
 
 #ifndef	ID_DEDICATED
 	cmdSystem->AddCommand( "openq4_startSingleplayer", Session_openQ4StartSingleplayer_f, CMD_FL_SYSTEM, "internal helper to start singleplayer after game-module switches" );
@@ -12441,6 +12824,7 @@ void idSessionLocal::Init() {
 	cmdSystem->AddCommand( "saveGame", SaveGame_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "saves a game" );
 	cmdSystem->AddCommand( "testAutoSave", TestAutoSave_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "writes a named autosave for developer lifecycle validation" );
 	cmdSystem->AddCommand( "loadGame", LoadGame_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "loads a game", idCmdSystem::ArgCompletion_SaveGame );
+	cmdSystem->AddCommand( "loadNewestGame", LoadNewestGame_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "loads the newest saved game when no game is running, as the title's CONTINUE does" );
 	cmdSystem->AddCommand( "resumeAfterRendererRestart", Session_ResumeAfterRendererRestart_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "loads the game that a renderer restart saved" );
 #endif
 

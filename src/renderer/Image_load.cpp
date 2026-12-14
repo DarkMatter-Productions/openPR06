@@ -920,6 +920,7 @@ void idImage::AllocImage( const idImageOpts &imgOpts, textureFilter_t tf, textur
 	repeat = tr;
 	opts = imgOpts;
 	defaulted = false;
+	ClearResidencyTracking();
 	DeriveOpts();
 	AllocImage();
 }
@@ -939,6 +940,7 @@ void idImage::GenerateImage( const byte *pic, int width, int height, textureFilt
 	usage = usageParm;
 	cubeFiles = CF_2D;
 	defaulted = false;
+	ClearResidencyTracking();
 
 	opts.textureType = TT_2D;
 	opts.width = width;
@@ -984,6 +986,7 @@ void idImage::GenerateCubeImage( const byte *pic[6], int size, textureFilter_t f
 	usage = usageParm;
 	cubeFiles = CF_NATIVE;
 	defaulted = false;
+	ClearResidencyTracking();
 
 	opts.textureType = TT_CUBIC;
 	opts.width = size;
@@ -1313,6 +1316,14 @@ bool idImage::ReloadOrDefer( std::shared_ptr<imageDecodeJob_t> &job ) {
 	const imageConsumedPolicy_t savedConsumedPolicy = consumedPolicy;
 	const uint64_t savedConsumedRevision = consumedLoadRevision;
 	const bool savedGeneratedCacheContent = generatedCacheContent;
+	// the pixels stay as they are, so a capped texture stays queued for its
+	// mip-stream promotion and a retained one stays in the LRU pool
+	const bool savedMipStreamPending = mipStreamPending;
+	const int savedMipStreamTargetWidth = mipStreamTargetWidth;
+	const int savedMipStreamTargetHeight = mipStreamTargetHeight;
+	const uint32_t savedMipStreamLastVisibleFrame = mipStreamLastVisibleFrame;
+	const float savedMipStreamLastVisibleDistSq = mipStreamLastVisibleDistSq;
+	const bool savedRetainedInLru = retainedInLru;
 	const uint64_t storageBefore = storageGeneration;
 
 	imageDecodeRoute_t route;
@@ -1332,6 +1343,12 @@ bool idImage::ReloadOrDefer( std::shared_ptr<imageDecodeJob_t> &job ) {
 		consumedPolicy = savedConsumedPolicy;
 		consumedLoadRevision = savedConsumedRevision;
 		generatedCacheContent = savedGeneratedCacheContent;
+		mipStreamPending = savedMipStreamPending;
+		mipStreamTargetWidth = savedMipStreamTargetWidth;
+		mipStreamTargetHeight = savedMipStreamTargetHeight;
+		mipStreamLastVisibleFrame = savedMipStreamLastVisibleFrame;
+		mipStreamLastVisibleDistSq = savedMipStreamLastVisibleDistSq;
+		retainedInLru = savedRetainedInLru;
 		job = route.job;
 		return true;
 	}
@@ -1424,6 +1441,18 @@ void idImage::ActuallyLoadImage( bool fromBackEnd ) {
     imageReductionResult_t consumedReduction{};
     bool exactDecodedReduction = false;
 	defaulted = false;
+	mipStreamPending = false;
+	mipStreamTargetWidth = 0;
+	mipStreamTargetHeight = 0;
+	mipStreamLastVisibleFrame = 0;
+	mipStreamLastVisibleDistSq = 1e30f;
+	retainedInLru = false;
+	const bool entryMipStreamEligible = globalImages->IsMipStreamingEntryPass() && !fromBackEnd
+		&& cubeFiles == CF_2D && allowDownSize && !referencedOutsideLevelLoad && !scratchImage
+		&& ( flags & IMAGEFLAG_NOMIPS ) == 0 && filter != TF_LINEAR && filter != TF_NEAREST
+		&& usage != TD_FONT && usage != TD_HIGH_QUALITY && usage != TD_LIGHT
+		&& usage != TD_LOOKUP_TABLE_MONO && usage != TD_LOOKUP_TABLE_RGBA;
+	const int entryMipStreamCap = entryMipStreamEligible ? globalImages->GetMipStreamingEntryMaxDimension() : 0;
 	// File-backed options may have been replaced by a directly uploaded DDS on
 	// the previous load. Re-derive them from the image's declared usage so a
 	// cvar/path change can safely move between BC/DXT and ordinary RGBA data.
@@ -1787,7 +1816,13 @@ void idImage::ActuallyLoadImage( bool fromBackEnd ) {
 			// TGA/PNG sources; classic precompressed textures keep their path.
 			const bool tryDirectDDSLoad = usage != TD_PBR_COLOR && selectedDDSImage && ( explicitDDSImage || preferredDDSPrecompressed );
 
-			if ( tryDirectDDSLoad && R_LoadPrecompressedDDS( loadSourceName, im, &sourceFileTime, usage, precompressedDownsizePolicy, usePrecompressedMipmaps, &consumedReduction ) ) {
+			imageDownsizePolicy_t directDDSPolicy = precompressedDownsizePolicy;
+			if ( entryMipStreamCap > 0 ) {
+				directDDSPolicy.maxDimension = ( directDDSPolicy.maxDimension > 0 )
+					? Min( directDDSPolicy.maxDimension, entryMipStreamCap )
+					: entryMipStreamCap;
+			}
+			if ( tryDirectDDSLoad && R_LoadPrecompressedDDS( loadSourceName, im, &sourceFileTime, usage, directDDSPolicy, usePrecompressedMipmaps, &consumedReduction ) ) {
 				const bimageFile_t &header = im.GetFileHeader();
 				opts.width = header.width;
 				opts.height = header.height;
@@ -1798,6 +1833,16 @@ void idImage::ActuallyLoadImage( bool fromBackEnd ) {
 				sourceFileTimeKnown = true;
 				loadedPrecompressedDDS = true;
 				consumedSource = ICS_DIRECT_DDS;
+				if ( entryMipStreamCap > 0 && consumedReduction.sourceWidth > 0 && consumedReduction.sourceHeight > 0 ) {
+					int fullW = consumedReduction.sourceWidth;
+					int fullH = consumedReduction.sourceHeight;
+					R_ApplyImageDownsizePolicy( precompressedDownsizePolicy, fullW, fullH );
+					if ( fullW > opts.width || fullH > opts.height ) {
+						mipStreamPending = true;
+						mipStreamTargetWidth = fullW;
+						mipStreamTargetHeight = fullH;
+					}
+				}
 
                 // Compare with the target resolved once from the original DDS
                 // header. Applying picmip again to the selected mip is incorrect.
@@ -1948,18 +1993,27 @@ void idImage::ActuallyLoadImage( bool fromBackEnd ) {
 		}
 	}
 
+	if ( entryMipStreamCap > 0 && !mipStreamPending && im.NumImages() > 1
+			&& ( opts.width > entryMipStreamCap || opts.height > entryMipStreamCap ) ) {
+		const int fullW = opts.width;
+		const int fullH = opts.height;
+		if ( im.TrimTopMipsToMaxDimension( entryMipStreamCap ) ) {
+			const bimageFile_t &tailHeader = im.GetFileHeader();
+			opts.width = tailHeader.width;
+			opts.height = tailHeader.height;
+			opts.numLevels = tailHeader.numLevels;
+			mipStreamPending = true;
+			mipStreamTargetWidth = fullW;
+			mipStreamTargetHeight = fullH;
+		}
+	}
+
 	consumedLoad.Content(im,consumedSource);
 	{
 		idScopedImageLoadPhase uploadPhase( imageLoadPhaseTimings.uploadMsec, imageLoadPhaseTimings.uploadCount );
 		idImageUploadErrorScope uploadErrors;
 		AllocImage();
-
-		const int imageCount = im.NumImages();
-		for ( int i = 0; i < imageCount; i++ ) {
-			const bimageImage_t & img = im.GetImageHeader( i );
-			const byte * data = im.GetImageData( i );
-			SubImageUpload( img.level, 0, 0, img.destZ, img.width, img.height, data );
-		}
+		UploadWholeImage( im );
 	}
 	loadedSourceName = selectedSourceName;
 	generatedCacheContent = consumedSource == ICS_GENERATED;
@@ -2320,17 +2374,111 @@ void R_BindTextureForDirectAccess( unsigned int target, int texnum ) {
 	// and do not disturb the tracked 2D / cube bindings
 }
 
-// Lazily created scratch FBOs for the CopyFramebuffer/CopyDepthbuffer blit
-// paths. They are GL context objects: the names must be forgotten (and deleted
-// while the old context is still current) before the context is destroyed, or
-// the surviving nonzero names alias the new context's render-target FBOs and
-// the next copy blit detaches a live render target's attachment.
-static GLuint r_copyFramebufferFbo = 0;
-static GLuint r_copyDepthbufferFbo = 0;
+// Persistent scratch FBO cache for the CopyFramebuffer/CopyDepthbuffer blit
+// paths (FPS-08): avoids per-copy glFramebufferTexture2D attach/detach and
+// driver FBO completeness re-validation on every copy (3 to 13 times/frame).
+// They are GL context objects: names are invalidated on PurgeImage() and
+// deleted before GLimp_Shutdown while the old context is still current so
+// surviving names can never alias FBOs of a recreated context after vid_restart.
+static const int MAX_COPY_COLOR_FBOS = 16;
+static const int MAX_COPY_DEPTH_FBOS = 8;
+
+struct glCopyFboCacheSlot_t {
+	GLuint	fbo;
+	GLenum	copyTarget;
+	GLuint	texnum;
+	uint64	lastUsedTick;
+};
+
+static glCopyFboCacheSlot_t	r_copyColorFboCache[MAX_COPY_COLOR_FBOS];
+static glCopyFboCacheSlot_t	r_copyDepthFboCache[MAX_COPY_DEPTH_FBOS];
+static uint64				r_copyFboCacheTick = 0;
+
+static GLuint R_BindCachedCopyFBO( glCopyFboCacheSlot_t *cache, int slotCount,
+		bool isDepth, GLenum copyTarget, GLuint texnum, bool storageResized ) {
+	const uint64 tick = ++r_copyFboCacheTick;
+	int hitSlot = -1;
+	int emptySlot = -1;
+	int lruSlot = 0;
+	for ( int i = 0; i < slotCount; ++i ) {
+		if ( cache[i].fbo != 0 && cache[i].texnum == texnum && cache[i].copyTarget == copyTarget ) {
+			hitSlot = i;
+			break;
+		}
+		if ( cache[i].fbo == 0 && emptySlot < 0 ) {
+			emptySlot = i;
+		} else if ( cache[i].texnum == 0 && emptySlot < 0 ) {
+			emptySlot = i;
+		}
+		if ( cache[i].lastUsedTick < cache[lruSlot].lastUsedTick ) {
+			lruSlot = i;
+		}
+	}
+
+	const GLenum attachment = isDepth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+	if ( hitSlot >= 0 ) {
+		cache[hitSlot].lastUsedTick = tick;
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, cache[hitSlot].fbo );
+		if ( storageResized ) {
+			glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, attachment, copyTarget, texnum, 0 );
+		}
+		return cache[hitSlot].fbo;
+	}
+
+	const int chosen = ( emptySlot >= 0 ) ? emptySlot : lruSlot;
+	glCopyFboCacheSlot_t &slot = cache[chosen];
+	if ( slot.fbo == 0 ) {
+		glGenFramebuffers( 1, &slot.fbo );
+		if ( isDepth ) {
+			// A new FBO reads from GL_COLOR_ATTACHMENT0, which a depth-only
+			// FBO never has. Before GL 4.1 (Apple GL 2.1), leaving readBuffer
+			// at COLOR_ATTACHMENT0 makes the FBO incomplete; clear it once here.
+			glBindFramebuffer( GL_READ_FRAMEBUFFER, slot.fbo );
+			glReadBuffer( GL_NONE );
+		}
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, slot.fbo );
+		glDrawBuffer( isDepth ? GL_NONE : GL_COLOR_ATTACHMENT0 );
+	} else {
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, slot.fbo );
+	}
+	glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, attachment, copyTarget, texnum, 0 );
+	slot.copyTarget = copyTarget;
+	slot.texnum = texnum;
+	slot.lastUsedTick = tick;
+	return slot.fbo;
+}
 
 #if defined( OPENQ4_RENDERER_GL_MODULE )
 static void R_GL_PurgeHDRMSAAResolveProgram( void );
 #endif
+
+/*
+====================
+R_InvalidateFramebufferCopyFBO
+
+Invalidates any cached copy FBO referencing texnum before glDeleteTextures so
+a recycled texture name can never hit a stale cached attachment.
+====================
+*/
+void R_InvalidateFramebufferCopyFBO( GLuint texnum ) {
+	if ( texnum == 0 ) {
+		return;
+	}
+	for ( int i = 0; i < MAX_COPY_COLOR_FBOS; ++i ) {
+		if ( r_copyColorFboCache[i].texnum == texnum ) {
+			r_copyColorFboCache[i].texnum = 0;
+			r_copyColorFboCache[i].copyTarget = 0;
+			r_copyColorFboCache[i].lastUsedTick = 0;
+		}
+	}
+	for ( int i = 0; i < MAX_COPY_DEPTH_FBOS; ++i ) {
+		if ( r_copyDepthFboCache[i].texnum == texnum ) {
+			r_copyDepthFboCache[i].texnum = 0;
+			r_copyDepthFboCache[i].copyTarget = 0;
+			r_copyDepthFboCache[i].lastUsedTick = 0;
+		}
+	}
+}
 
 /*
 ====================
@@ -2341,14 +2489,19 @@ old context is still current.
 ====================
 */
 void R_PurgeFramebufferCopyFBOs( void ) {
-	if ( r_copyFramebufferFbo != 0 ) {
-		glDeleteFramebuffers( 1, &r_copyFramebufferFbo );
-		r_copyFramebufferFbo = 0;
+	for ( int i = 0; i < MAX_COPY_COLOR_FBOS; ++i ) {
+		if ( r_copyColorFboCache[i].fbo != 0 ) {
+			glDeleteFramebuffers( 1, &r_copyColorFboCache[i].fbo );
+		}
 	}
-	if ( r_copyDepthbufferFbo != 0 ) {
-		glDeleteFramebuffers( 1, &r_copyDepthbufferFbo );
-		r_copyDepthbufferFbo = 0;
+	memset( r_copyColorFboCache, 0, sizeof( r_copyColorFboCache ) );
+	for ( int i = 0; i < MAX_COPY_DEPTH_FBOS; ++i ) {
+		if ( r_copyDepthFboCache[i].fbo != 0 ) {
+			glDeleteFramebuffers( 1, &r_copyDepthFboCache[i].fbo );
+		}
 	}
+	memset( r_copyDepthFboCache, 0, sizeof( r_copyDepthFboCache ) );
+	r_copyFboCacheTick = 0;
 #if defined( OPENQ4_RENDERER_GL_MODULE )
 	R_GL_PurgeHDRMSAAResolveProgram();
 #endif
@@ -2865,11 +3018,6 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 		glCopySavedState_t saved;
 		R_GLCopy_SaveTargetState( saved, true );
 
-		if ( r_copyFramebufferFbo == 0 ) {
-			glGenFramebuffers( 1, &r_copyFramebufferFbo );
-		}
-		const GLuint copyFbo = r_copyFramebufferFbo;
-
 		if ( needsStorageResize ) {
 			R_AllocateCopyTextureStorage( isCube, copyTarget,
 				internalFormat != 0 ? internalFormat : GL_RGBA8, imageWidth,
@@ -2881,13 +3029,12 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 			glTexParameterf( textureTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
 		}
 
+		R_BindCachedCopyFBO( r_copyColorFboCache, MAX_COPY_COLOR_FBOS,
+			false, copyTarget, texnum, needsStorageResize );
+
 		glBindFramebuffer( GL_READ_FRAMEBUFFER, readingFromRenderTexture
 			? backEnd.renderTexture->GetDeviceHandle() : R_DefaultFramebufferHandle() );
 		glReadBuffer( readAttachment );
-
-		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, copyFbo );
-		glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, copyTarget, texnum, 0 );
-		glDrawBuffer( GL_COLOR_ATTACHMENT0 );
 
 		// glBlitFramebuffer obeys scissor state; ensure the copy is not clipped by a prior light scissor.
 		R_GLCopy_DisableScissor( saved );
@@ -2919,8 +3066,6 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 			}
 		}
 		R_GLCopy_RestoreScissor( saved );
-
-		glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, copyTarget, 0, 0 );
 
 		R_GLCopy_RestoreTargetState( saved, true );
 	} else {
@@ -3062,19 +3207,6 @@ bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 		glCopySavedState_t saved;
 		R_GLCopy_SaveTargetState( saved, true );
 
-		if ( r_copyDepthbufferFbo == 0 ) {
-			glGenFramebuffers( 1, &r_copyDepthbufferFbo );
-			// A new FBO reads from GL_COLOR_ATTACHMENT0, which this depth-only
-			// one never has. Before GL 4.1, without ARB_ES2_compatibility
-			// (Apple's GL 2.1 context), that leaves it incomplete and every
-			// blit into it raises GL_INVALID_FRAMEBUFFER_OPERATION. The
-			// glReadBuffer( GL_NONE ) below reaches only the source, so clear
-			// this FBO's own read buffer once, here.
-			glBindFramebuffer( GL_READ_FRAMEBUFFER, r_copyDepthbufferFbo );
-			glReadBuffer( GL_NONE );
-		}
-		const GLuint copyDepthFbo = r_copyDepthbufferFbo;
-
 		if ( needsStorageResize ) {
 			R_AllocateCopyTextureStorage( isCube, copyTarget,
 				internalFormat != 0 ? internalFormat : GL_DEPTH_COMPONENT24,
@@ -3087,16 +3219,17 @@ bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 			glTexParameterf( textureTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
 		}
 
+		// Bind/init the cached depth FBO BEFORE setting GL_READ_FRAMEBUFFER to the
+		// source, since first-time depth-FBO creation clears its own read buffer.
+		R_BindCachedCopyFBO( r_copyDepthFboCache, MAX_COPY_DEPTH_FBOS,
+			true, copyTarget, texnum, needsStorageResize );
+
 		if ( readingFromRenderTexture ) {
 			glBindFramebuffer( GL_READ_FRAMEBUFFER, backEnd.renderTexture->GetDeviceHandle() );
 		} else {
 			glBindFramebuffer( GL_READ_FRAMEBUFFER, R_DefaultFramebufferHandle() );
 			glReadBuffer( R_DefaultColorBuffer() );
 		}
-
-		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, copyDepthFbo );
-		glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, copyTarget, texnum, 0 );
-		glDrawBuffer( GL_NONE );
 
 		R_GLCopy_DisableScissor( saved );
 
@@ -3107,8 +3240,6 @@ bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 		}
 
 		R_GLCopy_RestoreScissor( saved );
-
-		glFramebufferTexture2D( GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, copyTarget, 0, 0 );
 
 		R_GLCopy_RestoreTargetState( saved, true );
 		backEnd.c_copyDepthBuffer++;
@@ -3478,10 +3609,17 @@ void idImage::Reload( bool force ) {
 
 	common->DPrintf( "reloading %s.\n", GetName() );
 
+	// An image only the cross-level LRU pool holds stays in the pool, so the
+	// pool's budget still counts it and can evict it.
+	const bool retainedOnly = retainedInLru && !levelLoadReferenced && !referencedOutsideLevelLoad;
+
 	PurgeImage();
 
 	// Load is from the front end, so the back end must be synced
 	ActuallyLoadImage( false );
+	if ( retainedOnly ) {
+		retainedInLru = IsLoaded();
+	}
 }
 
 /*

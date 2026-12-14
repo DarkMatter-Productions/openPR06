@@ -189,6 +189,12 @@ On a fresh installation, openPR06 starts with a small bootstrap profile, observe
 | `r_displayRefresh` | `0` | Exclusive fullscreen refresh rate in whole hertz. `0` (Auto) keeps your desktop's refresh rate when the resolution offers it, otherwise the nearest rate it does offer. |
 | `r_screen` | `-1` | Monitor target: `-1` = auto/current, `0..N` = explicit index from `listDisplays`. |
 
+## Screenshots
+
+- `r_screenshotFormat` chooses the file type for interactive screenshots: `1` PNG (lossless, the default), `0` TGA or `2` JPG (smallest for sharing 1440p or 4K shots). It applies from the next screenshot. `image_pngCompressionLevel` (0 to 9, default 4) trades PNG file size for capture time; `r_screenshotJpgQuality` (1 to 100, default 90) sets JPEG quality. Explicit filenames always pick the format from the extension: `screenshot <name>.png` writes PNG and `screenshot <name>.jpg` (or `.jpeg`) writes JPEG, whatever the setting.
+- Interactive screenshots (`F12` or `screenshot` with no filename) save to your operating system's Pictures folder under `openPR06` (`Pictures\openPR06` on Windows, `~/Pictures/openPR06` on Linux) using readable `<map>_YYYYMMDD-HHMMSS` names; `r_screenshotNaming 1` restores legacy `shot00000` numbering. Set `fs_screenshotPath` to `system`, `savepath` or an absolute folder path to move them. Launching with an explicit command-line `+set fs_savepath` keeps `system` isolated inside that save folder.
+- Saving a screenshot shows a brief on-screen confirmation (`r_screenshotNotice 0` disables it; `r_screenshotSound 0` mutes the subtle click) and prints the full path to the console. Set `r_screenshotCopyClipboard 1` to also copy interactive screenshots to the system clipboard. From the console, run `openScreenshotsFolder`, `clearCache` or `paths`.
+
 ## Texture Quality (Picmip and Downsizing)
 
 openPR06 has two independent ways to spend less memory and bandwidth on textures.

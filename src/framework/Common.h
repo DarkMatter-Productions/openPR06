@@ -419,6 +419,16 @@ public:
 	// Does nothing off the main thread or once the splash is gone.
 	virtual void				StartupCheckpoint( void ) = 0;
 
+	// Appended for CORE-08: exposes the engine-owned idJobSystem worker pool
+	// across the renderer and game module ABI boundary without leaking STL
+	// types across DLLs. Returns 0 when jobs are disabled, synchronous, or
+	// deterministic; RunParallelFor falls back cleanly to inline main-thread
+	// execution in that case (or when called off the main thread). When it
+	// runs items on workers, an item that throws or calls Error() stops the
+	// rest, and the first error is raised with Error() once the workers stop.
+	virtual int					GetParallelWorkerCount( void ) const = 0;
+	virtual void				RunParallelFor( int count, void ( *func )( int index, void *userData ), void *userData, int minGrain = 1, bool pumpLoading = false ) = 0;
+
 	const char* GetLocalizedString(const char* key, int langIndex) { return GetLanguageDict()->GetString(key); }
 	const char* GetLocalizedString(const char* key) { return GetLanguageDict()->GetString(key); }
 

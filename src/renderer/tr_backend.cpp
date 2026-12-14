@@ -1060,6 +1060,7 @@ static void	RB_SetBuffer( const void *data ) {
 	backEnd.frameCount = cmd->frameCount;
 
 	glDrawBuffer( cmd->buffer );
+	backEnd.glState.currentWindowDrawBuffer = static_cast<unsigned int>( cmd->buffer );
 
 	float c[4];
 	if ( RB_FrameClearColor( c ) ) {
@@ -1419,6 +1420,11 @@ static void RB_ResolveMSAA(const void* data) {
 	if ( resolveScissorWasEnabled ) {
 		glEnable( GL_SCISSOR_TEST );
 	}
+
+	// The read and draw binds above, and the HDR resolve's program and texture
+	// binds, went around the state cache; the restore below must not be skipped
+	// against what it recorded before them.
+	R_GLStateCache_InvalidateAll( "MSAA resolve" );
 
 	// restore the tracked render target so backEnd.renderTexture stays in
 	// sync with the bound framebuffer

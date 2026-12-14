@@ -9,7 +9,7 @@ This guide covers keyboard, mouse and controller input in openPR06: the stock PR
 
 - To rebind actions, open **Options -> Controls** in the stock PREY menu.
 - To tune the mouse, open **Options -> Game Options**. Controller settings are console cvars (see [Controller Settings](#controller-settings)).
-- Press `` ` `` or `~` to open the console (`con_allowConsole 1`, the default).
+- Press `` ` ``, `~` or `Shift+Esc` to open the console (`con_allowConsole 1`, the default; `Shift+Esc` works on every keyboard layout).
 - Run `listBinds` to see your current bindings.
 - Run `listControllers` to print SDL gamepad, joystick, gyro, touchpad, battery and Steam Deck routing diagnostics.
 - Run `writeConfig my-input-backup.cfg` to save a manual backup before large binding changes.
@@ -74,6 +74,7 @@ The stock **Options -> Game Options** menu sets free look, toggle zoom, inverted
 | Free Look | `in_freeLook` | `1` | Lets the mouse control view direction. |
 | Toggle Zoom | `in_toggleZoom` | `0` | Makes zoom a toggle instead of hold-to-zoom. |
 | Invert Mouse | `m_pitch` | `0.022` | A negative value flips vertical mouse look. |
+| (console) | `m_invertLook` | `0` | Inverts mouse look axes without changing `m_pitch`/`m_yaw`: `0` off, `1` vertical (pitch), `2` horizontal (yaw), `3` both. |
 | Mouse Smooth | `m_smooth` | `1` | Higher values (up to `8`) smooth motion but feel less direct. |
 | Mouse Sensitivity | `sensitivity` | `5` | Main mouse look speed. With `m_cpi` set, this is degrees per centimetre. |
 | Mouse CPI | `m_cpi` | `0` | Set this to your mouse CPI/DPI for physical sensitivity. `0` keeps classic raw-count behavior. |
@@ -82,11 +83,16 @@ The stock **Options -> Game Options** menu sets free look, toggle zoom, inverted
 | Accel Offset | `cl_mouseAccelOffset` | `0` | Movement-rate threshold before acceleration starts. |
 | Accel Curve | `cl_mouseAccelPower` | `2` | Acceleration curve shape. `2` matches Quake Live's default power. |
 | Sensitivity Cap | `cl_mouseSensCap` | `0` | Caps accelerated sensitivity when set above `0`. |
-| Console Access | `con_allowConsole` | `1` | `1` lets tilde open the console; `0` requires Ctrl+Alt+Tilde. |
+| Console Access | `con_allowConsole` | `1` | `1` lets tilde open the console; `0` requires Ctrl+Alt+Tilde. `Shift+Esc` always toggles the console on any keyboard layout. |
+| (console) | `in_ignoreConsoleKey` | `0` | Set to `1` to ignore the layout console key (`` ` `` / `^` / `§`) so it can be bound or typed in chat and the console; `Shift+Esc` still toggles the console. |
+| (console) | `in_grabKeyboard` | `0` | Set to `1` to grab the keyboard during active gameplay so desktop shortcuts (`Alt+Tab`, `Super`) don't interrupt play. It releases when the window is unfocused or minimized, or in menus and the console. |
+| (console) | `in_namePressed` | `0` | Set to `1` to print the engine bind name, localized label and SDL key/scancode of every key or button you press. |
 
 `m_maxMouseDelta 0` (the default) keeps the high-DPI path unclamped. Set a positive value only if a faulty mouse or driver creates large camera jumps. `cl_mouseAccelDebug 1` writes acceleration samples to `logs/mouse.log` under the active save path.
 
 For CPI-normalized tuning, set `m_cpi` to the mouse hardware value and use `360 / sensitivity` as an approximate centimetres-per-360 target.
+
+**International and ISO keyboards.** Keys that don't have a classic ASCII key slot, such as `Ü`/`Ö`/`Ä`/`ß`, `É`, `§`, Cyrillic or Greek letters, `F16`–`F24`, or the extra ISO key next to Left Shift, are bound by layout-independent physical scancode names (`SC_LEFTBRACKET`, `SC_MINUS`, `SC_NONUSBACKSLASH`, `SC_F16` and so on) in config files, while menus show your active keyboard layout's label. Set `in_namePressed 1` in the console and press any key to see its exact bind name.
 
 SDL3 builds use relative mouse capture during gameplay on Windows and Linux. On Linux, openPR06 requests unscaled relative deltas from SDL where the desktop stack supports them and preserves fractional movement before it reaches the engine's event queue. `Mouse1` through `Mouse8` are bindable by name on SDL3 and the native X11 fallback, and the wheel is `MWHEELUP` and `MWHEELDOWN`.
 
@@ -272,7 +278,7 @@ On a Steam Deck or SteamOS, direct `openPR06-client_x64` launches auto-select th
 
 | Problem | Try this |
 |---|---|
-| Console doesn't open | Check `con_allowConsole 1`, or open it with Ctrl+Alt+Tilde. |
+| Console doesn't open | Press `Shift+Esc` (works on every keyboard layout, even with `in_ignoreConsoleKey 1`), check `con_allowConsole 1`, or open it with Ctrl+Alt+Tilde. |
 | Controller isn't detected | Make sure `in_joystick` is `1`, reconnect the device, run `listControllers`, and check whether Steam Input is remapping it. |
 | Controller buttons do nothing | Controller buttons have no default binds; bind them in **Options -> Controls** or with `bind`. |
 | Movement or aim drifts | Raise `in_joystickDeadZone` until the drift stops. |

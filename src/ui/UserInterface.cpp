@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "UserInterfaceDeferred.h"
 #ifndef ID_DEDICATED
 #include "UserInterfaceRetained.h"
+#include "retained/ColorText.h"
 #endif
 #include "ChatWindow.h"
 #include "EditWindow.h"
@@ -605,7 +606,15 @@ bool idUserInterfaceManagerLocal::DispatchApplicationActions( idUserInterface *g
 			};
 			if (!boundary(state.anchor) || !boundary(state.caret)) continue;
 			const auto first = (std::min)(state.anchor,state.caret), last = (std::max)(state.anchor,state.caret);
-			const std::string selection = state.text.substr(first,last-first);
+			std::string selection;
+			if (before.editor.colorEscapes) {
+				const auto parsed = openq4::ui::ParseColoredString(state.text);
+				const std::size_t visFirst = openq4::ui::MapRawToVisibleOffset(parsed,first);
+				const std::size_t visLast = openq4::ui::MapRawToVisibleOffset(parsed,last);
+				selection = openq4::ui::CopyVisibleRange(state.text,visFirst,visLast);
+			} else {
+				selection = state.text.substr(first,last-first);
+			}
 			if (!MakeTextInputCommit(selection,checked,error)) continue;
 			if (request.operation != uiClipboardOperation_t::Copy && request.operation != uiClipboardOperation_t::Cut &&
 				request.operation != uiClipboardOperation_t::Paste) continue;
@@ -940,6 +949,7 @@ void idUserInterfaceManagerLocal::Shutdown() {
 	}
 	RetainedUI_Shutdown();
 	UI_ShutdownPointerCursor();
+	UI_RetainedClearDocumentCache();
 	dc.Shutdown();
 }
 
@@ -1906,10 +1916,17 @@ void idUserInterfaceLocal::DrawCursor() {
 	if ( idKeyInput::LastPointerWasTouch() ) {
 		return;
 	}
+	const bool menuGui = !desktop || ( desktop->GetFlags() & WIN_MENUGUI ) != 0;
+	// In VR, vrSystem->DrawMenuPointer draws the controller's pointer dot over
+	// menus; suppress the flat arrow cursor so menus never show two cursors at
+	// once. World-surface GUIs (!WIN_MENUGUI) keep their own cursor.
+	if ( menuGui && VR_HasInputFocus() && idKeyInput::LastInputWasController() ) {
+		return;
+	}
 	// openPR06: retail Prey's pointer box (PREY.exe 1.4), half Doom 3's for the
 	// same 32-texel art: 16 units of the 640x480 canvas on a menu, 32 on a
 	// world GUI.
-	if ( !desktop || desktop->GetFlags() & WIN_MENUGUI ) {
+	if ( menuGui ) {
 		uiManagerLocal.dc.DrawCursor(&cursorX, &cursorY, 16.0f );
 	} else {
 		uiManagerLocal.dc.DrawCursor(&cursorX, &cursorY, 32.0f );
@@ -2902,4 +2919,13 @@ bool idUserInterfaceLocal::GetMaxTextIndex( const char *windowName, const char *
 	}
 
 	return measureDc->GetMaxTextIndex( text, pixelLimit, textScale, wrapInfo );
+}
+
+bool UI_AdoptNativePresenceThread( void ) {
+	if ( uiManagerLocal.nativeBoundaryActive || uiManagerLocal.textBoundaryActive
+			|| uiManagerLocal.clipboardBoundaryActive || uiManagerLocal.applicationPumpDepth != 0 ) {
+		return false;
+	}
+	uiManagerLocal.nativePresenceThread = std::this_thread::get_id();
+	return true;
 }

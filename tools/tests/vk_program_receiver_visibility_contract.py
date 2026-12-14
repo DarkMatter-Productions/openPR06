@@ -83,7 +83,7 @@ def main() -> int:
     require(visibility, r"VK_Exec_ShadowVisibilityPipeline\( interPass\.shadowMode == 2 \)", "the visibility pipeline")
     require(visibility, r"interPass\.programVisibility = true;\s*VK_DrawSingleInteractionMode\( &din, false, 0\.0f, 0\.0f, false \);\s*"
             r"interPass\.programVisibility = false;", "the visibility draw goes through the shadowed interaction")
-    require(visibility, r"vkCmdBindPipeline\([^;]*interPass\.pipelinePointShadowed : interPass\.pipelineShadowed \);",
+    require(visibility, r"(?:VK_Exec_CmdBindPipeline|vkCmdBindPipeline)\([^;]*interPass\.pipelinePointShadowed : interPass\.pipelineShadowed \);",
             "the stock shadowed pipeline is bound again after the visibility draw")
     require(visibility, r"return interPass\.drawCount > drawsBefore;", "false when the visibility did not draw")
     stage = body(interactions, "static void VK_DrawPreyInteractionProgramStage(")
