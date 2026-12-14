@@ -31,10 +31,7 @@ import tempfile
 from filesystem_case_segments import function_body
 
 ROOT = Path(__file__).resolve().parents[2]
-LANGUAGES = (
-    "brazilian", "czech", "english", "french", "german", "hungarian",
-    "italian", "polish", "russian", "spanish", "turkish", "ukrainian",
-)
+LANGUAGES = ("english", "french", "italian", "spanish")
 
 
 def read(relative_path: str) -> str:
@@ -121,13 +118,32 @@ def test_static_contracts() -> None:
     require(frag, "if (block.mapping.w > 0.5 && block.options.x < 1.5)",
             "hdr_output.frag suppresses highlight expansion over calibration UI dock")
 
-    # 4. Retained UI adapter allow-list, menu-close cleanup, generated .rui modals, and all 12 languages.
+    # 4. Retained UI adapter allow-list, menu-close cleanup, generated .rui modal, and shipped languages.
     require(ui_cpp, '{"r_hdrOutputSDRCurve",{0,0,1,true,{},{0,1}}}', "UserInterfaceRetained.cpp SDR curve allow-list")
     require(ui_cpp, '{"r_hdrOutputCalibration",{0,0,2,true,{},{0,1,2}}}', "UserInterfaceRetained.cpp calibration 0..2 allow-list")
     require(ui_cpp, 'cvarSystem->GetCVarInteger("r_hdrOutputCalibration") != 0', "UserInterfaceRetained.cpp deactivate reset")
-    # openPR06: the calibration modal and its strings live in openQ4's generated
-    # Quake 4 settings menus (content/baseoq4), which openPR06 does not carry;
-    # its own retained settings have no HDR calibration screen yet.
+    rui_path = "content/basepr/pak0/guis/menu/settings.rui"
+    raw = read(rui_path)
+    doc = json.loads(raw[raw.index("{"):])
+    for action in ("open.hdrCalibration", "close.hdrCalibration", "set.r_hdrOutputSDRCurve",
+                   "reset.r_hdrOutputPeak", "reset.r_hdrOutputPaperWhite", "reset.r_hdrOutputSDRCurve"):
+        assert action in doc["actions"], f"{rui_path}: missing action {action}"
+    for event in ("hdrCalibrationOpen", "hdrCalibrationClose", "hdrCalibrationReset"):
+        assert event in doc["events"], f"{rui_path}: missing event {event}"
+    ids = set()
+    def walk(node):
+        ids.add(node["id"])
+        for child in node.get("children", ()):
+            walk(child)
+    walk(doc["root"])
+    for nid in ("hdrCalibration-panel", "hdr_calibration_peak", "hdr_calibration_paper",
+                "hdr_calibration_sdr_curve", "hdr_calibration_defaults", "hdr_calibration_done"):
+        assert nid in ids, f"{rui_path}: missing node {nid}"
+
+    for lang in LANGUAGES:
+        lang_text = read(f"content/basepr/pak0/strings/{lang}_openpr06.lang")
+        for sid in range(234157, 234167):
+            require(lang_text, f'"#str_{sid}"', f"{lang}_openpr06.lang")
 
 
 def extract_function(source: str, signature: str) -> str:
@@ -445,7 +461,7 @@ int main() {{
             # argument's inner quotes as \", which cmd.exe takes literally.
             # The paths travel in the environment: cmd.exe decodes a script in
             # the console code page, which breaks a non-ASCII path written in it.
-            devcmd = ROOT / "tools" / "build" / "openq4_devcmd.cmd"
+            devcmd = ROOT / "tools" / "build" / "openpr06_devcmd.cmd"
             script = Path(tmp) / "build_vk08.cmd"
             script.write_text(
                 "@echo off\n"

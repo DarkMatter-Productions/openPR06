@@ -32,7 +32,9 @@ the core of it into PREY's game module (`hhPlayerView`, `hhPlayer`, `hhWeapon`):
   or turns you;
 - aiming with the controller (`vr_aimMode 1`), you hold your gun in your
   weapon hand, full size, and your shots leave from it along the controller's
-  aim (see [Weapon position](#weapon-position));
+  aim (see [Weapon position](#weapon-position)); in menus, a visible pointer
+  beam extends from the weapon hand to the floating menu screen while the
+  world aim marker stands down;
 - a red dot marks where your shot lands, at the target's depth, in place of
   the crosshair; `vr_aimLaser 2` adds a beam from the gun's muzzle;
 - your weapon hand's controller kicks with each shot, and both controllers
@@ -80,13 +82,17 @@ Still missing next to openQ4:
 ## Turning VR on
 
 1. Start your headset and its OpenXR runtime (for example SteamVR).
-2. Enter `vr_enable 1` at the console. VR starts at once. The setting is
-   saved, so the next launch starts in VR on its own. You can also launch with
-   `+set vr_enable 1`.
+2. Open **Options -> Game Options -> Virtual Reality** in the retained menu and
+   set **VR Mode** to **On** (or **Automatic**), or enter `vr_enable 1` at the
+   console. VR starts at once. The setting is saved, so the next launch starts
+   in VR on its own. You can also launch with `+set vr_enable 1`.
 
-openPR06's menus have no VR settings: openQ4's **Virtual Reality** settings tab
-isn't part of openPR06's retained Options page. The console settings below
-cover everything it sets.
+The **Options -> Game Options -> Virtual Reality** tab exposes VR mode,
+headset detection, play space, recenter and height calibration, aim mode, aim
+laser, left-handed mode, weapon aim pitch/yaw, movement direction, turn mode,
+snap turn angle, comfort vignette, room scale, haptics, VR HUD size, headset
+3D audio (HRTF), and the **Separate VR Config Profile** controls. The console
+settings below cover everything on that page plus finer tuning options.
 
 When VR is on, the desktop window shows what your left eye sees. To turn VR
 off again, enter `vr_enable 0`.
@@ -258,10 +264,10 @@ your own game draws them leaving the gun in your hand.
 By default (`vr_separateConfig 1`), openPR06 keeps your VR graphics, renderer, headset audio device, comfort and controller settings separate from your desktop setup, so switching between monitor play and a headset does not clobber either configuration.
 
 - **Shared base (`openPR06Config.cfg`)** keeps everything that belongs to both modes: language, player name and multiplayer preferences, subtitles, save and screenshot folders, `vr_*` options, keyboard and mouse bindings, and your flatscreen baseline.
-- **VR overlay (`openQ4_vr.cfg`)** sits beside it and stores only VR-scoped settings: graphics and performance preset options, renderer backend and device (`r_renderApi`, `r_renderDevice`), headset audio output (`s_deviceName`, `s_openALHRTF`), comfort and HUD tweaks, and `JOY1` to `JOY32` controller bindings.
-- **First-time VR safe defaults:** the first time VR starts with no VR overlay yet, openPR06 starts from your desktop baseline and turns off screen shake, view kick, CRT, stereoscopic 3D, motion blur, ray tracing and HDR output inside VR, leaving your desktop config untouched. Command-line `+set` overrides still take precedence.
+- **VR overlay (`openPR06_vr.cfg`)** sits beside it and stores only VR-scoped settings: graphics and performance preset options, renderer backend and device (`r_renderApi`, `r_renderDevice`), headset audio output (`s_deviceName`, `s_openALHRTF`), comfort and HUD tweaks, and `JOY1` to `JOY32` controller bindings.
+- **First-time VR safe defaults:** the first time VR starts with no VR overlay yet, openPR06 starts from your desktop baseline and turns off double vision, underwater distortion, cinematic shake, CRT, stereoscopic 3D, motion blur, ray tracing and HDR output inside VR, leaving your desktop config untouched. Command-line `+set` overrides still take precedence.
 - **Optional `autoexec_vr.cfg`:** place one beside `openPR06Config.cfg` to run extra console commands whenever a VR session begins.
-- **Profile tools:** the `vr_profile` console command takes `status`, `copy` (copy the desktop baseline into the VR overlay), `reset` (reset the overlay to safe VR defaults) or `simulate <0|1>` (test the VR profile on the desktop). Set `vr_separateConfig 0` to share a single config across both modes.
+- **Profile tools:** manage the profile from **Options -> Game Options -> Virtual Reality** (**Separate VR Config Profile**, **Copy Desktop to VR**, **Reset VR Profile**) or with the `vr_profile` console command (`status`, `copy`, `reset`, or `simulate <0|1>` to test the VR profile on the desktop). Set `vr_separateConfig 0` to share a single config across both modes.
 
 ## Troubleshooting
 

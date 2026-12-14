@@ -25,10 +25,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
-LANGUAGES = (
-    "brazilian", "czech", "english", "french", "german", "hungarian",
-    "italian", "polish", "russian", "spanish", "turkish", "ukrainian",
-)
+LANGUAGES = ("english", "french", "italian", "spanish")
 
 
 def read(relative: str) -> str:
@@ -109,9 +106,14 @@ def validate_contracts() -> None:
     macos_misc = read("src/sys/macos/macos_misc.mm")
     require(macos_misc, "activateFileViewerSelectingURLs:", "macOS Finder file reveal")
 
-    # openPR06: the capture notice's strings and its generated toast are
-    # openQ4 Quake 4 menu content (content/baseoq4); openPR06 does not ship
-    # the toast yet, and the engine skips the notice without it.
+    for lang in LANGUAGES:
+        lang_text = read(f"content/basepr/pak0/strings/{lang}_openpr06.lang")
+        for sid in ("#str_234154", "#str_234155", "#str_234156"):
+            require(lang_text, f'"{sid}"', f"{lang}_openpr06.lang capture notice string")
+
+    toast_rui = read("content/basepr/pak0/guis/hud/capture_notice.rui")
+    for token in ('"capture.shown"', '"capture.text"', '"captureEnter"', '"captureLeave"', '"captureRest"'):
+        require(toast_rui, token, "guis/hud/capture_notice.rui")
 
 
 NATIVE_HARNESS = r'''
@@ -182,7 +184,7 @@ int main() {
 	check(FormatCaptureFilename("awakening", "maps/game/m01.map", 2026, 12, 11, 14, 30, 15, 2, "png", fname, sizeof(fname)) &&
 		std::strcmp(fname, "awakening_m01_20261211-143015_2.png") == 0, "awakening collision shot");
 	check(FormatCaptureFilename(nullptr, "", 2026, 12, 11, 9, 5, 3, 1, ".jpg", fname, sizeof(fname)) &&
-		std::strcmp(fname, "openq4_20261211-090503.jpg") == 0, "menu fallback shot");
+		std::strcmp(fname, "openpr06_20261211-090503.jpg") == 0, "menu fallback shot");
 
 	// Root containment and native joining
 	check(IsPathWithinRoot("C:\\Users\\Alice\\Pictures\\openQ4\\shot.png", "c:/users/alice/pictures/openq4", true),
@@ -227,7 +229,7 @@ def run_native_policy_tests() -> None:
             else:
                 # The paths travel in the environment: cmd.exe decodes a script in
                 # the console code page, which breaks a non-ASCII path written in it.
-                devcmd = ROOT / "tools/build/openq4_devcmd.cmd"
+                devcmd = ROOT / "tools/build/openpr06_devcmd.cmd"
                 batch = tmp_path / "build_policy_test.cmd"
                 batch.write_text(
                     '@echo off\r\ncall "%OPENQ4_HARNESS_DEVCMD%" >nul\r\n'

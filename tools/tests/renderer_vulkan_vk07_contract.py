@@ -359,7 +359,7 @@ int main() {{
             # argument's inner quotes as \", which cmd.exe takes literally.
             # The paths travel in the environment: cmd.exe decodes a script in
             # the console code page, which breaks a non-ASCII path written in it.
-            devcmd = ROOT / "tools" / "build" / "openq4_devcmd.cmd"
+            devcmd = ROOT / "tools" / "build" / "openpr06_devcmd.cmd"
             script = Path(tmp) / "build_vk07.cmd"
             script.write_text(
                 "@echo off\n"

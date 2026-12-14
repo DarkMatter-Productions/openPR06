@@ -105,7 +105,7 @@ Start with [release status](docs/user/release-status.md): what works today and w
 ## Getting help
 
 - **Something broken?** Open an [issue](https://github.com/themuffinator/openPR06/issues) with your setup details and a log: launch with `+set logFile 2`, reproduce the problem and attach the `qconsole.log` it writes to your save folder.
-- **Crashed on Windows?** Attach the log and minidump from the `crashes/` folder beside the executable.
+- **Crashed on Windows?** Attach the log and minidump from `basepr/crashes/` inside your save folder (run `openCrashesFolder` in the console, or check `crashes/` beside the executable if the crash happened during early startup).
 - **Building on a Mac?** macOS isn't supported yet, but the [macOS support-data guide](docs/user/macos-support-data.md) shows what a useful report contains.
 - **Want to chat?** Find us on the [DarkMatter Discord](https://discord.gg/T32mFejwR4).
 

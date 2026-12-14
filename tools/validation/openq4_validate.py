@@ -988,6 +988,11 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         (root / "tools" / "tests" / 'vk_display_color_mapping_capture.py', ['--self-test']),
         (root / "tools" / "tests" / 'renderer_vulkan_state_cache.py', []),
         (root / "tools" / "tests" / 'renderer_vulkan_vk07_contract.py', []),
+        (root / "tools" / "tests" / 'renderer_vulkan_vk08_contract.py', []),
+        (root / "tools" / "tests" / 'user_storage_phase1.py', []),
+        (root / "tools" / "tests" / 'user_storage_phase2.py', []),
+        (root / "tools" / "tests" / 'vr_config_profile.py', []),
+        (root / "tools" / "tests" / 'core09_fast_map_contract.py', []),
     ]
     argument_checks = [
         (test, test_args) for test, test_args in inherited_argument_checks if test.name not in excluded_tests

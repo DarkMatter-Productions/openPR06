@@ -16,18 +16,17 @@ Verifies:
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LANGS = (
-    "brazilian", "czech", "english", "french", "german", "hungarian",
-    "italian", "polish", "russian", "spanish", "turkish", "ukrainian",
-)
+LANGS = ("english", "french", "italian", "spanish")
 
 
 def read_text(rel: str) -> str:
@@ -69,9 +68,9 @@ int main() {
         "r_ssao", "r_ssaoMethod", "r_bloom", "r_hdrToneMap", "r_hdrOutput",
         "r_temporalAA", "r_multiSamples", "r_crt", "r_stereo3D",
         "s_deviceName", "s_openALHRTF",
-        "g_screenShake", "ui_cinematicShake", "g_viewKick", "g_weaponMuzzleKick",
+        "g_doubleVision", "ui_cinematicShake", "r_underwater",
         "ui_autoSwitch", "ui_autoReload", "in_toggleCrouch", "in_alwaysRun",
-        "g_crosshairCustom", "ui_hudLayout", "ui_hudScale", "ui_hudOpacity"
+        "g_crosshair", "g_showHud", "ui_hudLayout", "ui_hudScale", "ui_hudOpacity"
     }) {
         Expect(IsVRScopedCVar(expected), expected);
     }
@@ -113,7 +112,7 @@ int main() {
         "// comment header\n"
         "seta r_bloom \"0\"\n"
         "seta r_bloom \"1\" // trailing comment\n"
-        "set g_screenShake 0\n"
+        "set g_doubleVision 0\n"
         "seta s_deviceName \"OpenAL Soft on Valve Index\"\n"
         "seta ui_name \"HijackAttempt\"\n"
         "seta vr_enable \"0\"\n"
@@ -132,13 +131,13 @@ int main() {
     Expect(parsed.joyBinds.size() == 2, "2 JOY binds parsed (JOY1 bind, JOY2 unbind)");
     Expect(parsed.rejectedLines == 8, "8 disallowed/malformed lines rejected");
 
-    bool sawBloom = false, sawShake = false, sawAudio = false;
+    bool sawBloom = false, sawDoubleVision = false, sawAudio = false;
     for (const auto& cv : parsed.cvars) {
         if (EqualIgnoreCase(cv.name, "r_bloom")) { sawBloom = (cv.value == "1"); }
-        if (EqualIgnoreCase(cv.name, "g_screenShake")) { sawShake = (cv.value == "0"); }
+        if (EqualIgnoreCase(cv.name, "g_doubleVision")) { sawDoubleVision = (cv.value == "0"); }
         if (EqualIgnoreCase(cv.name, "s_deviceName")) { sawAudio = (cv.value == "OpenAL Soft on Valve Index"); }
     }
-    Expect(sawBloom && sawShake && sawAudio, "parsed VR CVars have expected last-wins values");
+    Expect(sawBloom && sawDoubleVision && sawAudio, "parsed VR CVars have expected last-wins values");
 
     bool sawJoy1 = false, sawJoy2Unbound = false;
     for (const auto& jb : parsed.joyBinds) {
@@ -176,13 +175,40 @@ def compile_and_run_native_policy_test() -> None:
         cl = shutil.which("cl")
         cxx = shutil.which("clang++") or shutil.which("g++")
         if os.name == "nt" and cl:
-            cmd = [cl, "/nologo", "/std:c++20", "/EHsc", "/W3", f"/I{ROOT}", str(src), preset_cpp, f"/Fe:{exe}"]
+            build = subprocess.run(
+                [cl, "/nologo", "/std:c++20", "/EHsc", "/W3", f"/I{ROOT}", str(src), preset_cpp, f"/Fe:{exe}"],
+                cwd=tmp, capture_output=True, text=True,
+            )
         elif cxx:
-            cmd = [cxx, "-std=c++20", "-Wall", "-Wextra", f"-I{ROOT}", str(src), preset_cpp, "-o", str(exe)]
+            build = subprocess.run(
+                [cxx, "-std=c++20", "-Wall", "-Wextra", f"-I{ROOT}", str(src), preset_cpp, "-o", str(exe)],
+                cwd=tmp, capture_output=True, text=True,
+            )
+        elif os.name == "nt":
+            devcmd = ROOT / "tools" / "build" / "openpr06_devcmd.cmd"
+            batch = tmp_path / "build_vr_profile_test.cmd"
+            batch.write_text(
+                '@echo off\r\ncall "%OPENQ4_HARNESS_DEVCMD%" >nul\r\n'
+                'if errorlevel 1 exit /b %errorlevel%\r\n'
+                'cl /nologo /std:c++20 /EHsc /W3 /I"%OPENQ4_HARNESS_ROOT%" '
+                '"%OPENQ4_HARNESS_SOURCE%" "%OPENQ4_HARNESS_PRESET%" /Fe:"%OPENQ4_HARNESS_EXE%"\r\n',
+                encoding="ascii",
+            )
+            build = subprocess.run(
+                ["cmd", "/d", "/c", str(batch)],
+                cwd=tmp, capture_output=True, text=True,
+                env={
+                    **os.environ,
+                    "OPENQ4_HARNESS_DEVCMD": str(devcmd),
+                    "OPENQ4_HARNESS_ROOT": str(ROOT),
+                    "OPENQ4_HARNESS_SOURCE": str(src),
+                    "OPENQ4_HARNESS_PRESET": preset_cpp,
+                    "OPENQ4_HARNESS_EXE": str(exe),
+                },
+            )
         else:
             raise RuntimeError("No C++20 compiler found (cl, clang++, or g++)")
 
-        build = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
         if build.returncode != 0:
             raise AssertionError(f"Native compile failed:\n{build.stdout}\n{build.stderr}")
 
@@ -257,10 +283,33 @@ def check_contracts() -> None:
     for token in ('"vrProfile.active"', '"vrProfile.statusLabel"', '"vrProfile.summary"'):
         assert token in session_menu, f"Session_menu.cpp missing {token}"
 
-    # openPR06: the VR profile rows, modal and strings are built by openQ4's
-    # Quake 4 menu generators (retained_game.py, retained_vr.py) into
-    # content/baseoq4, which openPR06 does not carry; its own settings menus
-    # have no VR profile rows yet.
+    profile_h = read_text("src/framework/VRConfigProfile.h")
+    assert '"openPR06_vr.cfg"' in profile_h, "VRConfigProfile.h must define VR_CONFIG_FILE as openPR06_vr.cfg"
+    policy_h = read_text("src/framework/VRConfigProfilePolicy.h")
+    assert '"openPR06_vr.cfg"' in policy_h, "VRConfigProfilePolicy.h must define kVRConfigFileName as openPR06_vr.cfg"
+
+    for lang in LANGS:
+        lang_text = read_text(f"content/basepr/pak0/strings/{lang}_openpr06.lang")
+        for sid in range(234240, 234253):
+            assert f'"#str_{sid}"' in lang_text, f"{lang}_openpr06.lang missing #str_{sid}"
+
+    settings_raw = read_text("content/basepr/pak0/guis/menu/settings.rui")
+    settings_doc = json.loads(re.sub(r"^\s*//.*$", "", settings_raw, flags=re.M))
+    settings_ids: set[str] = set()
+    def walk_ids(node: dict) -> None:
+        ident = node.get("id")
+        if isinstance(ident, str):
+            settings_ids.add(ident)
+        for child in node.get("children", ()):
+            if isinstance(child, dict):
+                walk_ids(child)
+    walk_ids(settings_doc["root"])
+    for nid in ("opt_vr_separateconfig", "act_vrprofilecopydesktop", "act_vrprofilereset", "options-vr-profile-banner"):
+        assert nid in settings_ids, f"settings.rui missing VR profile node {nid}"
+    for key in ("vrProfile.active", "vrProfile.statusLabel", "vrProfile.summary"):
+        assert key in settings_doc.get("state", {}), f"settings.rui missing state key {key}"
+    for act in ("vrProfileCopyDesktop", "vrProfileReset"):
+        assert act in settings_doc.get("actions", {}), f"settings.rui missing action {act}"
 
 
 def main() -> int:

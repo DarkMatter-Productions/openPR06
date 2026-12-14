@@ -24,10 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LANGUAGES = (
-    "brazilian", "czech", "english", "french", "german", "hungarian",
-    "italian", "polish", "russian", "spanish", "turkish", "ukrainian",
-)
+LANGUAGES = ("english", "french", "italian", "spanish")
 
 
 def read_text(rel: str) -> str:
@@ -51,13 +48,13 @@ def walk_ids(node: dict, out: set[str]) -> None:
 
 def check_localization() -> None:
     keys = [f"#str_{n}" for n in range(234200, 234232)]
-    english_text = read_text("content/baseoq4/pak0/strings/english_openq4.lang")
+    english_text = read_text("content/basepr/pak0/strings/english_openpr06.lang")
     english_table = dict(re.findall(r'"(#str_\d+)"\s+"([^"]*)"', english_text))
     for lang in LANGUAGES:
-        text = read_text(f"content/baseoq4/pak0/strings/{lang}_openq4.lang")
+        text = read_text(f"content/basepr/pak0/strings/{lang}_openpr06.lang")
         found = dict(re.findall(r'"(#str_\d+)"\s+"([^"]*)"', text))
         missing = [k for k in keys if k not in found]
-        assert not missing, f"{lang}_openq4.lang missing Phase 2 keys: {missing}"
+        assert not missing, f"{lang}_openpr06.lang missing Phase 2 keys: {missing}"
         for k in ("#str_234224", "#str_234226"):
             expected_ph = re.findall(r"%[ds]", english_table[k])
             actual_ph = re.findall(r"%[ds]", found[k])
@@ -69,31 +66,27 @@ def check_localization() -> None:
 
 
 def check_retained_documents() -> None:
-    game_docs = (
-        "content/baseoq4/pak0/guis/menu/settings/game.rui",
-        "content/baseoq4/pak3/guis/menu/settings/game_awakening.rui",
-        "content/baseoq4/pak0/guis/menu/touch/game.rui",
-        "content/baseoq4/pak3/guis/menu/touch/game_awakening.rui",
-    )
+    settings_rel = "content/basepr/pak0/guis/menu/settings.rui"
+    doc = load_rui(settings_rel)
+    ids: set[str] = set()
+    walk_ids(doc["root"], ids)
     required_game_ids = {
-        "game_screenshotnaming",
-        "game_screenshotclipboard",
-        "game_screenshotnotice",
-        "game_screenshotsound",
-        "game_storage",
-        "storageModal",
-        "storage_screenshotmode",
-        "storage_screenshotbrowse",
-        "storage_videomode",
-        "storage_videobrowse",
-        "storage_clearcache",
-        "storage_openscreenshots",
-        "storage_openvideos",
-        "storage_opensaves",
-        "storage_opendemos",
-        "storage_openconfig",
-        "storage_openlogs",
-        "storage_opencrashes",
+        "opt_r_screenshotnaming",
+        "opt_r_screenshotcopyclipboard",
+        "opt_r_screenshotnotice",
+        "opt_r_screenshotsound",
+        "opt_storagescreenshotmode",
+        "act_storagebrowsescreenshots",
+        "opt_storagevideomode",
+        "act_storagebrowsevideos",
+        "act_storageclearcache",
+        "act_storageopenscreenshots",
+        "act_storageopenvideos",
+        "act_storageopensaves",
+        "act_storageopendemos",
+        "act_storageopenconfig",
+        "act_storageopenlogs",
+        "act_storageopencrashes",
     }
     required_game_actions = {
         "storageScreenshotMode",
@@ -109,47 +102,28 @@ def check_retained_documents() -> None:
         "storageOpenLogs",
         "storageOpenCrashes",
     }
-    for rel in game_docs:
-        doc = load_rui(rel)
-        ids: set[str] = set()
-        walk_ids(doc["root"], ids)
-        missing_ids = required_game_ids - ids
-        assert not missing_ids, f"{rel} missing storage controls: {sorted(missing_ids)}"
-        missing_actions = required_game_actions - set(doc.get("actions", {}))
-        assert not missing_actions, f"{rel} missing storage actions: {sorted(missing_actions)}"
-        for key in ("storage.canOpenFolder", "storage.canBrowse", "storage.cacheSize", "storage.summary"):
-            assert key in doc.get("state", {}), f"{rel} missing state key {key}"
+    missing_ids = required_game_ids - ids
+    assert not missing_ids, f"{settings_rel} missing storage controls: {sorted(missing_ids)}"
+    missing_actions = required_game_actions - set(doc.get("actions", {}))
+    assert not missing_actions, f"{settings_rel} missing storage actions: {sorted(missing_actions)}"
+    for key in ("storage.canOpenFolder", "storage.canBrowse", "storage.cacheSize", "storage.summary"):
+        assert key in doc.get("state", {}), f"{settings_rel} missing state key {key}"
 
-    for rel in (
-        "content/baseoq4/pak0/guis/menu/loadgame.rui",
-        "content/baseoq4/pak0/guis/menu/loadgame_strogg.rui",
-        "content/baseoq4/pak3/guis/menu/loadgame_awakening.rui",
-    ):
-        doc = load_rui(rel)
-        ids = set()
-        walk_ids(doc["root"], ids)
-        assert "load_openfolder" in ids, f"{rel} missing load_openfolder"
-        assert "load.canOpenFolder" in doc["state"], f"{rel} missing load.canOpenFolder"
-        assert doc["actions"]["openFolder"]["arguments"]["command"] == "loadOpenFolder", rel
+    load_rel = "content/basepr/pak0/guis/menu/loadgame.rui"
+    load_doc = load_rui(load_rel)
+    load_ids: set[str] = set()
+    walk_ids(load_doc["root"], load_ids)
+    assert "load_openfolder" in load_ids, f"{load_rel} missing load_openfolder"
+    assert "load.canOpenFolder" in load_doc["state"], f"{load_rel} missing load.canOpenFolder"
+    assert load_doc["actions"]["loadOpenFolder"]["arguments"]["command"] == "loadOpenFolder", load_rel
 
-    for rel in (
-        "content/baseoq4/pak0/guis/menu/savegame.rui",
-        "content/baseoq4/pak0/guis/menu/savegame_strogg.rui",
-        "content/baseoq4/pak3/guis/menu/savegame_awakening.rui",
-    ):
-        doc = load_rui(rel)
-        ids = set()
-        walk_ids(doc["root"], ids)
-        assert "save_openfolder" in ids, f"{rel} missing save_openfolder"
-        assert "save.canOpenFolder" in doc["state"], f"{rel} missing save.canOpenFolder"
-        assert doc["actions"]["openFolder"]["arguments"]["command"] == "saveOpenFolder", rel
-
-    demos = load_rui("content/baseoq4/pak0/guis/menu/demos.rui")
-    demo_ids: set[str] = set()
-    walk_ids(demos["root"], demo_ids)
-    assert "demo_openfolder" in demo_ids, "demos.rui missing demo_openfolder"
-    assert "demos.canOpenFolder" in demos["state"], "demos.rui missing demos.canOpenFolder"
-    assert demos["actions"]["openFolder"]["arguments"]["command"] == "demosOpenFolder"
+    save_rel = "content/basepr/pak0/guis/menu/savegame.rui"
+    save_doc = load_rui(save_rel)
+    save_ids: set[str] = set()
+    walk_ids(save_doc["root"], save_ids)
+    assert "save_openfolder" in save_ids, f"{save_rel} missing save_openfolder"
+    assert "save.canOpenFolder" in save_doc["state"], f"{save_rel} missing save.canOpenFolder"
+    assert save_doc["actions"]["saveOpenFolder"]["arguments"]["command"] == "saveOpenFolder", save_rel
 
 
 def check_adapter_and_platform() -> None:
@@ -216,10 +190,8 @@ def check_adapter_and_platform() -> None:
 
 
 def main() -> int:
-    # openPR06: check_localization and check_retained_documents read openQ4's
-    # generated Quake 4 menus and string tables (content/baseoq4), which
-    # openPR06 does not carry; its own menus have no storage rows yet. The
-    # engine side is still checked.
+    check_localization()
+    check_retained_documents()
     check_adapter_and_platform()
     print("user_storage_phase2: PASS")
     return 0

@@ -32,7 +32,7 @@ To rebind an action, select its row and press the key, mouse button or controlle
 
 The game's tips ("Press C to crouch") show the key of the device you used last: the keyboard's key or mouse button, or a picture of the controller button in the same style while you play on a controller (Xbox, PlayStation, Nintendo and Steam Deck buttons follow **Button Prompt Style**). When an action has no binding on the device you are using, the tip shows its binding on the other one.
 
-The retained interface (`ui_retained 1`, the default) adds **Mouse** and **Controller** tabs to Options -> Controls: acceleration, always run, toggle crouch, stick dead zone, look and move curves, invert look, trigger press point, rumble, gyro, touchpad, button prompt style and swapped confirm and back. Bound keys show as keycap, mouse and controller glyphs, and controllers have default bindings (`basepr/openpr06_bindings.cfg`). PREY's stock menus (`ui_retained 0`) have only the binding pages.
+The retained interface (`ui_retained 1`, the default) adds **Mouse** and **Controller** tabs to Options -> Controls: acceleration, **Invert Mouse** (`Off`, `Vertical`, `Horizontal`, `Both` via `m_invertLook`), **Keyboard Grab** (`in_grabKeyboard`), **Ignore Console Key** (`in_ignoreConsoleKey`), always run, toggle crouch, stick dead zone, look and move curves, invert look, trigger press point, rumble, gyro, touchpad, button prompt style and swapped confirm and back. Bound keys show as keycap, mouse and controller glyphs, and controllers have default bindings (`basepr/openpr06_bindings.cfg`). PREY's stock menus (`ui_retained 0`) have only the binding pages.
 
 Every retained menu also names the keys it answers along its foot: Select and Back, and a page's own action such as Load, Delete or Save. Each shows the device you used last, the keyboard's Enter and Esc keys or your controller's buttons in its style (**Button Prompt Style**), with confirm and back trading places when **Swap Confirm/Back** is in effect or a Nintendo controller is in use. Clicking a prompt does what its key does. On a touch screen the prompts hide until you press a key or use a mouse or controller again.
 
@@ -74,7 +74,7 @@ The stock **Options -> Game Options** menu sets free look, toggle zoom, inverted
 | Free Look | `in_freeLook` | `1` | Lets the mouse control view direction. |
 | Toggle Zoom | `in_toggleZoom` | `0` | Makes zoom a toggle instead of hold-to-zoom. |
 | Invert Mouse | `m_pitch` | `0.022` | A negative value flips vertical mouse look. |
-| (console) | `m_invertLook` | `0` | Inverts mouse look axes without changing `m_pitch`/`m_yaw`: `0` off, `1` vertical (pitch), `2` horizontal (yaw), `3` both. |
+| Invert Mouse (Retained) | `m_invertLook` | `0` | Inverts mouse look axes without changing `m_pitch`/`m_yaw`: `0` off, `1` vertical (pitch), `2` horizontal (yaw), `3` both. Available in **Options -> Controls -> Mouse**. |
 | Mouse Smooth | `m_smooth` | `1` | Higher values (up to `8`) smooth motion but feel less direct. |
 | Mouse Sensitivity | `sensitivity` | `5` | Main mouse look speed. With `m_cpi` set, this is degrees per centimetre. |
 | Mouse CPI | `m_cpi` | `0` | Set this to your mouse CPI/DPI for physical sensitivity. `0` keeps classic raw-count behavior. |
@@ -84,8 +84,8 @@ The stock **Options -> Game Options** menu sets free look, toggle zoom, inverted
 | Accel Curve | `cl_mouseAccelPower` | `2` | Acceleration curve shape. `2` matches Quake Live's default power. |
 | Sensitivity Cap | `cl_mouseSensCap` | `0` | Caps accelerated sensitivity when set above `0`. |
 | Console Access | `con_allowConsole` | `1` | `1` lets tilde open the console; `0` requires Ctrl+Alt+Tilde. `Shift+Esc` always toggles the console on any keyboard layout. |
-| (console) | `in_ignoreConsoleKey` | `0` | Set to `1` to ignore the layout console key (`` ` `` / `^` / `§`) so it can be bound or typed in chat and the console; `Shift+Esc` still toggles the console. |
-| (console) | `in_grabKeyboard` | `0` | Set to `1` to grab the keyboard during active gameplay so desktop shortcuts (`Alt+Tab`, `Super`) don't interrupt play. It releases when the window is unfocused or minimized, or in menus and the console. |
+| Ignore Console Key | `in_ignoreConsoleKey` | `0` | Set to `1` (or toggle in **Options -> Controls -> Mouse**) to ignore the layout console key (`` ` `` / `^` / `§`) so it can be bound or typed in chat and the console; `Shift+Esc` still toggles the console. |
+| Keyboard Grab | `in_grabKeyboard` | `0` | Set to `1` (or toggle in **Options -> Controls -> Mouse**) to grab the keyboard during active gameplay so desktop shortcuts (`Alt+Tab`, `Super`) don't interrupt play. It releases when the window is unfocused or minimized, or in menus and the console. |
 | (console) | `in_namePressed` | `0` | Set to `1` to print the engine bind name, localized label and SDL key/scancode of every key or button you press. |
 
 `m_maxMouseDelta 0` (the default) keeps the high-DPI path unclamped. Set a positive value only if a faulty mouse or driver creates large camera jumps. `cl_mouseAccelDebug 1` writes acceleration samples to `logs/mouse.log` under the active save path.
@@ -207,10 +207,12 @@ The console takes the keyboard and the mouse while it's open.
 
 | Key | What it does |
 |---|---|
-| `` ` `` or `~` | Opens and closes the console. Hold `Shift` to open it at a reduced height. |
+| `` ` ``, `~` or `Shift+Esc` | Opens and closes the console. Hold `Shift` with `` ` `` to open it at a reduced height; `Shift+Esc` works on every keyboard layout. |
 | `Esc` | Closes the completion list if one is showing, otherwise the console. |
 | `Enter` | Runs the line. If the highlighted completion would change the line, takes it first. |
-| `Tab`, `Shift+Tab` | Completes the word at the caret and steps through the matches. |
+| `Tab`, `Shift+Tab`, `Right` | Completes the word at the caret (including CVar values, map names, wildcards, and fuzzy matches) and steps through the matches; `Right` at the end of the line accepts inline ghost-text suggestions. |
+| `Ctrl+Space` | Opens or refreshes the completion popup explicitly. |
+| `Ctrl+Backspace`, `Ctrl+Delete` | Deletes one word backward or forward. |
 | `Up`, `Down` | Steps through the commands you ran before; `Down` returns to the line you were typing. While the completion list shows, they move through the list. |
 | `Page Up`, `Page Down`, mouse wheel | Scrolls the log by `con_scrollLines` lines. While the completion list shows, the page keys move through it a page at a time. |
 | `Ctrl+Home`, `Ctrl+End` | Jumps to the oldest and the newest line of the log. |

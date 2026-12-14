@@ -3452,6 +3452,22 @@ carries their summaries.
 
 ## Appendix D. Change record
 
+### Version 1.34, 14 December 2026
+
+- Section 12.5, Options: added **Files & Storage** and **Virtual Reality** side
+  tabs under Game Options (including the Sparse VR Profile badge and controls),
+  exposed Mouse look-inversion (`m_invertLook`), keyboard grab, console-key
+  handling, UI anti-aliasing, JPEG screenshot format/quality, tooltips toggle,
+  Vulkan HDR Output controls and the full-screen steel-glass **HDR
+  Calibration** overlay, Blue-Noise shadow filtering, point shadow filtering,
+  adaptive shadow resolution, and progressive mip streaming.
+- Section 12.5, Load/Save, MultiPrey & Notices: added **Open Folder** to Load
+  Game and Save Game, enabled the 26-color Color Editor popover re-themed to
+  Prey steel-glass (`chain` font and `#6F86A1`/`#B3CCE6`/`#CCDEFA` palette) on
+  MultiPrey player and server names, added Prey-styled retained menu notices
+  with action buttons, and added `guis/hud/capture_notice.rui` for screenshot
+  and video capture confirmations.
+
 ### Version 1.33, 28 November 2026
 
 - Section 12.5, Options: picture choices. Crosshair shows its crosshair on
