@@ -567,10 +567,15 @@ idAngles hhPlayerView::AngleOffset(float kickSpring, float kickDamping) {
 		}
 	}
 #endif
-	if (frametime > 48.0f) {
-		frametime = 48.0f;
-	}
+	frametime = idMath::ClampFloat( 0.0f, 48.0f, frametime );
 	//HUMANHEAD END
+
+	if ( !std::isfinite( kickSpeed.pitch ) || !std::isfinite( kickSpeed.yaw ) || !std::isfinite( kickSpeed.roll ) ) {
+		kickSpeed.Zero();
+	}
+	if ( !std::isfinite( kickAngles.pitch ) || !std::isfinite( kickAngles.yaw ) || !std::isfinite( kickAngles.roll ) ) {
+		kickAngles.Zero();
+	}
 
 	assert(!FLOAT_IS_NAN(kickSpeed.pitch) && !FLOAT_IS_NAN(kickSpeed.yaw) && !FLOAT_IS_NAN(kickSpeed.roll));
 	assert(!FLOAT_IS_NAN(kickAngles.pitch) && !FLOAT_IS_NAN(kickAngles.yaw) && !FLOAT_IS_NAN(kickAngles.roll));

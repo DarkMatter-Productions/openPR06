@@ -363,6 +363,9 @@ void idPlayerView::CalculateShake() {
 	if ( cvShake != NULL ) {
 		shakeVolume *= idMath::ClampFloat( 0.0f, 1.0f, cvShake->GetFloat() );
 	}
+	if ( !std::isfinite( shakeVolume ) || shakeVolume < 0.0f ) {
+		shakeVolume = 0.0f;
+	}
 	shakeAng[0] = gameLocal.random.CRandomFloat() * shakeVolume;
 	shakeAng[1] = gameLocal.random.CRandomFloat() * shakeVolume;
 	shakeAng[2] = gameLocal.random.CRandomFloat() * shakeVolume;

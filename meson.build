@@ -536,6 +536,21 @@ if get_option('build_native_tests')
   )
   test('openq4-idlist', openq4_idlist_test, timeout: 30)
 
+  openq4_frustum_under_test = custom_target(
+    'openq4-frustum-under-test',
+    input: files('src/idlib/bv/Bounds.cpp', 'src/idlib/bv/Frustum.cpp'),
+    output: 'FrustumUnderTest.inc',
+    command: [py, files('tools/tests/generate_frustum_test.py'), '@INPUT0@', '@INPUT1@', '@OUTPUT@'],
+    depend_files: files('tools/tests/async_drop_client_contract.py'),
+  )
+  openq4_frustum_constrain_test = executable(
+    'openq4-frustum-constrain-test',
+    [files('tools/tests/native/FrustumConstrainTest.cpp'), openq4_frustum_under_test],
+    include_directories: root_include_dir,
+    install: false,
+  )
+  test('openq4-frustum-constrain', openq4_frustum_constrain_test, timeout: 30)
+
   openq4_cmdargs_under_test = custom_target(
     'openq4-cmdargs-under-test',
     input: files('src/idlib/CmdArgs.cpp', 'src/idlib/CmdArgs.h', 'src/idlib/Lib.h'),

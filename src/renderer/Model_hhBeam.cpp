@@ -116,23 +116,44 @@ idRenderModel *hhRenderModelBeam::InstantiateDynamicModel( const renderEntity_s 
 	return staticModel;
 }
 
+static bool R_BeamVec3Finite( const idVec3 &v ) {
+	return std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
+}
+
 idBounds hhRenderModelBeam::Bounds( const renderEntity_s *renderEntity ) const {
 	idBounds result;
 	result.Clear();
-	if ( renderEntity == NULL || renderEntity->beamNodes == NULL || declBeam == NULL ) {
+	if ( renderEntity == NULL || renderEntity->beamNodes == NULL || declBeam == NULL || declBeam->numNodes <= 0 ) {
 		return idBounds( vec3_origin ).Expand( 8.0f );
 	}
 	for ( int beamIndex = 0; beamIndex < declBeam->numBeams; ++beamIndex ) {
 		const hhBeamNodes_t &beam = renderEntity->beamNodes[beamIndex];
+		idBounds beamBounds;
+		beamBounds.Clear();
 		for ( int node = 0; node < declBeam->numNodes; ++node ) {
-			result.AddPoint( beam.nodes[node] );
-		}
-		result.ExpandSelf( declBeam->thickness[beamIndex] * 0.5f );
-		for ( int endpoint = 0; endpoint < 2; ++endpoint ) {
-			if ( declBeam->quadShader[beamIndex][endpoint] != NULL ) {
-				result.AddBounds( idBounds( endpoint == 0 ? beam.nodes[0] : beam.nodes[declBeam->numNodes - 1] ).Expand( declBeam->quadSize[beamIndex][endpoint] * 0.5f ) );
+			if ( R_BeamVec3Finite( beam.nodes[node] ) ) {
+				beamBounds.AddPoint( beam.nodes[node] );
 			}
 		}
+		if ( !beamBounds.IsCleared() ) {
+			const float halfThickness = declBeam->thickness[beamIndex] * 0.5f;
+			if ( std::isfinite( halfThickness ) && halfThickness > 0.0f ) {
+				beamBounds.ExpandSelf( halfThickness );
+			}
+			result.AddBounds( beamBounds );
+		}
+		for ( int endpoint = 0; endpoint < 2; ++endpoint ) {
+			if ( declBeam->quadShader[beamIndex][endpoint] != NULL ) {
+				const idVec3 &endpointNode = ( endpoint == 0 ) ? beam.nodes[0] : beam.nodes[declBeam->numNodes - 1];
+				const float halfQuad = declBeam->quadSize[beamIndex][endpoint] * 0.5f;
+				if ( R_BeamVec3Finite( endpointNode ) && std::isfinite( halfQuad ) && halfQuad >= 0.0f ) {
+					result.AddBounds( idBounds( endpointNode ).Expand( halfQuad ) );
+				}
+			}
+		}
+	}
+	if ( result.IsCleared() ) {
+		return idBounds( vec3_origin ).Expand( 8.0f );
 	}
 	return result;
 }

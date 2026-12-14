@@ -78,6 +78,14 @@ void idPhysics_RigidBody::Integrate( float deltaTime, rigidBodyPState_t &next ) 
 	next.atRest = current.atRest;
 }
 
+static bool RB_Vec3IsFinite( const idVec3 &v ) {
+	return std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
+}
+
+static bool RB_Mat3IsFinite( const idMat3 &m ) {
+	return RB_Vec3IsFinite( m[0] ) && RB_Vec3IsFinite( m[1] ) && RB_Vec3IsFinite( m[2] );
+}
+
 /*
 ================
 idPhysics_RigidBody::CollisionImpulse
@@ -121,7 +129,14 @@ bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &im
 	if ( info.invMass ) {
 		impulseDenominator += info.invMass + ( ( info.invInertiaTensor * info.position.Cross( collision.c.normal ) ).Cross( info.position ) * collision.c.normal );
 	}
-	impulse = (impulseNumerator / impulseDenominator) * collision.c.normal;
+	if ( std::isfinite( impulseNumerator ) && std::isfinite( impulseDenominator ) && idMath::Fabs( impulseDenominator ) >= 1e-8f ) {
+		impulse = ( impulseNumerator / impulseDenominator ) * collision.c.normal;
+		if ( !RB_Vec3IsFinite( impulse ) ) {
+			impulse.Zero();
+		}
+	} else {
+		impulse.Zero();
+	}
 
 	// update linear and angular momentum with impulse
 	current.i.linearMomentum += impulse;
@@ -263,11 +278,14 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 		magnitude = normal.Normalize();
 		impulseNumerator = contactFriction * magnitude;
 		impulseDenominator = inverseMass + ( ( inverseWorldInertiaTensor * r.Cross( normal ) ).Cross( r ) * normal );
-		impulse = (impulseNumerator / impulseDenominator) * normal;
-
-		// apply friction impulse
-		current.i.linearMomentum += impulse;
-		current.i.angularMomentum += r.Cross(impulse);
+		if ( std::isfinite( impulseNumerator ) && std::isfinite( impulseDenominator ) && idMath::Fabs( impulseDenominator ) >= 1e-8f ) {
+			impulse = ( impulseNumerator / impulseDenominator ) * normal;
+			if ( RB_Vec3IsFinite( impulse ) ) {
+				// apply friction impulse
+				current.i.linearMomentum += impulse;
+				current.i.angularMomentum += r.Cross( impulse );
+			}
+		}
 
 		// if moving towards the surface at the contact point
 		if ( normalVelocity * contacts[i].normal < 0.0f ) {
@@ -275,11 +293,14 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 			normal = -normalVelocity;
 			impulseNumerator = normal.Normalize();
 			impulseDenominator = inverseMass + ( ( inverseWorldInertiaTensor * r.Cross( normal ) ).Cross( r ) * normal );
-			impulse = (impulseNumerator / impulseDenominator) * normal;
-
-			// apply impulse
-			current.i.linearMomentum += impulse;
-			current.i.angularMomentum += r.Cross( impulse );
+			if ( std::isfinite( impulseNumerator ) && std::isfinite( impulseDenominator ) && idMath::Fabs( impulseDenominator ) >= 1e-8f ) {
+				impulse = ( impulseNumerator / impulseDenominator ) * normal;
+				if ( RB_Vec3IsFinite( impulse ) ) {
+					// apply impulse
+					current.i.linearMomentum += impulse;
+					current.i.angularMomentum += r.Cross( impulse );
+				}
+			}
 		}
 	}
 }
@@ -913,8 +934,13 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 			}
 		}
 
-		current.i.linearMomentum = mass * ( ( current.i.position - oldOrigin ) / timeStep );
-		current.i.angularMomentum = inertiaTensor * ( ( current.i.orientation * oldAxis.Transpose() ).ToAngularVelocity() / timeStep );
+		if ( timeStep > 0.0f ) {
+			current.i.linearMomentum = mass * ( ( current.i.position - oldOrigin ) / timeStep );
+			current.i.angularMomentum = inertiaTensor * ( ( current.i.orientation * oldAxis.Transpose() ).ToAngularVelocity() / timeStep );
+		} else {
+			current.i.linearMomentum.Zero();
+			current.i.angularMomentum.Zero();
+		}
 		current.externalForce.Zero();
 		current.externalTorque.Zero();
 
@@ -956,9 +982,16 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	// tripping the huge-translation assert in debug builds. Absorb the motion instead and
 	// name the body, so whatever launched it can be found.
 	const float stepDistSqr = ( next.i.position - current.i.position ).LengthSqr();
-	if ( stepDistSqr > Square( CM_MAX_TRACE_DIST ) ) {
-		gameLocal.Warning( "rigid body step of %.0f units for entity '%s' type '%s' (mass %.4f, speed %.0f) at (%s); stopping it",
-							idMath::Sqrt( stepDistSqr ), self->name.c_str(), self->GetType()->classname,
+	const bool nextFinite = RB_Vec3IsFinite( next.i.position )
+		&& RB_Mat3IsFinite( next.i.orientation )
+		&& RB_Vec3IsFinite( next.i.linearMomentum )
+		&& RB_Vec3IsFinite( next.i.angularMomentum )
+		&& std::isfinite( stepDistSqr );
+	if ( !nextFinite || stepDistSqr > Square( CM_MAX_TRACE_DIST ) ) {
+		gameLocal.Warning( "rigid body %s step (%.0f units) for entity '%s' type '%s' (mass %.4f, speed %.0f) at (%s); stopping it",
+							nextFinite ? "oversized" : "non-finite",
+							nextFinite ? idMath::Sqrt( stepDistSqr ) : 0.0f,
+							self->name.c_str(), self->GetType()->classname,
 							mass, ( inverseMass * current.i.linearMomentum ).Length(), current.i.position.ToString( 0 ) );
 		next = current;
 		next.i.linearMomentum.Zero();

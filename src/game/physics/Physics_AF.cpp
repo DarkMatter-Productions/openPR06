@@ -4561,6 +4561,7 @@ void idAFTree::Factor( void ) const {
 				if ( !child->invI.InverseFastSelf() ) {
 					gameLocal.Warning( "idAFTree::Factor: couldn't invert %dx%d matrix for constraint '%s'",
 									child->invI.GetNumRows(), child->invI.GetNumColumns(), child->GetName().c_str() );
+					child->invI.Zero();
 				}
 				child->J = child->invI * child->J;
 
@@ -4571,6 +4572,7 @@ void idAFTree::Factor( void ) const {
 			if ( !body->invI.InverseFastSelf() ) {
 				gameLocal.Warning( "idAFTree::Factor: couldn't invert %dx%d matrix for body %s",
 								body->invI.GetNumRows(), body->invI.GetNumColumns(), body->GetName().c_str() );
+				body->invI.Zero();
 			}
 			if ( body->primaryConstraint ) {
 				body->J = body->invI * body->J;
@@ -5410,6 +5412,16 @@ void idPhysics_AF::Evolve( float timeStep ) {
 	maxLinearVelocity = af_maxLinearVelocity.GetFloat() / timeStep;
 	maxAngularVelocity = af_maxAngularVelocity.GetFloat() / timeStep;
 
+	auto vec3Finite = []( const idVec3 &v ) -> bool {
+		return std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
+	};
+	auto vec6Finite = [&]( const idVec6 &v ) -> bool {
+		return vec3Finite( v.SubVec3( 0 ) ) && vec3Finite( v.SubVec3( 1 ) );
+	};
+	auto mat3Finite = [&]( const idMat3 &m ) -> bool {
+		return vec3Finite( m[0] ) && vec3Finite( m[1] ) && vec3Finite( m[2] );
+	};
+
 	for ( i = 0; i < bodies.Num(); i++ ) {
 		body = bodies[i];
 
@@ -5417,10 +5429,22 @@ void idPhysics_AF::Evolve( float timeStep ) {
 		body->InverseWorldSpatialInertiaMultiply( body->acceleration, body->totalForce.ToFloatPtr() );
 		body->next->spatialVelocity = body->current->spatialVelocity + timeStep * body->acceleration.SubVec6(0);
 
+		if ( !vec6Finite( body->next->spatialVelocity ) ) {
+			static int warnedNonFiniteAFVel = 0;
+			if ( warnedNonFiniteAFVel < 8 ) {
+				++warnedNonFiniteAFVel;
+				gameLocal.Warning( "idPhysics_AF::Evolve: non-finite spatial velocity on '%s' body '%s'; zeroing",
+								self ? self->name.c_str() : "<null>", body->GetName().c_str() );
+			}
+			body->next->spatialVelocity.Zero();
+		}
+
 		if ( maxLinearVelocity > 0.0f ) {
 			// cap the linear velocity
 			vSqr = body->next->spatialVelocity.SubVec3(0).LengthSqr();
-			if ( vSqr > Square( maxLinearVelocity ) ) {
+			if ( !std::isfinite( vSqr ) ) {
+				body->next->spatialVelocity.SubVec3(0).Zero();
+			} else if ( vSqr > Square( maxLinearVelocity ) ) {
 				body->next->spatialVelocity.SubVec3(0) *= idMath::InvSqrt( vSqr ) * maxLinearVelocity;
 			}
 		}
@@ -5428,7 +5452,9 @@ void idPhysics_AF::Evolve( float timeStep ) {
 		if ( maxAngularVelocity > 0.0f ) {
 			// cap the angular velocity
 			vSqr = body->next->spatialVelocity.SubVec3(1).LengthSqr();
-			if ( vSqr > Square( maxAngularVelocity ) ) {
+			if ( !std::isfinite( vSqr ) ) {
+				body->next->spatialVelocity.SubVec3(1).Zero();
+			} else if ( vSqr > Square( maxAngularVelocity ) ) {
 				body->next->spatialVelocity.SubVec3(1) *= idMath::InvSqrt( vSqr ) * maxAngularVelocity;
 			}
 		}
@@ -5440,6 +5466,10 @@ void idPhysics_AF::Evolve( float timeStep ) {
 	// calculate the position of the bodies for the next physics state
 	for ( i = 0; i < bodies.Num(); i++ ) {
 		body = bodies[i];
+
+		if ( !vec6Finite( body->next->spatialVelocity ) ) {
+			body->next->spatialVelocity.Zero();
+		}
 
 		// translate world origin
 		body->next->worldOrigin = body->current->worldOrigin + timeStep * body->next->spatialVelocity.SubVec3( 0 );
@@ -5457,6 +5487,21 @@ void idPhysics_AF::Evolve( float timeStep ) {
 		// linear and angular friction
 		body->next->spatialVelocity.SubVec3(0) -= body->linearFriction * body->next->spatialVelocity.SubVec3(0);
 		body->next->spatialVelocity.SubVec3(1) -= body->angularFriction * body->next->spatialVelocity.SubVec3(1);
+
+		if ( !vec3Finite( body->next->worldOrigin )
+			|| !std::isfinite( body->next->worldOrigin.LengthSqr() )
+			|| !mat3Finite( body->next->worldAxis )
+			|| !vec6Finite( body->next->spatialVelocity ) ) {
+			static int warnedNonFiniteAFPose = 0;
+			if ( warnedNonFiniteAFPose < 8 ) {
+				++warnedNonFiniteAFPose;
+				gameLocal.Warning( "idPhysics_AF::Evolve: non-finite pose on '%s' body '%s'; reverting to previous state",
+								self ? self->name.c_str() : "<null>", body->GetName().c_str() );
+			}
+			body->next->worldOrigin = body->current->worldOrigin;
+			body->next->worldAxis = body->current->worldAxis;
+			body->next->spatialVelocity.Zero();
+		}
 	}
 }
 
@@ -5499,10 +5544,16 @@ bool idPhysics_AF::CollisionImpulse( float timeStep, idAFBody *body, trace_t &co
 	if ( info.invMass ) {
 		impulseDenominator += info.invMass + ( ( info.invInertiaTensor * info.position.Cross( collision.c.normal ) ).Cross( info.position ) * collision.c.normal );
 	}
-	impulse = (impulseNumerator / impulseDenominator) * collision.c.normal;
-
-	// apply impact to other entity
-	ent->ApplyImpulse( self, collision.c.id, collision.c.point, -impulse );
+	if ( std::isfinite( impulseNumerator ) && std::isfinite( impulseDenominator ) && idMath::Fabs( impulseDenominator ) >= 1e-8f ) {
+		impulse = ( impulseNumerator / impulseDenominator ) * collision.c.normal;
+		if ( std::isfinite( impulse.x ) && std::isfinite( impulse.y ) && std::isfinite( impulse.z ) ) {
+			// apply impact to other entity
+			ent->ApplyImpulse( self, collision.c.id, collision.c.point, -impulse );
+		}
+	}
+	if ( !std::isfinite( velocity.x ) || !std::isfinite( velocity.y ) || !std::isfinite( velocity.z ) ) {
+		velocity.Zero();
+	}
 
 	// callback to self to let the entity know about the impact
 	return self->Collide( collision, velocity );

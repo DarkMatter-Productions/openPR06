@@ -1503,6 +1503,33 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView, int render
 		renderView = &copy;
 	}
 
+	bool validViewTransform = std::isfinite( copy.vieworg.x ) && std::isfinite( copy.vieworg.y ) && std::isfinite( copy.vieworg.z );
+	if ( validViewTransform ) {
+		for ( int i = 0; i < 3 && validViewTransform; ++i ) {
+			const idVec3 &axisRow = copy.viewaxis[i];
+			if ( !std::isfinite( axisRow.x ) || !std::isfinite( axisRow.y ) || !std::isfinite( axisRow.z ) ) {
+				validViewTransform = false;
+				break;
+			}
+			const float lenSqr = axisRow.LengthSqr();
+			if ( !std::isfinite( lenSqr ) || lenSqr <= 1e-8f ) {
+				validViewTransform = false;
+			}
+		}
+	}
+	if ( !validViewTransform ) {
+		static int warnedBadViewCount = 0;
+		if ( warnedBadViewCount < 8 ) {
+			++warnedBadViewCount;
+			common->Warning(
+				"idRenderWorld::RenderScene: skipping view with non-finite or degenerate transform "
+				"(origin %.3f %.3f %.3f, forward %.3f %.3f %.3f)",
+				copy.vieworg.x, copy.vieworg.y, copy.vieworg.z,
+				copy.viewaxis[0].x, copy.viewaxis[0].y, copy.viewaxis[0].z );
+		}
+		return;
+	}
+
 	// A model window (renderDef) in a GUI that is shown on a world surface
 	// asks for its scene from inside R_RenderGuiSurf, in the middle of the
 	// view that shows the GUI. Going on would flush the GUI's quads drawn so
