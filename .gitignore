@@ -69,3 +69,6 @@ logs/
 
 # Persistent local release credentials; never include these in packages or Git.
 /.private/
+
+# Agentic work files
+.agents/temp/
