@@ -5347,8 +5347,8 @@ static bool FS_ParseModManifest( const char *jsonText, idModInfo &modInfo, idStr
 				}
 			} else if ( !key.Icmp( "campaign" ) ) {
 				// Optional: the single-player campaign the mod plays over.
-				if ( value.Icmp( "awakening" ) && value.Icmp( "quake4" ) ) {
-					errorOut = va( "field 'campaign' must be \"awakening\" or \"quake4\", not \"%s\"", value.c_str() );
+				if ( value.Icmp( "prey" ) && value.Icmp( "awakening" ) && value.Icmp( "quake4" ) ) {
+					errorOut = va( "field 'campaign' must be \"prey\", \"awakening\", or \"quake4\", not \"%s\"", value.c_str() );
 					return false;
 				}
 				modInfo.campaign = value;
@@ -7433,8 +7433,7 @@ void idFileSystemLocal::Startup( void ) {
 	// plain "+set fs_game_base q4xbase" would never mount anything (issue #273).
 	const char *startupGameType = cvarSystem->GetCVarString( "si_gameType" );
 	const bool singlePlayerGameType = startupGameType[ 0 ] == '\0' || !idStr::Icmp( startupGameType, "singleplayer" );
-    const bool awakeningAllowed = ( singlePlayerGameType &&
-        idStr::Icmp( cvarSystem->GetCVarString( "com_nextGameModule" ), "game_mp" ) ) || FS_MultiplayerAwakeningAllowed();
+    const bool awakeningAllowed = singlePlayerGameType || FS_MultiplayerAwakeningAllowed();
 #endif
 	// Warnings raised before the search path exists never reach the log file,
 	// which opens with the first search path: hold them until it does.

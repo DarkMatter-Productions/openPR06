@@ -144,6 +144,57 @@ inline RetailAssetReport ClassifyRetailQ4BaseFiles( const std::vector<std::strin
 	return report;
 }
 
+inline RetailAssetReport ClassifyRetailPreyBaseFiles( const std::vector<std::string> &fileNames ) {
+	RetailAssetReport report;
+	report.requiredOfficialPaks = 5;
+	if ( fileNames.empty() ) {
+		report.state = RetailAssetState::Empty;
+		return report;
+	}
+
+	std::set<std::string> lowerNames;
+	std::set<std::string> collisionSet;
+	for ( const std::string &raw : fileNames ) {
+		if ( raw.empty() ) {
+			continue;
+		}
+		const std::string lower = ToLowerAscii( raw );
+		if ( !lowerNames.insert( lower ).second ) {
+			collisionSet.insert( lower );
+		}
+		if ( lower.size() > 9 && lower.substr( 0, 5 ) == "zpak_" &&
+			 lower.substr( lower.size() - 4 ) == ".pk4" ) {
+			report.hasLanguageZpak = true;
+		}
+	}
+
+	if ( !collisionSet.empty() ) {
+		report.collidingNames.assign( collisionSet.begin(), collisionSet.end() );
+	}
+
+	for ( int i = 0; i <= 4; ++i ) {
+		char buf[16];
+		std::snprintf( buf, sizeof( buf ), "pak%03d.pk4", i );
+		const std::string pak( buf );
+		if ( lowerNames.count( pak ) != 0 ) {
+			++report.foundOfficialPaks;
+		} else {
+			report.missingPaks.push_back( pak );
+		}
+	}
+
+	if ( !report.collidingNames.empty() ) {
+		report.state = RetailAssetState::CaseCollision;
+	} else if ( report.foundOfficialPaks == 0 && !report.hasLanguageZpak ) {
+		report.state = RetailAssetState::Empty;
+	} else if ( report.foundOfficialPaks == 5 ) {
+		report.state = RetailAssetState::Ready;
+	} else {
+		report.state = RetailAssetState::Incomplete;
+	}
+	return report;
+}
+
 // ---------------------------------------------------------------------------
 // 4. Data-only mod directory validator (iOS/visionOS forbids unsigned code)
 // ---------------------------------------------------------------------------
@@ -157,8 +208,8 @@ enum class ModValidationResult {
 
 inline bool IsReservedModDirectoryName( std::string_view name ) {
 	const std::string lower = ToLowerAscii( name );
-	static constexpr std::array<std::string_view, 10> kReserved = {
-		"q4base", "baseoq4", "q4xbase", "logs", "savegames",
+	static constexpr std::array<std::string_view, 12> kReserved = {
+		"base", "basepr", "q4base", "baseoq4", "q4xbase", "logs", "savegames",
 		"screenshots", "demos", "cache", ".", "..",
 	};
 	for ( std::string_view r : kReserved ) {
@@ -347,15 +398,21 @@ inline bool IsSafeConnectTarget( std::string_view target ) noexcept {
 
 inline DeepLinkAction ParseDeepLinkURL( std::string_view url ) {
 	DeepLinkAction action;
-	constexpr std::string_view kPrefix = "openq4://";
-	if ( url.size() < kPrefix.size() || url.size() > 256 ) {
-		return action;
+	constexpr std::string_view kPreyPrefix = "openpr06://";
+	constexpr std::string_view kLegacyPrefix = "openq4://";
+	std::size_t prefixLen = 0;
+	if ( url.size() <= 256 ) {
+		if ( url.size() >= kPreyPrefix.size() && ToLowerAscii( url.substr( 0, kPreyPrefix.size() ) ) == kPreyPrefix ) {
+			prefixLen = kPreyPrefix.size();
+		} else if ( url.size() >= kLegacyPrefix.size() && ToLowerAscii( url.substr( 0, kLegacyPrefix.size() ) ) == kLegacyPrefix ) {
+			prefixLen = kLegacyPrefix.size();
+		}
 	}
-	if ( ToLowerAscii( url.substr( 0, kPrefix.size() ) ) != kPrefix ) {
+	if ( prefixLen == 0 ) {
 		return action;
 	}
 
-	std::string_view rest = url.substr( kPrefix.size() );
+	std::string_view rest = url.substr( prefixLen );
 	// Strip query or fragment — deep links carry only structured path segments.
 	const std::size_t cutoff = rest.find_first_of( "?#" );
 	if ( cutoff != std::string_view::npos ) {

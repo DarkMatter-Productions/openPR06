@@ -2205,7 +2205,7 @@ void idSoundSystemLocal::RemoveSubtitlesForChannel( const idSoundChannel* channe
 bool idSoundSystemLocal::AppendSubtitleForChannel( const idSoundChannel* channel, bool markQueueChanged )
 {
 	const bool voiceSubtitleChannel = channel != NULL &&
-		( channel->IsVoicePlayback() || channel->parms.soundClass == SOUNDCLASS_VOICE );
+		( channel->IsVoicePlayback() || channel->parms.soundClass == SOUNDCLASS_VOICE || channel->parms.soundClass == SOUNDCLASS_VOICEDUCKER );
 	if( channel == NULL || channel->soundShader == NULL || channel->leadinSample == NULL ||
 		channel->parms.subIndex <= 0 || channel->IsLooping() ||
 		( !voiceSubtitleChannel && DBtoLinearClamped( channel->volumeDB ) <= SOUND_SUBTITLE_AUDIBILITY_EPSILON ) )

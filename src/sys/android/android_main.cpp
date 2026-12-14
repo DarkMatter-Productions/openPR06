@@ -85,7 +85,10 @@ const char *Sys_DefaultSavePath( void ) {
 		return savepath.c_str();
 	}
 
-	const char *saveRoot = getenv( OPENQ4_ANDROID_SAVE_ROOT_ENV );
+	const char *saveRoot = getenv( "OPENPR06_SAVE_ROOT" );
+	if ( saveRoot == NULL || saveRoot[0] != '/' ) {
+		saveRoot = getenv( OPENQ4_ANDROID_SAVE_ROOT_ENV );
+	}
 	if ( saveRoot != NULL && saveRoot[0] == '/' ) {
 		savepath = saveRoot;
 		// Preserve the root itself while removing redundant trailing slashes.
@@ -177,7 +180,10 @@ bool Sys_GetGameModuleRootDirectory( char *moduleRoot, int moduleRootSize ) {
 	}
 	moduleRoot[0] = '\0';
 
-	const char *nativeLibs = getenv( OPENQ4_ANDROID_NATIVE_LIBS_ENV );
+	const char *nativeLibs = getenv( "OPENPR06_NATIVE_LIBS" );
+	if ( nativeLibs == NULL || nativeLibs[0] != '/' ) {
+		nativeLibs = getenv( OPENQ4_ANDROID_NATIVE_LIBS_ENV );
+	}
 	if ( nativeLibs == NULL || nativeLibs[0] != '/' ) {
 		return false;
 	}

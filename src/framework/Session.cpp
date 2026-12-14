@@ -6506,7 +6506,7 @@ bool idSessionLocal::OpenRenderDemoRecordFile() {
 	// What playback needs to find the right content and keep time across levels.
 	idDict header;
 	header.Set( "game", fileSystem->GetActiveGameDir() );
-	header.Set( "campaign", FS_AwakeningActive() ? "awakening" : "quake4" );
+	header.Set( "campaign", "prey" );
 	header.Set( "mode", idAsyncNetwork::IsActive() ? "multiplayer" : "singleplayer" );
 	header.SetInt( "userCmdHz", common->GetUserCmdHz() );
 	header.SetInt( "skill", cvarSystem->GetCVarInteger( "g_skill" ) );
@@ -8075,7 +8075,7 @@ void idSessionLocal::NoteRetainedLoadingPlayer( const idDict &userInfo ) {
 	}
 	retainedRosterName[ retainedRosterCount ] = name;
 	retainedRosterTeam[ retainedRosterCount ] = !idStr::Icmp( userInfo.GetString( "ui_spectate" ), "Spectate" ) ? -1 :
-		!idStr::Icmp( userInfo.GetString( "ui_team" ), "Strogg" ) ? 1 : 0;
+		( !idStr::Icmp( userInfo.GetString( "ui_team" ), "Blue" ) || !idStr::Icmp( userInfo.GetString( "ui_team" ), "Strogg" ) ) ? 1 : 0;
 	retainedRosterCount++;
 }
 
@@ -11936,8 +11936,8 @@ void idSessionLocal::Draw() {
 
 		// Out of sight, before the page on screen draws: the pages it leads to.
 		WarmRetainedPages();
-		if ( RetainedPageActive() ) {
-			// A retained page over the home that handed off to it.
+		if ( RetainedPageActive() || RetainedChildPageActive() ) {
+			// A retained page (or child page such as Demos) over the home that handed off to it.
 			DrawRetainedPageHome( presentationTime );
 		}
 		if ( idUserInterface *presetBackdrop = Session_PresetCheckBackdrop( guiActive ) ) {

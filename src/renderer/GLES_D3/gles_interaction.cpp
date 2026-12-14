@@ -234,7 +234,13 @@ static void GLESD3_DrawInteraction( const drawInteraction_t *din ) {
 	glUniform4fv( program->uDiffuseMatrixT, 1, din->diffuseMatrix[1].ToFloatPtr() );
 	glUniform4fv( program->uSpecularMatrixS, 1, din->specularMatrix[0].ToFloatPtr() );
 	glUniform4fv( program->uSpecularMatrixT, 1, din->specularMatrix[1].ToFloatPtr() );
-	glUniform4fv( program->uDiffuseColor, 1, din->diffuseColor.ToFloatPtr() );
+	float diffuseColor[ 4 ] = {
+		din->diffuseColor[0],
+		din->diffuseColor[1],
+		din->diffuseColor[2],
+		din->alphaTestThreshold
+	};
+	glUniform4fv( program->uDiffuseColor, 1, diffuseColor );
 	glUniform4fv( program->uSpecularColor, 1, din->specularColor.ToFloatPtr() );
 
 	// retail Prey's specular model (r_correctspecular / r_normalizebumpmap)
@@ -387,6 +393,7 @@ static void GLESD3_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 		inter.diffuseColor.Zero();
 		inter.specularColor.Zero();
 		inter.flatDiffuseParams.Zero();
+		inter.alphaTestThreshold = -1.0f;
 		R_ResetInteractionSpecular( &inter );
 
 		// backEnd.lightScale keeps lightColor under tr.backEndRendererMaxLight
@@ -431,6 +438,9 @@ static void GLESD3_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					inter.diffuseColor[1] *= lightColor[1];
 					inter.diffuseColor[2] *= lightColor[2];
 					inter.diffuseColor[3] *= lightColor[3];
+					inter.alphaTestThreshold = surfaceStage->hasAlphaTest
+						? surfaceRegs[ surfaceStage->alphaTestRegister ]
+						: -1.0f;
 					inter.vertexColor = surfaceStage->vertexColor;
 					break;
 

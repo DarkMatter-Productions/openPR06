@@ -734,8 +734,8 @@ void idAsyncNetwork::SpawnServer_f( const idCmdArgs &args ) {
         cvarSystem->SetCVarString( "si_gameType", requestedGameType.c_str() );
         if ( !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) )
             cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
-        cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
-        Net_CaptureServerReloadCVars( !idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_mp" ) );
+        cvarSystem->SetCVarString( "com_nextGameModule", "game" );
+        Net_CaptureServerReloadCVars( !idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game" ) );
         if ( holdDedicatedAcrossReload ) {
             dedicatedSpawnDeferred = true;
             serverDedicated.SetInteger( 0 );
@@ -879,7 +879,7 @@ void idAsyncNetwork::Connect_f( const idCmdArgs &args ) {
         cvarSystem->SetCVarString( "si_gameType", requestedGameType.c_str() );
         if ( !idStr::Icmp( cvarSystem->GetCVarString( "si_gameType" ), "singleplayer" ) )
             cvarSystem->SetCVarString( "si_gameType", OPENPR06_SI_GAMETYPE_DEATHMATCH );
-        cvarSystem->SetCVarString( "com_nextGameModule", "game_mp" );
+        cvarSystem->SetCVarString( "com_nextGameModule", "game" );
         cmdSystem->SetupReloadEngineMenu( args );
         return;
     }

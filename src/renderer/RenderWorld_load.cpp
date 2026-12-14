@@ -2598,6 +2598,7 @@ bool idRenderWorldLocal::InitFromMapAppending( const char *name, const char *app
 		if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILEVERSION ) ) {
 			common->Printf( "idRenderWorldLocal::InitFromMap: bad version '%s' instead of '%s'\n", token.c_str(), PROC_FILEVERSION );
 			delete src;
+			ClearWorld();
 			return false;
 		}
 		if ( src->ReadToken( &token ) ) {

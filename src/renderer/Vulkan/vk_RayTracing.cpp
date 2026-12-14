@@ -2287,7 +2287,7 @@ static bool VK_RT_MaterialHintsAlphaTest( const idMaterial *material ) {
 				sawDiffuse = true;
 				if ( st->hasAlphaTest ) return true;
 			}
-		} else if ( st->lighting == SL_AMBIENT && st->hasAlphaTest ) {
+		} else if ( ( st->lighting == SL_AMBIENT || st->lighting == SL_INTERACTION ) && st->hasAlphaTest ) {
 			return true;
 		}
 	}
@@ -4243,7 +4243,7 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	fp.viewportInfo[ 2 ] = static_cast<uint32_t>( vkRT.frameCounter );
 	fp.viewportInfo[ 3 ] = vkRT.accumFrame[ eye ];
 
-	const bool effectivePrimaryRays = frameSnap.primaryRays && !vkRT.viewHasPortalSky;
+	const bool effectivePrimaryRays = frameSnap.primaryRays && !VK_RT_ViewHasPortalSky();
 	uint32_t frameFlags = 0u;
 	if ( mode == 1 ) frameFlags |= RT_FLAG_HYBRID;
 	if ( mode == 2 ) frameFlags |= RT_FLAG_PATHTRACE;

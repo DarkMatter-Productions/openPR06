@@ -162,7 +162,7 @@ void RB_DrawView( const void *data ) {
 ====================
 RB_DrawSpecialEffects
 
-Legacy BSE effect draw. tr_backend already skips this whenever the modern
+Legacy effects hook. tr_backend already skips this whenever the modern
 executor owns RENDER_PASS_SPECIAL_EFFECTS.
 ====================
 */

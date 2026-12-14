@@ -723,8 +723,8 @@ bool Sys_GetPackageRootDirectory( char *packageRoot, int packageRootSize ) {
 	exeDirectory.StripFilename();
 
 #if TARGET_OS_IPHONE
-	// iOS/iPadOS/visionOS app bundles are flat: openQ4.app/openQ4 sits beside
-	// openQ4.app/baseoq4/ and openQ4.app/Frameworks/.
+	// iOS/iPadOS/visionOS app bundles are flat: openPR06.app/openPR06 sits beside
+	// openPR06.app/basepr/ and openPR06.app/Frameworks/.
 	return Sys_CopyPathIfFits( packageRoot, packageRootSize, exeDirectory.c_str() );
 #else
 	idStr contentRoot;
@@ -751,7 +751,7 @@ bool Sys_GetGameModuleRootDirectory( char *moduleRootPath, int moduleRootSize ) 
 	exeDirectory.StripFilename();
 
 #if TARGET_OS_IPHONE
-	// Embedded signed game modules ship under openQ4.app/Frameworks/.
+	// Embedded signed game modules ship under openPR06.app/Frameworks/.
 	const idStr frameworks = exeDirectory + "/Frameworks";
 	return Sys_CopyPathIfFits( moduleRootPath, moduleRootSize, frameworks.c_str() );
 #else

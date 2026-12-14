@@ -5110,8 +5110,9 @@ static const char *const MAINMENU_RESET_GAME_CVARS[] = {
 	"ui_autoSwitch", "ui_autoReload", "g_autoSkipCinematics", "g_fov", "cl_gunfov", "cl_gunfov_adjust", "g_showPlayerShadow",
 	"g_bloodEffects", "g_ragdollDecals", "g_showBrass", "g_muzzleFlash", "g_projectileLights", "g_tips", "com_showFPS",
 	"ui_chatScale", "ui_chatLines", "ui_chatAlpha", "ui_chatTime", "ui_subtitleUntranscribed", "g_doubleVision", "r_underwater",
-	"ui_reducedFlashing", "ui_cinematicShake", "ui_retainedReducedMotion",
-	"ui_retainedOpaqueBacking", "gui_textBackground", "ui_menuScene", "con_allowConsole", "ui_antialias", "ui_tooltips",
+	"ui_reducedFlashing", "ui_cinematicShake", "g_screenShake", "g_viewKick", "g_weaponMuzzleKick",
+	"ui_retainedReducedMotion", "ui_retainedOpaqueBacking", "ui_retainedCueSounds", "ui_retainedScale", "ui_retainedTextScale",
+	"gui_textBackground", "ui_menuScene", "con_allowConsole", "ui_antialias", "ui_tooltips",
 	"r_screenshotFormat", "r_screenshotJpgQuality", "r_screenshotNaming", "r_screenshotCopyClipboard",
 	"r_screenshotNotice", "r_screenshotSound", "com_skipLogoVideos", "com_updateCheck",
 	"com_videoFormat", "com_videoQuality", "com_videoFPS", "com_videoHeight", "com_videoAudio", "com_videoTiming",
@@ -5124,12 +5125,13 @@ static const char *const MAINMENU_RESET_GAME_CVARS[] = {
 
 // The retained page's Mouse and Controller tabs, beyond Feel's rows above.
 static const char *const MAINMENU_RESET_CONTROLS_CVARS[] = {
-	"m_invertLook", "m_cpi", "m_filter", "in_grabKeyboard", "in_ignoreConsoleKey",
+	"m_invertLook", "m_cpi", "m_filter", "in_grabKeyboard", "in_ignoreConsoleKey", "pm_zoomedSlow",
 	"in_alwaysRun", "in_toggleCrouch", "cl_mouseAccel", "cl_mouseAccelOffset", "cl_mouseAccelPower", "cl_mouseSensCap",
 	"in_joystick", "in_joystickLayout", "in_joystickSouthpaw", "in_joystickResponse", "in_aimAssist",
-	"in_joystickDeadZone", "in_joystickLookDeadZone", "in_joystickMoveDeadZone", "in_joystickLookSensitivity", "in_joystickLookCurve",
+	"in_joystickDeadZone", "in_joystickLookDeadZone", "in_joystickLookOuterDeadZone", "in_joystickMoveDeadZone", "in_joystickMoveOuterDeadZone",
+	"in_joystickLookSensitivity", "in_joystickLookCurve",
 	"in_joystickMoveCurve", "in_joystickInvertLook", "in_promptStyle", "in_swapConfirmBack", "in_joystickTriggerThreshold",
-	"in_joystickRumble", "in_joystickRumbleScale", "in_joystickAdaptiveTriggers", "in_joystickTriggerRumble", "in_joystickDirectionalRumble",
+	"in_joystickRumble", "in_joystickRumbleScale", "in_joystickAdaptiveTriggers", "in_joystickTriggerRumble", "in_joystickDirectionalRumble", "in_joystickLight",
 	"in_gyro", "in_gyroSensitivity", "in_gyroActivation", "in_gyroSpace", "in_gyroDeadZone", "in_gyroInvertYaw", "in_gyroInvertPitch",
 	"in_gyroMenuPointer", "in_touchpadMode", "in_touchpadSensitivity"
 };
@@ -5145,7 +5147,8 @@ static const char *const MAINMENU_RESET_VIDEO_CVARS[] = {
 	// Advanced 1 and 2
 	"r_skipNewAmbient", "r_shaderLevel", "r_shadows", "r_useShadowMap", "r_skipSpecular", "r_skipBump",
 	"r_correctspecular", "r_normalizebumpmap", "r_skipGlowOverlay", "r_useFastSkinning", "image_anisotropy",
-	"r_shadowMapCharacterSelfShadow", "r_shadowMapCSM", "r_useLightGrid", "r_lightGridPreload", "r_skipSky",
+	"r_shadowMapCharacterSelfShadow", "r_shadowMapCSM", "r_shadowMapHashedAlpha", "r_shadowMapPointLights",
+	"r_useLightGrid", "r_lightGridPreload", "r_skipSky",
 	// Post FX and Advanced FX
 	"r_multiSamples", "r_postAA", "r_ssao", "r_ssaoMethod", "r_bloom", "r_bloomIntensity", "r_crt", "r_hdrToneMap",
 	"r_hdrExposure", "r_motionBlur", "r_msaaAlphaToCoverage", "r_ssaoRadius", "r_ssaoIntensity",
@@ -5215,7 +5218,8 @@ static const char *const MAINMENU_RESET_AUDIO_CVARS[] = {
 	"s_volume_dB", "s_musicvolume_dB", "g_levelloadmusic", "s_useOpenAL", "s_numberOfSpeakers",
 	"s_reverse", "s_deviceName", "s_useEAXReverb", "s_openALHRTF",
 	// The retained page's rows beyond the stock ones
-	"s_dialogueVolume", "s_useEAXOcclusion", "s_airAbsorption", "s_outputLimiter", "s_muteUnfocused", "s_retailUpsampling"
+	"s_dialogueVolume", "s_useEAXOcclusion", "s_airAbsorption", "s_outputLimiter", "s_muteUnfocused", "s_retailUpsampling",
+	"s_voiceChatSend", "s_voiceChatReceive", "s_micInputLevel"
 };
 
 // The audio cvars the sound system reads only when it starts.
@@ -8772,7 +8776,7 @@ static bool Session_CampaignNeedsReload( const char *game, const char *base ) {
            idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), game ) ||
            idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), base ) ||
            FS_AwakeningActive() != wantsAwakening ||
-           idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_sp" );
+           idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game" );
 }
 #endif
 
@@ -8894,7 +8898,7 @@ bool idSessionLocal::CanRemountCampaign() const {
     return com_campaignRemount.GetBool() && game != NULL && !mapSpawned && !insideExecuteMapChange &&
         !loadingSaveGame && !readDemo && !writeDemo && !IsDemoPlaybackActive() && !com_editorActive &&
         !idAsyncNetwork::IsActive() && !com_SingleDeclFile.GetBool() &&
-        !idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_sp" ) &&
+        !idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game" ) &&
         !cvarSystem->GetCVarString( "com_nextGameModule" )[0];
 #endif
 }
@@ -8903,7 +8907,7 @@ void idSessionLocal::ReloadEngineForCampaign( const char *campaign, const char *
     cvarSystem->SetCVarString( "fs_game", gameDir );
     cvarSystem->SetCVarString( "fs_game_base", gameBase );
     cvarSystem->SetCVarString( "si_gameType", "singleplayer" );
-    cvarSystem->SetCVarString( "com_nextGameModule", "game_sp" );
+    cvarSystem->SetCVarString( "com_nextGameModule", "game" );
     idCmdArgs continuation;
     continuation.AppendArg( "campaignSelect" );
     continuation.AppendArg( campaign );
@@ -11240,16 +11244,13 @@ typedef struct retainedWeaponOrder_s {
 	const char *	label;
 } retainedWeaponOrder_t;
 static const retainedWeaponOrder_t RETAINED_WEAPON_ORDER[] = {
-	{ "dmg",				"bfg",	"#str_200113" },
-	{ "railgun",			"rg",	"#str_200111" },
-	{ "rocketlauncher",		"rl",	"#str_200110" },
-	{ "lightninggun",		"lg",	"#str_200112" },
-	{ "napalmgun",			"nap",	"#str_222001" },
-	{ "hyperblaster",		"hb",	"#str_200107" },
-	{ "nailgun",			"ng",	"#str_200109" },
-	{ "grenadelauncher",	"gl",	"#str_200108" },
-	{ "shotgun",			"sg",	"#str_200105" },
-	{ "machinegun",			"mg",	"#str_200106" },
+	{ "soulstripper",		"leech",	"#str_122233" },
+	{ "autocannon",			"ac",		"#str_122234" },
+	{ "acid",				"as",		"#str_122235" },
+	{ "rifle",				"hr",		"#str_122236" },
+	{ "crawler",			"cg",		"#str_122232" },
+	{ "hider",				"hg",		"#str_122237" },
+	{ "wrench",				"wr",		"#str_122238" },
 };
 static const int RETAINED_WEAPON_ORDER_COUNT = static_cast<int>( sizeof( RETAINED_WEAPON_ORDER ) / sizeof( RETAINED_WEAPON_ORDER[0] ) );
 static int retainedWeaponOrderPicked = -1;
@@ -11264,6 +11265,7 @@ static bool Session_WeaponOrder( int order[ RETAINED_WEAPON_ORDER_COUNT ] ) {
 	for ( int token = 0; token < args.Argc(); token++ ) {
 		idStr name = args.Argv( token );
 		name.ToLower();
+		name.StripLeadingOnce( "weaponobj_" );
 		name.StripLeadingOnce( "weapon_" );
 		name.StripTrailingOnce( "_mp" );
 		for ( int i = 0; i < RETAINED_WEAPON_ORDER_COUNT; i++ ) {
@@ -11876,6 +11878,7 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 			Session_RefreshMainMenuAudioState( gui );
 			Session_PublishPreyOptionsAudio( gui );
 			Session_PublishPreyOptionsVideo( gui, false );
+			Session_PublishRetainedStorage( gui, true );
 			return;
 		}
 		// The Audio tab's rows that the sound system has to act on: each
@@ -12433,8 +12436,8 @@ static int Session_RetainedCreateArchiveFlags( const char *cvar ) {
 // matching the CVar declarations in SysCvar.cpp and AsyncNetwork.cpp.
 static int Session_RetainedCreateDefaultValue( const retainedCreateSetting_t &setting ) {
 	if ( !idStr::Icmp( setting.state, "pure" ) ) {
-		// game_sp registers si_pure as 0 and game_mp registers it as 1.
-		return !idStr::Icmp( cvarSystem->GetCVarString( "com_activeGameModule" ), "game_sp" ) ? 0 : 1;
+		const char *gameType = cvarSystem->GetCVarString( "si_gameType" );
+		return ( gameType[0] == '\0' || !idStr::Icmp( gameType, "singleplayer" ) ) ? 0 : 1;
 	}
 	struct retainedCreateDefault_t {
 		const char *	state;
@@ -13879,7 +13882,7 @@ touchpad. Values that did not change cost nothing.
 */
 void idSessionLocal::UpdateControllerTestPanel() {
 #ifndef ID_DEDICATED
-	idUserInterface *gui = guiRetainedControls;
+	idUserInterface *gui = ( guiActive == guiRetainedSettingsPage ) ? guiRetainedSettingsPage : guiRetainedControls;
 	if ( gui == NULL || guiActive != gui ) {
 		return;
 	}

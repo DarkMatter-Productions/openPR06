@@ -10899,7 +10899,10 @@ static void RB_GLSLMaterial_DrawInteraction( const drawInteraction_t *din ) {
 	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.diffuseMatrixT, GLSL_INTERACTION_CACHE_DIFFUSE_MATRIX_T, din->diffuseMatrix[1].ToFloatPtr() );
 	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.specularMatrixS, GLSL_INTERACTION_CACHE_SPECULAR_MATRIX_S, din->specularMatrix[0].ToFloatPtr() );
 	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.specularMatrixT, GLSL_INTERACTION_CACHE_SPECULAR_MATRIX_T, din->specularMatrix[1].ToFloatPtr() );
-	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, din->diffuseColor.ToFloatPtr() );
+	const float diffuseColorWithAlphaTest[4] = {
+		din->diffuseColor[0], din->diffuseColor[1], din->diffuseColor[2], din->alphaTestThreshold
+	};
+	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, diffuseColorWithAlphaTest );
 	RB_GLSLInteractionUniform4fv( g_materialInteractionProgram.specularColor, GLSL_INTERACTION_CACHE_SPECULAR_COLOR, din->specularColor.ToFloatPtr() );
 	RB_GLSLSetStockSpecularParams( g_materialInteractionProgram.stockSpecularParams, din );
 	if ( g_materialInteractionProgram.flatDiffuseParams >= 0 ) {
@@ -11021,7 +11024,10 @@ static void RB_GLSLShadowMap_DrawInteraction( const drawInteraction_t *din ) {
 	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.diffuseMatrixT, GLSL_INTERACTION_CACHE_DIFFUSE_MATRIX_T, din->diffuseMatrix[1].ToFloatPtr() );
 	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.specularMatrixS, GLSL_INTERACTION_CACHE_SPECULAR_MATRIX_S, din->specularMatrix[0].ToFloatPtr() );
 	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.specularMatrixT, GLSL_INTERACTION_CACHE_SPECULAR_MATRIX_T, din->specularMatrix[1].ToFloatPtr() );
-	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, din->diffuseColor.ToFloatPtr() );
+	const float diffuseColorWithAlphaTest[4] = {
+		din->diffuseColor[0], din->diffuseColor[1], din->diffuseColor[2], din->alphaTestThreshold
+	};
+	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, diffuseColorWithAlphaTest );
 	RB_GLSLInteractionUniform4fv( g_shadowMapProgram.specularColor, GLSL_INTERACTION_CACHE_SPECULAR_COLOR, din->specularColor.ToFloatPtr() );
 	RB_GLSLSetStockSpecularParams( g_shadowMapProgram.stockSpecularParams, din );
 	if ( g_shadowMapProgram.flatDiffuseParams >= 0 ) {
@@ -11107,7 +11113,10 @@ static void RB_GLSLPointShadowMap_DrawInteraction( const drawInteraction_t *din 
 	// globalLightOrigin and pointShadowFar are uploaded once at program-bind time
 	// in RB_GLSLPointShadowMap_CreateDrawInteractions and are constant across the
 	// whole receiver chain (backEnd.vLight does not change).
-	RB_GLSLInteractionUniform4fv( g_pointShadowMapProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, din->diffuseColor.ToFloatPtr() );
+	const float diffuseColorWithAlphaTest[4] = {
+		din->diffuseColor[0], din->diffuseColor[1], din->diffuseColor[2], din->alphaTestThreshold
+	};
+	RB_GLSLInteractionUniform4fv( g_pointShadowMapProgram.diffuseColor, GLSL_INTERACTION_CACHE_DIFFUSE_COLOR, diffuseColorWithAlphaTest );
 	RB_GLSLInteractionUniform4fv( g_pointShadowMapProgram.specularColor, GLSL_INTERACTION_CACHE_SPECULAR_COLOR, din->specularColor.ToFloatPtr() );
 	RB_GLSLSetStockSpecularParams( g_pointShadowMapProgram.stockSpecularParams, din );
 	if ( g_pointShadowMapProgram.flatDiffuseParams >= 0 ) {
@@ -18096,6 +18105,8 @@ static void RB_SharedWorldInteractionGLBeginInteractionState( void ) {
 	glBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_INTERACTION );
 	glEnable( GL_VERTEX_PROGRAM_ARB );
 	glEnable( GL_FRAGMENT_PROGRAM_ARB );
+	const float noAlphaTest[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
+	RB_ARB2_SetFragmentEnvParm( 7, noAlphaTest );
 	glDisableVertexAttribArrayARB( 1 );
 	glDisableVertexAttribArrayARB( 2 );
 	glDisableVertexAttribArrayARB( 5 );
@@ -20049,6 +20060,10 @@ static bool RB_UseSimpleInteractionShader( void ) {
 		return RB_DriverPrefersSimpleInteraction();
 	}
 	return r_useSimpleInteraction.GetBool() || RB_DriverPrefersSimpleInteraction();
+}
+
+bool RB_ARB2_UsesSimpleInteractionShader( void ) {
+	return RB_UseSimpleInteractionShader();
 }
 
 static bool RB_ShouldSkipFullInteractionUpload( const progDef_t &prog ) {

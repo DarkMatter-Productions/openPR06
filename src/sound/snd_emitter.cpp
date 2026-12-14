@@ -776,6 +776,12 @@ static const char* SoundTranscriptText( const idSoundShader* shader, const idSou
 // dialogue muted or a lost audio device. A line that has reached its end shows
 // its last words until the mixer frees the channel. Speech without a transcript
 // gives a cue with no text; the caller decides whether to show it.
+static bool SoundParmsIndicateDialogue( const soundShaderParms_t& parms ) {
+	return ( parms.soundShaderFlags & ( SSF_IS_VO | SSF_VO_FOR_PLAYER | SSF_VOICEAMPLITUDE ) ) != 0
+		|| parms.soundClass == SOUNDCLASS_VOICE
+		|| parms.soundClass == SOUNDCLASS_VOICEDUCKER;
+}
+
 static bool SoundChannelSubtitle( idSoundWorldLocal* world, idSoundEmitterLocal* emitter, idSoundChannel* channel, const int now, soundSubtitle_t& cue ) {
 	if( channel == NULL || channel->soundShader == NULL || channel->leadinSample == NULL || now < channel->startTime ) return false;
 	const int flags = channel->parms.soundShaderFlags;
@@ -796,7 +802,7 @@ static bool SoundChannelSubtitle( idSoundWorldLocal* world, idSoundEmitterLocal*
 	}
 	if( sample->IsDefault() || sample->LengthInMsec() <= 0 ||
 		!SoundIsDialogue( SoundUsesMusicVolume( channel->parms ),
-			( flags & ( SSF_IS_VO | SSF_VO_FOR_PLAYER ) ) != 0, sample->GetName() ) ) return false;
+			SoundParmsIndicateDialogue( channel->parms ), sample->GetName() ) ) return false;
 	float audible = channel->parms.volume * channel->volumeFade.GetVolume( now );
 	if( channel->parms.soundClass >= 0 && channel->parms.soundClass < SOUND_MAX_CLASSES )
 		audible *= world->soundClassFade[channel->parms.soundClass].GetVolume( now );
@@ -931,7 +937,7 @@ void SoundDialogueVoices_f( const idCmdArgs& args )
 				if( channel->loopingSample != NULL && SoundChannelPlaybackTimeMsec( channel, now ) >= sample->LengthInMsec() ) {
 					sample = channel->loopingSample;
 				}
-				const bool authored = ( channel->parms.soundShaderFlags & ( SSF_IS_VO | SSF_VO_FOR_PLAYER ) ) != 0;
+				const bool authored = SoundParmsIndicateDialogue( channel->parms );
 				const bool dialogue = SoundIsDialogue( SoundUsesMusicVolume( channel->parms ), authored, sample->GetName() );
 				SoundTranscript transcript = SoundTranscript::Undeclared;
 				if( dialogue ) SoundTranscriptText( channel->soundShader, sample, sample == channel->leadinSample, &transcript );
@@ -1047,7 +1053,7 @@ void idSoundChannel::UpdateVolume( int currentTime )
 		{
 			sample = loopingSample;
 		}
-		const bool authoredSpeech = ( parms.soundShaderFlags & ( SSF_IS_VO | SSF_VO_FOR_PLAYER ) ) != 0;
+		const bool authoredSpeech = SoundParmsIndicateDialogue( parms );
 		if( SoundIsDialogue( false, authoredSpeech, sample->GetName() ) )
 		{
 			volumeScale *= SoundSanitizeUnitValue( s_dialogueVolume.GetFloat(), 1.0f );
@@ -1172,7 +1178,8 @@ void idSoundChannel::UpdateHardware( float volumeAdd, int currentTime )
 	{
 		hardwareVoice->SetCenterChannel( 1.0f );
 	}
-	else if( ( parms.soundShaderFlags & ( SSF_VO | SSF_IS_VO | SSF_VO_FOR_PLAYER ) ) || IsRadioChatterChannel( this ) ||
+	else if( ( parms.soundShaderFlags & ( SSF_VO | SSF_IS_VO | SSF_VO_FOR_PLAYER | SSF_VOICEAMPLITUDE ) ) ||
+		SoundParmsIndicateDialogue( parms ) || IsRadioChatterChannel( this ) ||
 		SoundIsDialogue( SoundUsesMusicVolume( parms ), false, leadinSample->GetName() ) )
 	{
 		hardwareVoice->SetCenterChannel( s_centerFractionVO.GetFloat() );
@@ -1821,7 +1828,7 @@ static void SoundLogSpeechStart( const idSoundChannel* chan )
 	const idSoundSample* sample = chan->leadinSample;
 	const int flags = chan->parms.soundShaderFlags;
 	const bool music = SoundUsesMusicVolume( chan->parms );
-	const bool authored = ( flags & ( SSF_IS_VO | SSF_VO_FOR_PLAYER ) ) != 0;
+	const bool authored = SoundParmsIndicateDialogue( chan->parms );
 	const bool dialogue = SoundIsDialogue( music, authored, sample->GetName() );
 	const bool radio = IsRadioChatterChannel( chan );
 	idStr key = sample->GetName();

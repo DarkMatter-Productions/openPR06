@@ -3652,16 +3652,17 @@ static bool R_ModernGLShaderLibrary_EnableParallelCompile( void ) {
 	}
 	maxShaderCompilerThreadsProc_t maxShaderCompilerThreads = reinterpret_cast<maxShaderCompilerThreadsProc_t>(
 		GLimp_ExtensionPointer( khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB" ) );
-	if ( maxShaderCompilerThreads != NULL ) {
-		if ( !rg_modernGLShaderLibraryRestoreCompilerThreads ) {
-			GLint previous = 0;
-			glGetIntegerv( GL_MAX_SHADER_COMPILER_THREADS_KHR, &previous );
-			rg_modernGLShaderLibraryPreviousCompilerThreads = previous;
-			rg_modernGLShaderLibrarySetThreadsProc = maxShaderCompilerThreads;
-			rg_modernGLShaderLibraryRestoreCompilerThreads = true;
-		}
-		maxShaderCompilerThreads( 1u );
+	if ( maxShaderCompilerThreads == NULL ) {
+		return false;
 	}
+	if ( !rg_modernGLShaderLibraryRestoreCompilerThreads ) {
+		GLint previous = 0;
+		glGetIntegerv( GL_MAX_SHADER_COMPILER_THREADS_KHR, &previous );
+		rg_modernGLShaderLibraryPreviousCompilerThreads = previous;
+		rg_modernGLShaderLibrarySetThreadsProc = maxShaderCompilerThreads;
+		rg_modernGLShaderLibraryRestoreCompilerThreads = true;
+	}
+	maxShaderCompilerThreads( 1u );
 	return true;
 }
 

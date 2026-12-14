@@ -4062,8 +4062,20 @@ surface, so the alpha the stage reads is its own. False when nothing was
 drawn: the stock receivers draw nothing without their shadow slice either.
 ====================
 */
-static bool VK_DrawProgramReceiverVisibility( const drawInteraction_t *lightInter ) {
+static bool VK_DrawProgramReceiverVisibility( const drawInteraction_t *lightInter, const float lightColor[4], bool *rtOverflowFallback ) {
+	if ( rtOverflowFallback != NULL ) {
+		*rtOverflowFallback = false;
+	}
 	if ( !interPass.shadowActive || ( interPass.shadowMode != 1 && interPass.shadowMode != 2 && interPass.shadowMode != 3 ) ) {
+		return false;
+	}
+	// If the RT shadow ring overflowed for this light, do not run pipelineUnshadowed
+	// (which writes alpha=0 and would black out dstAlpha-modulated SL_INTERACTION draws);
+	// signal the caller to fall back to unshadowed SL_INTERACTION lighting.
+	if ( interPass.shadowMode == 3 && interPass.shadowSliceOffset < 0 ) {
+		if ( rtOverflowFallback != NULL ) {
+			*rtOverflowFallback = true;
+		}
 		return false;
 	}
 	const VkPipeline pipeline = ( interPass.shadowMode == 3 )
@@ -4072,11 +4084,14 @@ static bool VK_DrawProgramReceiverVisibility( const drawInteraction_t *lightInte
 	if ( pipeline == VK_NULL_HANDLE ) {
 		return false;
 	}
-	// The shaders return before they read the surface's own images.
+	// The shaders return before they read the surface's own images, but the RT
+	// visibility pass scales its falloff threshold by lightGain, so preserve the
+	// active light color rather than zeroing diffuseColor.
 	drawInteraction_t din = *lightInter;
 	din.bumpImage = globalImages->flatNormalMap;
 	din.diffuseImage = globalImages->blackImage;
 	din.specularImage = globalImages->blackImage;
+	din.diffuseColor.Set( lightColor[0], lightColor[1], lightColor[2], 1.0f );
 	din.alphaTestThreshold = -1.0f;
 	VK_Exec_CmdBindPipeline( interPass.cmd, pipeline );
 	const int drawsBefore = interPass.drawCount;
@@ -5458,6 +5473,13 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					inter.diffuseImage = NULL;
 					inter.specularImage = NULL;
 					inter.alphaTestThreshold = -1.0f;
+					inter.vertexColor = SVC_IGNORE;
+					inter.bumpMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+					inter.bumpMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
+					inter.diffuseMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+					inter.diffuseMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
+					inter.specularMatrix[0].Set( 1.0f, 0.0f, 0.0f, 0.0f );
+					inter.specularMatrix[1].Set( 0.0f, 1.0f, 0.0f, 0.0f );
 					inter.diffuseColor.Zero();
 					inter.specularColor.Zero();
 					inter.flatDiffuseParams.Zero();
@@ -5465,10 +5487,17 @@ static void VK_CreateSingleDrawInteractions( const drawSurf_t *surf ) {
 					if ( !preparing ) {
 						// A mapped light reaches the stage through its visibility
 						// (VK_DrawProgramReceiverVisibility); without it the stage
-						// draws nothing, as the stock receivers do.
-						const bool modulate = interPass.shadowActive;
-						if ( modulate && !VK_DrawProgramReceiverVisibility( &inter ) ) {
-							break;
+						// draws nothing, as the stock receivers do, unless the RT
+						// shadow ring overflowed (which falls back to unshadowed).
+						bool modulate = interPass.shadowActive;
+						if ( modulate ) {
+							bool rtOverflow = false;
+							if ( !VK_DrawProgramReceiverVisibility( &inter, lightColor, &rtOverflow ) ) {
+								if ( !rtOverflow ) {
+									break;
+								}
+								modulate = false;
+							}
 						}
 						VK_DrawPreyInteractionProgramStage( &inter, surfaceStage, surfaceRegs, lightColor, modulate );
 					}

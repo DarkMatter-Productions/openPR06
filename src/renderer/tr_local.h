@@ -2741,6 +2741,7 @@ DRAW_*
 
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
+bool	RB_ARB2_UsesSimpleInteractionShader( void );
 void	RB_ARB2_DrawShaderInteraction( const drawInteraction_t *din, const shaderStage_t *surfaceStage,
 			const float *surfaceRegs, const float lightColor[4] );
 // OPENPR06: true while draw_arb2.cpp writes a light's shadow-map visibility for

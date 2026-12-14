@@ -44,10 +44,11 @@ along with openPR06 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 class idUserInterface;
 
-// OPENPR06-GATED(D9): retained-screen state queries are Quake 4 game services.
+// Query Prey's in-tree idGame menu-command handler (appended after v7 methods).
 static ID_INLINE void PreyGame_HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui ) {
-	(void)menuCommand;
-	(void)gui;
+	if ( game != NULL ) {
+		game->HandleMainMenuCommands( menuCommand, gui );
+	}
 }
 
 // Query Prey's in-tree idGame cinematic state (appended after v7 methods).

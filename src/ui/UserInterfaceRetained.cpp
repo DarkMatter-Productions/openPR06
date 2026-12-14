@@ -576,6 +576,8 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"r_shadowMapSize",{0,512,4096,true,{},{512,1024,2048,4096}}},{"r_shadowMapFilterMode",{0,0,3,true,{},{0,1,2,3}}},
 		{"r_shadowMapPointFilterMode",{0,0,2,true,{},{0,1,2}}},{"r_shadowMapAdaptiveResolution",{1}},
 		{"r_shadowMapCharacterSelfShadow",{1}},{"r_shadowMapCSM",{1}},
+		{"r_shadowMapHashedAlpha",{1}},{"r_shadowMapPointLights",{1}},
+		{"ui_retainedCueSounds",{1}},{"ui_retainedScale",{0,0.75,2,false}},{"ui_retainedTextScale",{0,1,2,false}},
 		{"r_ssaoMethod",{0,0,1,true,{},{0,1}}},{"r_useLightGrid",{1}},{"r_lightGridPreload",{1}},{"r_skipSky",{1}},
 		{"image_mipStreaming",{1}},{"ui_antialias",{1}},
 		// Soft Particles: -1 automatic (on from the Performance preset up), 0 off, 1 on.

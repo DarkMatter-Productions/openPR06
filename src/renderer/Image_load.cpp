@@ -2938,6 +2938,16 @@ bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, in
 }
 #endif
 
+static bool R_ShouldApplyLowresFullscreenFX( const idStr &name ) {
+	if ( !cvarSystem->GetCVarBool( "g_lowresFullscreenFX" ) ) {
+		return false;
+	}
+	return name.Icmp( "_currentRender" ) == 0
+		|| name.Icmp( "_currentDepth" ) == 0
+		|| name.Icmp( "_scratch" ) == 0
+		|| name.Icmp( "_scratch2" ) == 0;
+}
+
 /*
 ====================
 CopyFramebuffer
@@ -2953,9 +2963,11 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 	}
 	// Prey's g_lowresFullscreenFX captures 2D full-screen effects at no more
 	// than 512x512; the blit paths below scale the source rectangle down.
+	// Scope it to Prey's fullscreen FX scratch targets so post-process, HDR,
+	// SSAO, DoF, SMAA, accum, and remote-camera copies stay at native size.
 	const int sourceWidth = imageWidth;
 	const int sourceHeight = imageHeight;
-	if ( !isCube && cvarSystem->GetCVarBool( "g_lowresFullscreenFX" ) ) {
+	if ( !isCube && R_ShouldApplyLowresFullscreenFX( imgName ) ) {
 		imageWidth = Min( imageWidth, 512 );
 		imageHeight = Min( imageHeight, 512 );
 	}
@@ -3133,7 +3145,7 @@ bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 	// than 512x512; the blit paths below scale the source rectangle down.
 	const int sourceWidth = imageWidth;
 	const int sourceHeight = imageHeight;
-	if ( !isCube && cvarSystem->GetCVarBool( "g_lowresFullscreenFX" ) ) {
+	if ( !isCube && R_ShouldApplyLowresFullscreenFX( imgName ) ) {
 		imageWidth = Min( imageWidth, 512 );
 		imageHeight = Min( imageHeight, 512 );
 	}

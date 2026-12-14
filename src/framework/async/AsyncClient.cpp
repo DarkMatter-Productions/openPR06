@@ -1582,10 +1582,7 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 					frame.Init( batch + offset, length );
 					frame.SetSize( length );
 					frame.BeginReading();
-#if !defined( HUMANHEAD )
-					// OPENPR06-GATED(D9): Prey's v7 idGame has no voice recipients.
 					game->ClientReceiveVoice( frame );
-#endif
 					offset += length;
 				}
 			}
@@ -2262,7 +2259,7 @@ static void AsyncClient_ReadConnectRoster( const idBitMsg &msg ) {
 		const idConnectRoster::entry_t &entry = roster.entries[ i ];
 		idDict info;
 		info.Set( "ui_name", entry.name );
-		info.Set( "ui_team", entry.team ? "Strogg" : "Marine" );
+		info.Set( "ui_team", entry.team ? "Blue" : "Red" );
 		info.Set( "ui_spectate", ( entry.flags & idConnectRoster::FLAG_SPECTATOR ) ? "Spectate" : "Play" );
 		sessLocal.NoteRetainedLoadingPlayer( info );
 	}

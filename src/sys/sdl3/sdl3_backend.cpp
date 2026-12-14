@@ -2609,11 +2609,11 @@ static void SDL3_UpdateControllerFeedback(void) {
 	const bool playing = now - s_feedbackStateTime < 500 && !SDL3_ShouldRouteMenuMouse();
 
 	if (in_joystickLight.GetBool() && SDL3_ActiveGamepadHas(SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN)) {
-		int red = 255, green = 96, blue = 0;
+		int red = 164, green = 249, blue = 254;	// openPR06 portal cyan
 		if (playing && s_feedbackTeam == 0) {
-			red = 40; green = 255; blue = 40;		// Marine
+			red = 220; green = 55; blue = 65;		// Red team
 		} else if (playing && s_feedbackTeam == 1) {
-			red = 255; green = 60; blue = 0;		// Strogg
+			red = 55; green = 95; blue = 235;		// Blue team
 		} else if (playing && s_feedbackHealth >= 0) {
 			const float health = idMath::ClampFloat(0.0f, 1.0f, s_feedbackHealth / 100.0f);
 			red = health >= 0.5f ? static_cast<int>(255.0f * (1.0f - health) * 2.0f) : 255;

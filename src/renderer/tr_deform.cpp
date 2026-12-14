@@ -321,6 +321,21 @@ the screen.
 */
 static void R_CoronaDeform( drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
+	if ( tri == NULL || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
+		return;
+	}
+#if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
+	srfTriangles_t	tempTri;
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, tempVerts, tri->primBatchMesh != NULL ? tri->numVerts : 0 );
+	OPENQ4_ALLOC16_SCRATCH( glIndex_t, tempIndexes, tri->primBatchMesh != NULL ? tri->numIndexes : 0 );
+	if ( tri->primBatchMesh != NULL ) {
+		R_MaterializePrimBatchTriangles( tri, &tempTri, tempVerts, tempIndexes );
+		tri = &tempTri;
+	}
+#endif
+	if ( tri->verts == NULL ) {
+		return;
+	}
 	if ( ( tri->numVerts & 3 ) != 0 ) {
 		common->Warning( "R_CoronaDeform: corona had odd vertex count" );
 		return;
@@ -364,7 +379,7 @@ static void R_CoronaDeform( drawSurf_t *surf ) {
 	newTri->numVerts = tri->numVerts;
 	newTri->numIndexes = tri->numIndexes;
 	newTri->indexes = static_cast<glIndex_t *>( R_FrameAlloc( newTri->numIndexes * sizeof( newTri->indexes[0] ) ) );
-	idDrawVert *verts = static_cast<idDrawVert *>( _alloca16( newTri->numVerts * sizeof( idDrawVert ) ) );
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, verts, newTri->numVerts );
 	const float size = 2.0f * surf->shaderRegisters[ surf->material->GetDeformRegister( 0 ) ];
 	const idVec3 left = leftDir * size;
 	const idVec3 up = upDir * size;
@@ -1166,18 +1181,24 @@ static void R_BeamDeform( drawSurf_t *surf ) {
 	}
 
 	srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, ac, tri->numVerts );
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
-	idDrawVert *ac = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
 	R_CopyDeformSourceTriangles( tri, newTri, ac );
 #else
+	if ( tri->verts == NULL ) {
+		return;
+	}
 	newTri->numVerts = tri->numVerts;
 	newTri->numIndexes = tri->numIndexes;
 	newTri->indexes = tri->indexes;
-	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 	for ( int i = 0; i < newTri->numVerts; i++ ) {
 		ac[i] = *(idDrawVert *)&tri->verts[i];
 	}
 #endif
+
+	if ( newTri->numVerts < 6 ) {
+		return;
+	}
 
 	idVec3 localView;
 	R_GlobalPointToLocal( surf->space->modelMatrix, tr.viewDef->renderView.vieworg, localView );
@@ -1220,18 +1241,24 @@ static void R_JitterDeform( drawSurf_t *surf ) {
 	}
 
 	srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+	OPENQ4_ALLOC16_SCRATCH( idDrawVert, ac, tri->numVerts );
 #if defined( _MD5R_SUPPORT ) || defined( Q4SDK_MD5R )
-	idDrawVert *ac = (idDrawVert *)_alloca16( tri->numVerts * sizeof( idDrawVert ) );
 	R_CopyDeformSourceTriangles( tri, newTri, ac );
 #else
+	if ( tri->verts == NULL ) {
+		return;
+	}
 	newTri->numVerts = tri->numVerts;
 	newTri->numIndexes = tri->numIndexes;
 	newTri->indexes = tri->indexes;
-	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 	for ( int i = 0; i < newTri->numVerts; i++ ) {
 		ac[i] = *(idDrawVert *)&tri->verts[i];
 	}
 #endif
+
+	if ( newTri->numVerts <= 0 ) {
+		return;
+	}
 
 	const float value = surf->shaderRegisters[ surf->material->GetDeformRegister( 0 ) ];
 	const int bits = ( FLOAT_IS_INVALID( value ) || idMath::Fabs( value ) >= 2147483648.0f ) ? 0 : static_cast<int>( value );

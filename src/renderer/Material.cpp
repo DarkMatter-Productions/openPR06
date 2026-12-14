@@ -319,8 +319,18 @@ it parses at level 0 and draws the fallback stages instead.
 =============
 */
 static int R_EffectiveShaderLevel( void ) {
-#ifdef OPENQ4_RENDERER_VK_MODULE
+#ifdef OPENQ4_RENDERER_GLES_MODULE
+	return 0;
+#elif defined( OPENQ4_RENDERER_VK_MODULE )
 	if ( VK_Exec_ARBTranslationMode() == 0 ) {
+		return 0;
+	}
+#else
+	if ( glConfig.disableARB2Interactions
+#if !defined( ID_DEDICATED )
+		|| RB_ARB2_UsesSimpleInteractionShader()
+#endif
+	) {
 		return 0;
 	}
 #endif

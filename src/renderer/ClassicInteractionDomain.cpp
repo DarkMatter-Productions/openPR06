@@ -3245,6 +3245,13 @@ static bool PrepareSurfacePrimitives(
 				}
 				break;
 			case SL_DIFFUSE: {
+				if ( surfaceStage.hasAlphaTest ) {
+					SetError( error, CLASSIC_INTERACTION_FAILURE_UNSUPPORTED_STATE,
+						surfaceStage.lighting, -1, surface.drawPacketIndex,
+						light.sourceOrdinal, surface.receiverOrdinal,
+						surfaceStageIndex );
+					return false;
+				}
 				if ( work.diffuseImage != NULL
 						&& !SubmitPrimitive( base, work, surface,
 							lightArenaBase, surfaceArenaBase, error ) ) {

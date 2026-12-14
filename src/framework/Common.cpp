@@ -458,6 +458,7 @@ static bool Common_MigratePresetRenderScale( void ) {
 	return true;
 }
 
+#if !defined( HUMANHEAD )
 /*
 ==================
 Common_MigrateLegacyAutoSwitchDefault
@@ -517,6 +518,7 @@ static void Common_MigrateLegacySimpleItems( void ) {
 	}
 	g_simpleItemsStylesMigrated.SetBool( true );
 }
+#endif
 
 /*
 ==================
@@ -6663,7 +6665,7 @@ bool idCommonLocal::RemountCampaign( const char *gameDir, const char *gameBase )
 		phase = Sys_Milliseconds();
 		cvarSystem->SetCVarString( "fs_game", toGame.c_str() );
 		cvarSystem->SetCVarString( "fs_game_base", toBase.c_str() );
-		cvarSystem->SetCVarString( "com_nextGameModule", "game_sp" );
+		cvarSystem->SetCVarString( "com_nextGameModule", "game" );
 		fileSystem->Restart();
 		mountMsec = Sys_Milliseconds() - phase;
 
@@ -9859,12 +9861,13 @@ void idCommonLocal::InitGame( void ) {
     // Multiplayer never mounts The Awakening: neither as the game nor as the
     // base beneath a mod, which keeps its place on top.  openQ4 MP-26: Horde
     // over The Awakening keeps it.
-    if ( pendingGameModule == "game_mp" && FS_MultiplayerAwakeningAllowed() ) {
+    const bool isMultiplayerPending = pendingGameType.Length() > 0 && idStr::Icmp( pendingGameType.c_str(), "singleplayer" ) != 0;
+    if ( isMultiplayerPending && FS_MultiplayerAwakeningAllowed() ) {
         // kept
-    } else if ( pendingGameModule == "game_mp" && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "q4xbase" ) ) {
+    } else if ( isMultiplayerPending && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "q4xbase" ) ) {
         cvarSystem->SetCVarString( "fs_game", OPENQ4_GAMEDIR );
         cvarSystem->SetCVarString( "fs_game_base", "" );
-    } else if ( pendingGameModule == "game_mp" && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), "q4xbase" ) ) {
+    } else if ( isMultiplayerPending && !idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), "q4xbase" ) ) {
         cvarSystem->SetCVarString( "fs_game_base", "" );
     }
 	// initialize the file system
@@ -10120,8 +10123,10 @@ void idCommonLocal::InitGame( void ) {
 	Common_MigrateLegacyVRWeaponOffsets();
 	Common_MigrateLegacyVRHudHeight();
 	Common_MigrateLegacyVRHudWidth();
+#if !defined( HUMANHEAD )
 	Common_MigrateLegacyAutoSwitchDefault();
 	Common_MigrateLegacySimpleItems();
+#endif
 	Common_MigrateLegacyAudioDefaults();
 	Common_MigrateLegacyReleaseDefaults();
 	Common_MigratePreyRendererDefaults();	// OPENPR06

@@ -554,7 +554,7 @@ static void AsyncServer_WriteConnectRoster( idBitMsg &msg, const serverClient_t 
 			entry.slot = static_cast<std::uint8_t>( i );
 			entry.flags = ( clients[ i ].channel.GetRemoteAddress().type == NA_BOT ? idConnectRoster::FLAG_BOT : 0 ) |
 				( !idStr::Icmp( info.GetString( "ui_spectate" ), "Spectate" ) ? idConnectRoster::FLAG_SPECTATOR : 0 );
-			entry.team = !idStr::Icmp( info.GetString( "ui_team" ), "Strogg" ) ? 1 : 0;
+			entry.team = ( !idStr::Icmp( info.GetString( "ui_team" ), "Blue" ) || !idStr::Icmp( info.GetString( "ui_team" ), "Strogg" ) ) ? 1 : 0;
 			// A name cut inside a character is dropped by the client's sanitizer.
 			idStr::Copynz( entry.name, info.GetString( "ui_name" ), sizeof( entry.name ) );
 		} else if ( clients[ i ].clientState >= SCS_PUREWAIT ) {
@@ -1882,14 +1882,9 @@ bool idAsyncServer::SendEmptyToClient( int clientNum, bool force ) {
 bool idAsyncServer::LocalClientSendVoiceMessage( const idBitMsg &msg ) {
 	if ( localClientNum < 0 || localClientNum >= MAX_ASYNC_CLIENTS ||
 		clients[localClientNum].clientState != SCS_INGAME || msg.GetSize() <= 0 || msg.GetSize() > 384 ) return false;
-#if defined( HUMANHEAD )
-	// OPENPR06-GATED(D9): Prey's v7 idGame has no voice recipients.
-	return false;
-#else
 	msg.BeginReading();
 	game->ServerReceiveVoice( localClientNum, msg );
 	return true;
-#endif
 }
 
 bool idAsyncServer::SendVoiceMessage( int clientNum, const idBitMsg &payload ) {
@@ -1897,14 +1892,9 @@ bool idAsyncServer::SendVoiceMessage( int clientNum, const idBitMsg &payload ) {
 	serverClient_t& client = clients[clientNum];
 	if ( client.clientState != SCS_INGAME ) return false;
 	if ( clientNum == localClientNum ) {
-#if defined( HUMANHEAD )
-		// OPENPR06-GATED(D9): Prey's v7 idGame has no voice recipients.
-		return false;
-#else
 		payload.BeginReading();
 		game->ClientReceiveVoice( payload );
 		return true;
-#endif
 	}
 	return client.voiceMailbox.Push( payload.GetData(), payload.GetSize(), uint32_t( Sys_Milliseconds() ) );
 }
@@ -2266,12 +2256,9 @@ void idAsyncServer::ProcessUnreliableClientMessage( int clientNum, const idBitMs
 	id = msg.ReadByte();
 	switch( id ) {
 		case CLIENT_UNRELIABLE_MESSAGE_VOICE: {
-#if !defined( HUMANHEAD )
-			// OPENPR06-GATED(D9): Prey's v7 idGame has no voice recipients.
 			if ( client.clientState == SCS_INGAME && msg.GetRemainingData() > 0 && msg.GetRemainingData() <= 384 ) {
 				game->ServerReceiveVoice( clientNum, msg );
 			}
-#endif
 			break;
 		}
 		case CLIENT_UNRELIABLE_MESSAGE_EMPTY: {
