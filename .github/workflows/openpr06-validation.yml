@@ -510,3 +510,59 @@ jobs:
           name: meson-test-logs
           path: builddir/meson-logs/
           retention-days: 7
+
+  meson-tests-windows:
+    name: Meson Unit Tests (Windows x64)
+    needs: scaffold-contracts
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout openPR06
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Install Meson, Ninja and the generators' Python modules
+        shell: pwsh
+        run: python -m pip install meson ninja numpy pillow scipy fonttools
+
+      - name: Configure and build with the native tests (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setupArgs = @(
+            "setup", "--wipe", "builddir", ".",
+            "--backend", "ninja",
+            "--buildtype", "debug",
+            "--wrap-mode=forcefallback",
+            "-Dbuild_engine=true",
+            "-Dbuild_games=true",
+            "-Dbuild_renderer_gl=true",
+            "-Dbuild_renderer_vk=true",
+            "-Dbuild_native_tests=true"
+          )
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/build/meson_setup.ps1 @setupArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/build/meson_setup.ps1 compile -C builddir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run meson test (Windows x64)
+        shell: pwsh
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          $ErrorActionPreference = 'Stop'
+          meson test -C builddir --no-rebuild --print-errorlogs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Meson test logs (Windows x64)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: meson-test-logs-windows-x64
+          path: builddir/meson-logs/
+          retention-days: 7

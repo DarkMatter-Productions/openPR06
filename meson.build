@@ -577,6 +577,13 @@ if get_option('build_native_tests')
       'src/sound/SoundMemoryTrim.h'),
     command: [py, files('tools/tests/android_lifecycle.py'), '--generate-native', '@OUTPUT@'],
   )
+  android_async_source = custom_target(
+    'openq4-android-async-source',
+    output: 'AndroidAsync.cpp',
+    depend_files: files('src/sys/sdl3/sdl3_backend.cpp', 'src/sys/android/android_main.cpp',
+      'src/framework/Common.cpp', 'src/framework/Common.h', 'tools/tests/presentation_clock_ownership.py'),
+    command: [py, files('tools/tests/android_async.py'), '--generate-native', '@OUTPUT@'],
+  )
   android_savepath_source = custom_target(
     'openq4-android-savepath-source',
     output: 'AndroidSavePath.cpp',
@@ -608,6 +615,11 @@ if get_option('build_native_tests')
   )
   test('openq4-android-interface-setup', android_interface_setup_test, timeout: 30)
   foreach platform : ['android', 'desktop']
+    android_async_test = executable(
+      'openq4-android-async-' + platform, android_async_source,
+      cpp_args: platform == 'android' ? ['-D__ANDROID__=1'] : [], install: false,
+    )
+    test('openq4-android-async-' + platform, android_async_test, timeout: 30)
 
     android_lifecycle_test = executable(
       'openq4-android-lifecycle-' + platform, android_lifecycle_source,
@@ -928,6 +940,32 @@ if get_option('build_native_tests')
     timeout: 30,
   )
 
+  openq4_ed25519_sign_test = executable(
+    'openq4-ed25519-sign-test',
+    files('tools/tests/native/Ed25519SignTest.cpp'),
+    include_directories: root_include_dir,
+    install: false,
+  )
+  test('openq4-ed25519-sign', openq4_ed25519_sign_test, timeout: 30)
+
+  game_probe_cpp = meson.get_compiler('cpp')
+  foreach probe : ['string_allocation', 'binary_token_signed_char']
+    probe_args = []
+    if probe == 'binary_token_signed_char'
+      probe_args = game_probe_cpp.get_id() == 'msvc' ? ['/J', '/DOPENQ4_EXPECT_UNSIGNED_PLAIN_CHAR=1'] : ['-funsigned-char', '-DOPENQ4_EXPECT_UNSIGNED_PLAIN_CHAR=1']
+    endif
+    probe_exe = executable('openq4-' + probe + '-probe', files('tools/tests/' + probe + '_probe.cpp'),
+      cpp_args: probe_args, install: false)
+    test('openq4-' + probe, probe_exe, timeout: 30)
+  endforeach
+  if host_machine.system() == 'linux'
+    foreach probe : ['linux_portability', 'lp64_semantics', 'md4_checksum', 'md5_checksum', 'crc_checksum']
+      probe_exe = executable('openq4-' + probe + '-probe', files('tools/tests/' + probe + '_probe.cpp'),
+        cpp_args: game_probe_cpp.get_supported_arguments(['-Wno-unknown-pragmas', '-Wno-register']), install: false)
+      test('openq4-' + probe, probe_exe, timeout: 30)
+    endforeach
+  endif
+
   openq4_md5_mesh_refinement_core_test = executable(
     'openq4-md5-mesh-refinement-core-test',
     files('tools/tests/native/Md5MeshRefinementCoreTest.cpp'),
@@ -1207,6 +1245,7 @@ if build_engine or get_option('build_native_tests')
       files('tools/tests/native/UiScrollbarRuntimeTest.cpp'),
       include_directories: root_include_dir,
       dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')], install: false)
+    test('openq4-ui-scrollbar-runtime', openq4_ui_scrollbar_runtime_test, timeout: 60)
     openq4_engine_thread_adoption_test = executable('openq4-engine-thread-adoption-test',
       files(
         'tools/tests/native/EngineThreadAdoptionTest.cpp',
@@ -1231,6 +1270,7 @@ if build_engine or get_option('build_native_tests')
       files('tools/tests/native/UiChoiceScrollRuntimeTest.cpp'),
       include_directories: root_include_dir,
       dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')], install: false)
+    test('openq4-ui-choice-scroll-runtime', openq4_ui_choice_scroll_runtime_test, timeout: 180)
     openq4_ui_text_input_test = executable(
       'openq4-ui-text-input-test',
       files('tools/tests/native/UiTextInputTest.cpp'),
@@ -1372,6 +1412,8 @@ if build_engine or get_option('build_native_tests')
       dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
       install: false,
     )
+    test('openq4-ui-number-runtime', openq4_ui_number_runtime_test,
+      args: [meson.project_source_root() / 'tools/ui/fixtures/number-edit-smoke.rui'], timeout: 30)
     openq4_ui_text_field_test = executable(
       'openq4-ui-text-field-test',
       files('tools/tests/native/UiTextFieldTest.cpp'),
@@ -1537,6 +1579,16 @@ if build_engine or get_option('build_native_tests')
       install: false,
     )
     test('openq4-ui-presentation-runtime', openq4_ui_presentation_runtime_test, timeout: 30)
+    openq4_retained_test = executable(
+      'openq4-retained-ui-test',
+      files('tools/tests/native/RetainedUiTest.cpp'),
+      include_directories: root_include_dir,
+      dependencies: openq4_retained_dep,
+      install: false,
+    )
+    test('openq4-retained-ui', openq4_retained_test,
+      args: [meson.project_source_root() / 'tools/ui/fixtures/interaction-smoke.rui',
+             meson.project_source_root() / 'tools/ui/fixtures/binding-smoke.rui'], timeout: 30)
     openq4_ui_generated_texture_test = executable(
       'openq4-ui-generated-texture-test',
       files('tools/tests/native/UiGeneratedTextureTest.cpp'),
@@ -1679,6 +1731,15 @@ if build_engine or get_option('build_native_tests')
       args: [meson.project_source_root() / 'tools/tests/user_storage_phase2.py'], timeout: 120)
     test('openq4-vr-config-profile', py,
       args: [meson.project_source_root() / 'tools/tests/vr_config_profile.py'], timeout: 120)
+    openq4_ui_state_test = executable(
+      'openq4-ui-state-test',
+      files('tools/tests/native/UiStateTest.cpp'),
+      include_directories: root_include_dir,
+      dependencies: openq4_retained_dep,
+      install: false,
+    )
+    test('openq4-ui-state', openq4_ui_state_test,
+      args: [meson.project_source_root() / 'tools/ui/fixtures/binding-smoke.rui'], timeout: 30)
     openq4_ui_vector_test = executable(
       'openq4-ui-vector-test',
       files('tools/tests/native/UiVectorTest.cpp'),
@@ -2241,7 +2302,7 @@ if build_engine
     # the host application's independently configured SDK and SDL defaults.
     android_native_api = cpp.get_define('__ANDROID_API__').to_int()
     if android_native_api < 24
-      error('openQ4 requires Android API 24 or later.')
+      error('openPR06 requires Android API 24 or later.')
     endif
     run_command(
       py, meson.project_source_root() / 'tools/build/android_elf.py',
@@ -2755,8 +2816,8 @@ if host_system == 'darwin'
     shared_c_args += ['-DUSE_OPENAL_SOFT_INCLUDES=1']
     # One installed executable supports all three sanctioned layouts: direct
     # runs from .install, the copied app executable, and the loose diagnostic
-    # binary retained beside openQ4.app in release packages.
-    macos_openal_install_rpath = '@loader_path/Frameworks:@loader_path/../Frameworks:@loader_path/openQ4.app/Contents/Frameworks'
+    # binary retained beside openPR06.app in release packages.
+    macos_openal_install_rpath = '@loader_path/Frameworks:@loader_path/../Frameworks:@loader_path/openPR06.app/Contents/Frameworks'
   endif
   macos_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']

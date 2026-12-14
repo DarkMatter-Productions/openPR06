@@ -272,7 +272,7 @@ def run_rollback_and_invariance(runtime: Path, basepath: Path, out_dir: Path, ba
     bdir = out_dir / "rollback" / backend
     bdir.mkdir(parents=True, exist_ok=True)
 
-    # Common deterministic scene in mp/q4dm1:
+    # Common deterministic scene in game/dmroadhouse:
     # Spawn Marine (with shoulder patches), Grunt, Gladiator, Gunner, and Fatigues Marine (NO SURF_COLLISION!)
     # frozen immediately on frame 1 so animation pose is 100% deterministic across launches.
     spawn_setup = [
@@ -326,7 +326,7 @@ def run_rollback_and_invariance(runtime: Path, basepath: Path, out_dir: Path, ba
         "quit",
     ]
     res_seed = run_client(
-        runtime, basepath, bdir / "seed", backend, "mp/q4dm1", cfg_seed,
+        runtime, basepath, bdir / "seed", backend, "game/dmroadhouse", cfg_seed,
         extra_cvars={"r_md5Subdivision": "0", "r_useShadowMap": "0", "g_autoExecAfterMapLoadDelayMs": "200"},
     )
     save_src = bdir / "seed" / "savepath" / "basepr" / "savegames"
@@ -646,7 +646,7 @@ def run_showcase(runtime: Path, basepath: Path, out_dir: Path, backend: str) -> 
     ]
 
     res = run_client(
-        runtime, basepath, sdir / "run", backend, "mp/q4dm1", cfg,
+        runtime, basepath, sdir / "run", backend, "game/dmroadhouse", cfg,
         extra_cvars={"r_md5Subdivision": "0", "r_useShadowMap": "0"},
         timeout=240,
     )
@@ -774,7 +774,7 @@ def run_benchmark(runtime: Path, basepath: Path, out_dir: Path, backend: str) ->
                     "com_maxFps": "0",
                 }
                 res = run_client(
-                    runtime, basepath, bdir / case_id, backend, "mp/q4dm1", cfg,
+                    runtime, basepath, bdir / case_id, backend, "game/dmroadhouse", cfg,
                     extra_cvars=extra, timeout=180,
                 )
                 log = res["logText"]

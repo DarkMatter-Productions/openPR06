@@ -39,7 +39,7 @@ import renderer_gameplay_benchmark as gameplay
 import renderer_validation_matrix as matrix
 
 ROOT = Path(__file__).resolve().parents[2]
-MAP = "game/airdefense1"
+MAP = "game/roadhouse"
 PAPER, PEAK, KNEE = 200.0, 1000.0, 0.5
 SIZE = (1280, 720)
 CAPTURES = ("a_hud", "a_nohud", "b_notonemap", "c_scrgb", "d_calibration", "d_cal_screen", "e_srgb", "e_mapped")
@@ -287,7 +287,7 @@ def main() -> int:
     args = parser.parse_args()
     runtime = gameplay.validate_runtime_dir(args.runtime_dir, ROOT)
     output, basepath = args.output_dir.resolve(), args.basepath.resolve()
-    if not (basepath / "q4base").is_dir() or output == runtime or runtime in output.parents:
+    if not (basepath / "base").is_dir() or output == runtime or runtime in output.parents:
         parser.error("installed Quake 4 assets and an evidence directory outside the runtime are required")
     output.mkdir(parents=True, exist_ok=False)
     save = output / "savepath"

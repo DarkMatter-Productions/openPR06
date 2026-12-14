@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FONTS_DIR = ROOT / "content" / "basepr" / "pak0" / "fonts"
 
-FACES = ("bigchars", "menu", "talon-ui-condensed", "alien")
+FACES = ("bigchars", "menu", "talon-ui-condensed", "alien", "profont")
 LATIN_ONLY_FACES = {"alien"}
 CELL_FACES = {"bigchars"}
 # Filled-coverage overlap above which two letters count as one drawing.

@@ -23,8 +23,9 @@ SUPPORT = r'''
 #include <vector>
 template<class T> T Max(T a,T b){return std::max(a,b);}
 template<class T> T Min(T a,T b){return std::min(a,b);}
-// openPR06: CopyFramebuffer reads Prey's g_lowresFullscreenFX
+// openPR06: CopyFramebuffer/CopyDepthbuffer read Prey's g_lowresFullscreenFX scoped by image name.
 struct {bool GetCVarBool(const char*)const{return false;}} cvarSystemObject,*cvarSystem=&cvarSystemObject;
+static bool R_ShouldApplyLowresFullscreenFX(const char*){return false;}
 enum {RENDERER_PRESENT_WINDOW_STATE,RENDERER_PRESENT_CONTEXT,RENDERER_PRESENT_SWAP};
 static unsigned long long R_RendererMetrics_CpuClock(){return 0;}
 static void R_RendererMetrics_EndPresentPhase(int,unsigned long long){}
@@ -80,6 +81,7 @@ static int blits=0,copies=0,readPixels=0;
 template<class T> struct idList {std::vector<T> values;void SetNum(int n,bool){values.resize(n);}T* Ptr(){return values.data();}};
 struct idImageOpts {int textureType=TT_2D,format=FMT_DEPTH,width=32,height=32,numLevels=1,numMSAASamples=0;bool isPersistant=false;};
 struct idImage {
+    const char* imgName="";
     idImageOpts opts;GLenum internalFormat=GL_DEPTH_COMPONENT24,dataFormat=GL_DEPTH_COMPONENT,dataType=GL_FLOAT;GLuint texnum=1;
     const idImageOpts& GetOpts()const{return opts;}
     bool IsFileBacked()const{return false;}

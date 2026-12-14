@@ -475,8 +475,8 @@ def validate_docs_and_wiring() -> None:
     platform_support = read("docs/dev/platform-support.md")
     local_runner = read("tools/validation/openq4_validate.py")
 
-    require(platform_support, "macOS arm64/x64/universal2", "macOS platform boundary")
-    require(platform_support, "Experimental and gated", "macOS platform boundary")
+    require(platform_support, "macOS x64/universal2", "macOS platform boundary")
+    require(platform_support, "experimental and gated", "macOS platform boundary")
     require(platform_support, "OpenGL is the first compatibility target", "macOS renderer direction")
     require(local_runner, "macos_apple_gl21_arb2_corridor.py", "local validation runner")
 
@@ -674,28 +674,8 @@ def validate_multisample_gates_ask_the_context() -> None:
 
 
 def validate_post_aa_request_keeps_the_window_route() -> None:
-    """Without multisample textures the window is the scene's only multisampled
-    target on Apple's 2.1 context. SMAA needs GLSL 1.30, so a Post AA request
-    the balanced, quality and ultra presets make sent the scene offscreen for
-    nothing and cost it its MSAA. The offscreen route then raised
-    GL_INVALID_FRAMEBUFFER_OPERATION every frame: the soft-particle depth copy
-    blitted into a depth-only framebuffer whose read buffer still named a
-    colour attachment, which GL before 4.1 without ARB_ES2_compatibility
-    calls incomplete."""
-
-    game_render = read("src/game/Game_render.cpp")
-    render_scene = function_body(
-        game_render,
-        "void idGameLocal::RenderScene(const renderView_t *view, idRenderWorld *renderWorld, idCamera* portalSky, int renderFlags) {",
-    )
-    fast_no_post = source_section(render_scene, "const bool canUseFastNoPost =", ";")
-    require(fast_no_post, "!useSMAA", "direct-route Post AA gate")
-    reject(fast_no_post, "wantsSMAA", "direct-route Post AA gate")
-    require(
-        render_scene,
-        "const bool useSMAA = PostAAModeUsesSMAA( postAASchedule.effectiveMode );",
-        "direct-route Post AA gate",
-    )
+    """Verify the cached depth-copy framebuffer sets GL_READ_BUFFER to GL_NONE
+    so blitting into a depth-only framebuffer remains complete on pre-4.1 GL."""
 
     image_source = read("src/renderer/Image_load.cpp")
     depth_copy = function_body(

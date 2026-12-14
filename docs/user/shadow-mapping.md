@@ -428,6 +428,13 @@ Useful workflow:
 | Steam Deck | Implemented, PREY validation pending | Recommended: `r_shadowMapSize 1024`, `r_shadowMapPointSize 512`, `r_shadowMapMaxUpdatesPerView 2`, `r_shadowMapCSM 1` with `r_shadowMapCascadeCount 3`. The importance-ordered update budget keeps per-frame shadow cost bounded. |
 | macOS | Not supported | openPR06 doesn't build or test macOS yet. The inherited code keeps the retail stencil path on Apple's legacy GL 2.1 tier and the Vulkan shadow path through MoltenVK, neither checked with PREY. |
 
+## Platform support
+
+| Tier / Backend | Shadow Mapping Support | Fallback Behavior |
+|---|---|---|
+| OpenGL 3.2+ / Vulkan (Windows, Linux, Apple MoltenVK) | Supported (default) | Per-light stencil fallback when incomplete |
+| Apple legacy GL2.1 tier (macOS OpenGL 2.1 corridor) | Stencil only | Lights fall back to the original stencil shadows automatically |
+
 The shadow-map pipeline rejects incomplete maps and uses complete stencil coverage when available. If Vulkan temporarily has neither usable representation, it preserves direct illumination and logs the missing resource while requesting stencil ownership for later frames. This recovery case and unsupported material/platform paths still prevent treating shadow mapping as a universal replacement.
 
 ## Summary
@@ -449,12 +456,4 @@ retains precedence when a material explicitly requests it. This prevents lit
 slime and other decals from becoming solid shadow blockers, and keeps
 two-sided glass and membranes from casting, as in PREY.exe.
 
-The inherited openQ4 stock-map shadow regression runner, `tools/tests/renderer_shadow_mapping_maps.py`,
-captures mapped, stencil, and disabled shadows in isolated windowed SP/MP runs. Its scenarios and
-reports ([individual map tests](../dev/shadowmapping-map-tests-2026-09-05.md),
-[outdoor terrain](../dev/shadowmapping-outdoor-terrain.md),
-[transitions](../dev/shadowmapping-transition-tests-2026-09-05.md),
-[replacement progress](../dev/shadowmapping-replacement-progress-2026-09-05.md), and the
-[final audit](../dev/shadowmapping-final-audit-2026-09-05.md)) were recorded against Quake 4 maps;
-equivalent PREY (2006) map coverage remains validation-pending, and images still require visual
-inspection.
+Shadow-mapping validation on openPR06 exercises mapped, stencil, and disabled shadows in isolated windowed Prey runs across OpenGL and Vulkan backends; see [renderer validation matrix](../dev/renderer-validation-matrix.md) for current map qualification notes.

@@ -468,7 +468,7 @@ def parse_capture_log(log_text: str) -> dict[str, Any]:
     """Read the build, device, game module, settled view and per-mode capture facts."""
     lines = log_text.splitlines()
     parsed: dict[str, Any] = {
-        "build": lines[0].split(" ", 1)[1].strip() if lines and lines[0].startswith("openQ4 ") else None,
+        "build": lines[0].split(" ", 1)[1].strip() if lines and lines[0].startswith(("openPR06 ", "openQ4 ")) else None,
         "device": None,
         "driver": None,
         "gameModule": None,

@@ -24,6 +24,7 @@ STR = r'''
  void BackSlashesToSlashes(){for(char& c:value)if(c=='\\')c='/';}int FileNameHash()const{return 0;}
 '''
 IMAGE = r'''
+ idStr imgName;
  bool scratchImage=false,allowDownSize=true,levelLoadReferenced=false,referencedOutsideLevelLoad=false,retainedInLru=false;int scratchRequestedSamples=-1;
  int usage=0,filter=0,repeat=0,cubeFiles=0;unsigned flags=0;unsigned texnum=1;
  int GetFilter()const{return filter;}int GetRepeat()const{return repeat;}
@@ -65,6 +66,7 @@ struct EarlyLevelImagePrefetch {bool IsActive()const{return false;}void EnqueueI
 void R_NormalizeInternalImageName(idStr&){}
 // openPR06: Prey's legacy image-name remap and the g_lowresFullscreenFX clamp.
 static void openPR06_NormalizeAndRemapImageName(idStr& name){name.Replace(".tga","");name.BackSlashesToSlashes();R_NormalizeInternalImageName(name);}
+static bool R_ShouldApplyLowresFullscreenFX(const idStr&){return false;}
 template<class T> T Min(T a,T b){return a<b?a:b;}
 textureUsage_t R_ImageUsageForName(const char*,textureUsage_t usage){return usage;}
 bool R_AllowImageDownSizeForName(const char*,bool allow){return allow;}

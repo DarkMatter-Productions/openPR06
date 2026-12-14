@@ -174,11 +174,7 @@ DEFERRED_RELEASE_LANE_TESTS = suite_status_skipped_tests(Path(__file__).resolve(
 # animation cache now has a canonical Prey implementation and remains active.
 # These remaining exclusions are non-applicable rather than release-lane gates
 # awaiting evidence.
-INHERITED_OPENQ4_ONLY_TESTS = frozenset(
-    (
-        "ui_embedded_icons.py",
-    )
-)
+INHERITED_OPENQ4_ONLY_TESTS = frozenset()
 
 # TODO-D9 keeps the remaining MVD/bot-navigation/repeater integration disabled
 # until it is adapted without extending Prey's v7 game API.  The bot character
@@ -831,7 +827,10 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         root / "tools" / "tests" / "steam_deck_support.py",
         root / "tools" / "tests" / "system_console_presentation.py",
         root / "tools" / "tests" / "lang_table_encoding.py",
-        root / "tools" / "tests" / "ui_embedded_icons.py",
+        root / "tools" / "tests" / "console_presentation_contract.py",
+        root / "tools" / "tests" / "clang_tidy_input_safety.py",
+        root / "tools" / "tests" / "presentation_clock_ownership.py",
+        root / "tools" / "tests" / "renderer_motion_blur_contract.py",
         root / "tools" / "tests" / "ui_cursor_state_safety.py",
         root / "tools" / "tests" / "ui_background_cursor.py",
         root / "tools" / "tests" / "ui_window_state_safety.py",

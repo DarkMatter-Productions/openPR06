@@ -375,7 +375,7 @@ physical-device serials and an already running diagnostic app, preserves existin
 settings, and removes its exact scripts/save slot/captures after collecting them:
 
 ```powershell
-python tools/tests/android_emulator_smoke.py --adb <sdk>/platform-tools/adb.exe --serial emulator-5580 --apk builddir/android-apk-emulator/app/outputs/apk/debug/app-debug.apk --stage .install/android/x86_64 --build-tools <sdk>/build-tools/35.0.0 --certificate .tmp/emulator-debug-cert.pem --assets "E:/SteamLibrary/steamapps/common/Quake 4/q4base" --version <staged-version> --output .tmp/android-emulator/run-1
+python tools/tests/android_emulator_smoke.py --adb <sdk>/platform-tools/adb.exe --serial emulator-5580 --apk builddir/android-apk-emulator/app/outputs/apk/debug/app-debug.apk --stage .install/android/x86_64 --build-tools <sdk>/build-tools/35.0.0 --certificate .tmp/emulator-debug-cert.pem --assets "C:/Program Files (x86)/Human Head Studios/Prey/base" --version <staged-version> --output .tmp/android-emulator/run-1
 ```
 
 An identical installed APK is retained after full SHA-256 verification;

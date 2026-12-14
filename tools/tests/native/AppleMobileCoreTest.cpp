@@ -81,6 +81,30 @@ void TestRetailAssetClassifier() {
 		Check( r.state == RetailAssetState::Ready, "22 official paks + zpak -> Ready" );
 		Check( r.foundOfficialPaks == 22 && r.hasLanguageZpak && r.missingPaks.empty(), "Ready report fields match" );
 	}
+
+	// Retail Prey (2006) base/ classifier (pak000..pak004).
+	{
+		const auto r = ClassifyRetailPreyBaseFiles( {} );
+		Check( r.state == RetailAssetState::Empty && r.requiredOfficialPaks == 5, "Prey empty dir -> Empty" );
+	}
+	{
+		auto files = MakeOfficialPaks( 0, 3 );
+		const auto r = ClassifyRetailPreyBaseFiles( files );
+		Check( r.state == RetailAssetState::Incomplete && r.missingPaks.size() == 1 && r.missingPaks[0] == "pak004.pk4",
+			   "Prey missing pak004 -> Incomplete" );
+	}
+	{
+		auto files = MakeOfficialPaks( 0, 4 );
+		files.emplace_back( "PAK000.PK4" );
+		const auto r = ClassifyRetailPreyBaseFiles( files );
+		Check( r.state == RetailAssetState::CaseCollision, "Prey pak000 + PAK000 -> CaseCollision" );
+	}
+	{
+		auto files = MakeOfficialPaks( 0, 4 );
+		const auto r = ClassifyRetailPreyBaseFiles( files );
+		Check( r.state == RetailAssetState::Ready && r.foundOfficialPaks == 5 && r.missingPaks.empty(),
+			   "Prey pak000..pak004 -> Ready" );
+	}
 }
 
 void TestDataOnlyModValidation() {
@@ -126,6 +150,27 @@ void TestDeepLinkParser() {
 	{
 		const auto a = ParseDeepLinkURL( "openq4://mod/hd_textures" );
 		Check( a.kind == DeepLinkKind::SelectMod && a.argument == "hd_textures", "valid mod accepted" );
+	}
+	// Primary openpr06:// scheme Parity
+	{
+		const auto a = ParseDeepLinkURL( "openpr06://" );
+		Check( a.kind == DeepLinkKind::OpenApp, "openpr06:// -> OpenApp" );
+	}
+	{
+		const auto a = ParseDeepLinkURL( "OPENPR06://continue/" );
+		Check( a.kind == DeepLinkKind::ContinueGame, "openpr06://continue -> ContinueGame" );
+	}
+	{
+		const auto a = ParseDeepLinkURL( "openpr06://map/game/roadhouse" );
+		Check( a.kind == DeepLinkKind::LoadMap && a.argument == "game/roadhouse", "openpr06://map accepted" );
+	}
+	{
+		const auto a = ParseDeepLinkURL( "openpr06://connect/prey.example.com:27719" );
+		Check( a.kind == DeepLinkKind::ConnectServer && a.argument == "prey.example.com:27719", "openpr06://connect accepted" );
+	}
+	{
+		const auto a = ParseDeepLinkURL( "openpr06://mod/hd_textures" );
+		Check( a.kind == DeepLinkKind::SelectMod && a.argument == "hd_textures", "openpr06://mod accepted" );
 	}
 
 	// Command injection, path traversal, bad ports, forbidden schemes must all fail closed.
