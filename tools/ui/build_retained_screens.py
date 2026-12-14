@@ -1183,7 +1183,7 @@ def home_document(ident: str, in_game: bool) -> dict:
     stage = group("stage", STAGE,
                   [home, *frames])
     root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U),
-                            "color": colour(TEXT_LABEL)}, [frames_soft_focus(doc), stage])
+                            "color": colour(TEXT_LABEL)}, [frames_soft_focus(doc), stage, *notice_slots(doc)])
     return doc.build(root)
 
 
@@ -1402,11 +1402,14 @@ def full_page(doc: Document, title_key: str, contents: list[dict], back: str, fo
         group("page-clip", {**absolute(bw - big, bh - big, big, big), **CLIP_ALL}, [*parts, inner])])
 
 
-def page_document(doc: Document, page: dict, dialogs: list[dict]) -> dict:
-    """The page on the stock 4:3 canvas, centred, under its dialogs."""
+def page_document(doc: Document, page: dict, dialogs: list[dict], *, notices: bool = True) -> dict:
+    """The page on the stock 4:3 canvas, centred, under its dialogs and notice stack."""
     stage = group("stage", STAGE, [page])
+    children = [stage, *dialogs]
+    if notices:
+        children += notice_slots(doc)
     root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U),
-                            "color": colour(TEXT_LABEL)}, [stage, *dialogs])
+                            "color": colour(TEXT_LABEL)}, children)
     return doc.build(root)
 
 
@@ -1604,6 +1607,7 @@ def load_game_document() -> dict:
     for name in ("shot", "date", "time", "skill", "played", "error", "context"):
         doc.state[f"load.{name}"] = {"type": "string", "initial": ""}
     doc.state.update({"load.ingame": {"type": "boolean", "initial": False},
+                      "load.canOpenFolder": {"type": "boolean", "initial": False},
                       "load.deleteIndex": {"type": "number", "initial": -1},
                       "load.deleteGeneration": {"type": "number", "initial": 0}})
     generation = {"state": "browser.generation"}
@@ -1611,7 +1615,9 @@ def load_game_document() -> dict:
         "command": "loadSave", "index": {"state": "load.selected"}, "generation": generation}}
     doc.actions["delete"] = {"operation": "session.menu", "arguments": {
         "command": "loadDelete", "index": {"state": "load.deleteIndex"}, "generation": {"state": "load.deleteGeneration"}}}
+    doc.session("loadOpenFolder")
     click = doc.session("soundClick")
+    doc.events["loadOpenFolderRequested"] = [{"op": "action", "action": click}, {"op": "action", "action": "loadOpenFolder"}]
     doc.events["loadRequested"] = [{"op": "action", "action": click}, {"op": "if", "condition": {"state": "load.ingame"},
                                    "then": [{"op": "call", "event": "loadModalShow"}], "else": [{"op": "action", "action": "save"}]}]
     # The dialog asks about the save that was selected when it opened.
@@ -1644,10 +1650,13 @@ def load_game_document() -> dict:
         ]), {"op": "!=", "args": [{"state": "load.played"}, ""]}),
     ])
     shown_when(doc, info, chosen)
-    load = button(doc, "load_go", "#str_20131", (page_x + 430, page_y + 260, 105, 25), event="loadRequested", scale=0.33,
+    load = button(doc, "load_go", "#str_20131", (page_x + 430, page_y + 250, 105, 25), event="loadRequested", scale=0.33,
                   enabled=chosen, context={"state": "load.context"}, prompt=PROMPT_LOAD)
-    delete = button(doc, "load_delete", "#str_20132", (page_x + 430, page_y + 290, 105, 25), event="deleteRequested",
+    delete = button(doc, "load_delete", "#str_20132", (page_x + 430, page_y + 280, 105, 25), event="deleteRequested",
                     scale=0.33, enabled=chosen, context={"state": "load.context"}, prompt=PROMPT_DELETE)
+    open_folder = shown_when(doc, button(doc, "load_openfolder", "#str_234156", (page_x + 430, page_y + 310, 105, 24),
+                                         event="loadOpenFolderRequested", scale=0.28),
+                             {"state": "load.canOpenFolder"})
     # The west button deletes the chosen save, as Delete does; its prompt is a
     # controller's alone, as the keyboard has Delete's button, and gives way
     # while Accept names Delete itself.
@@ -1658,14 +1667,14 @@ def load_game_document() -> dict:
                                                             {"op": "!=", "args": [{"state": PROMPT_ACCEPT}, PROMPT_DELETE]}]}]},
         "flex", "none"]})
     # Why a save could not be loaded or deleted, under the buttons.
-    error = shown_when(doc, group("load-error", absolute(page_x + 415, page_y + 322, 135, 46), bound(doc, label(
-        "load-error-text", PLACEHOLDER, (0, 0, 135, 46), BODY, 0.25, TEXT_LABEL, wrap=True, shadow=True), "load.error")),
+    error = shown_when(doc, group("load-error", absolute(page_x + 415, page_y + 338, 135, 32), bound(doc, label(
+        "load-error-text", PLACEHOLDER, (0, 0, 135, 32), BODY, 0.24, TEXT_LABEL, wrap=True, shadow=True), "load.error")),
         {"op": "!=", "args": [{"state": "load.error"}, ""]})
     focus = [{"op": "focus", "control": "page_back"},
              {"op": "if", "condition": {"op": ">", "args": [{"state": "load.count"}, 0]},
               "then": [{"op": "focus", "control": "row-0"}]}]
     contents = [box_fill("load-wash", (page_x, page_y, 555, 370), PAGE_WASH), *table, shot,
-                picture_frame("load-shot-frame", shot_box), info, load, delete, error]
+                picture_frame("load-shot-frame", shot_box), info, load, delete, open_folder, error]
     page = full_page(doc, "#str_20127", contents, "loadBack", focus, foot=page_foot(doc, [remove, accept_prompt(doc, baseline=FOOT_BASELINE)]),
                      back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
     dialogs = [confirm(doc, "loadModal", "#str_20329", "#str_20260", "save"),
@@ -1674,8 +1683,8 @@ def load_game_document() -> dict:
 
 
 def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "save.name", action: str = "rename",
-               key: str = "#str_20128", max_bytes: int = 32, masked: bool = False, wash: bool = True,
-               tint: list[float] = TEXT_HOVER, scale: float = 0.33) -> dict:
+               key: str = "#str_20128", max_bytes: int = 32, masked: bool = False, color_escapes: bool = False,
+               wash: bool = True, tint: list[float] = TEXT_HOVER, scale: float = 0.33) -> dict:
     """The save's name (SG_Description), or a profile's: a text field on
     prey.list.wash, white throughout as the stock field is. Accept or typing
     opens it and Enter writes `state` through `action`; focus draws its
@@ -1702,7 +1711,9 @@ def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "sa
     return group(ident, absolute(x, y, w, h), [box_fill(f"{ident}-wash", (0, 0, w, h), LIST_WASH if wash else [0, 0, 0, 0]), rim,
                                                viewport, validation],
                  control={"role": "text", "label": key, "action": action, "value": {"state": state},
-                          "maxBytes": max_bytes, "parts": parts, "states": ids, **({"masked": True} if masked else {})})
+                          "maxBytes": max_bytes, "parts": parts, "states": ids,
+                          **({"masked": True} if masked else {}),
+                          **({"colorEscapes": True} if color_escapes and not masked else {})})
 
 
 def save_game_document() -> dict:
@@ -1714,17 +1725,20 @@ def save_game_document() -> dict:
         "save.name": {"type": "string", "initial": ""},
         "save.target": {"type": "string", "initial": ""},
         "save.notice": {"type": "string", "initial": ""},
+        "save.canOpenFolder": {"type": "boolean", "initial": False},
         # The adapter keeps this: the name field holds text not yet entered.
         "ui.numberDraftsPending": {"type": "boolean", "initial": False},
     })
     for action, command in (("save", "saveSave"), ("overwrite", "saveOverwrite")):
         doc.actions[action] = {"operation": "session.menu", "arguments": {"command": command}}
+    doc.session("saveOpenFolder")
     # Entering the name writes it into save.name, then saves under it.
     doc.actions["rename"] = {"input": "string", "operation": "ui.state.set",
                              "arguments": {"key": "save.name", "value": {"input": "value"}, "event": "nameEntered"}}
     doc.actions["editName"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
     doc.events["nameEntered"] = [{"op": "action", "action": "save"}]
     click = doc.session("soundClick")
+    doc.events["saveOpenFolderRequested"] = [{"op": "action", "action": click}, {"op": "action", "action": "saveOpenFolder"}]
     # Save saves under the entered name. A name typed but not yet entered is
     # entered first (nameEntered then saves); one that cannot be takes the focus.
     doc.events["saveRequested"] = [{"op": "action", "action": click}, {"op": "if", "condition": {"state": "ui.numberDraftsPending"},
@@ -1741,11 +1755,14 @@ def save_game_document() -> dict:
     field = name_field(doc, (page_x + 10, page_y + 335, 260, 20))
     caption = label("save-name-caption", "#str_41168", (page_x + 10, page_y + 355, 262, 22), BODY, 0.26, TEXT_BUTTON, align="left",
                     shadow=True)
-    save = button(doc, "save_go", "#str_20334", (page_x + 300, page_y + 332, 145, 25), event="saveRequested", scale=0.33,
+    save = button(doc, "save_go", "#str_20334", (page_x + 300, page_y + 330, 145, 24), event="saveRequested", scale=0.33,
                   prompt=PROMPT_SAVE,
                   enabled={"op": "||", "args": [{"op": "!=", "args": [{"state": "save.name"}, ""]},
                                                 {"state": "ui.numberDraftsPending"}]})
-    contents = [*table, picture_frame("save-name-frame", (page_x + 9, page_y + 334, 262, 22)), field, *caption, save]
+    open_folder = shown_when(doc, button(doc, "save_openfolder", "#str_234156", (page_x + 300, page_y + 358, 145, 22),
+                                         event="saveOpenFolderRequested", scale=0.28),
+                             {"state": "save.canOpenFolder"})
+    contents = [*table, picture_frame("save-name-frame", (page_x + 9, page_y + 334, 262, 22)), field, *caption, save, open_folder]
     # Each arrival focuses the name, ready for typing, as the stock page's field is.
     page = full_page(doc, "#str_20333", contents, "saveBack", [{"op": "focus", "control": "save-name"}],
                      foot=page_foot(doc, [accept_prompt(doc, baseline=FOOT_BASELINE)]), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
@@ -2004,10 +2021,35 @@ OPTION_CHOICES = {"r_screenfraction": "#str_122060"}
 OPTION_TILES = {"g_crosshair": [None] + [f"textures/interface/crosshairs/crosshair{n}" for n in range(1, 9)]}
 TILE_COLUMNS, TILE_H, TILE_ICON = 5, 44, 40   # a tiled list's columns, its tiles' height and their picture (u)
 TILE_WELL = rgb("#5A6E80", 0.55)               # a tile's backing: mid steel, so the dark crosshairs read as the light ones do
-# Rows the stock page dims by a condition: Shader Detail has no effect while
-# shader programs are off or the Vulkan backend is active (section 12.1).
-OPTION_ENABLED = {"r_shaderlevel": {"op": "!", "args": [{"op": "||", "args": [
-    {"state": "cv.r_skipNewAmbient"}, {"op": "!=", "args": [{"state": "r_shaderLevelUnavailable"}, 0]}]}]}}
+# Rows the page dims by a condition: Shader Detail has no effect while
+# shader programs are off or the Vulkan backend is active (section 12.1);
+# JPG Quality applies only to JPG screenshots; HDR tuning applies while HDR
+# Output is enabled; VR gameplay controls apply while VR Mode is enabled.
+_VR_ON = {"op": "!=", "args": [{"state": "cv.vr_enable"}, 0]}
+_VR_HAND = {"op": "&&", "args": [_VR_ON, {"op": "==", "args": [{"state": "cv.vr_aimMode"}, 1]}]}
+_HDR_ON = {"op": "!=", "args": [{"state": "cv.r_hdrOutput"}, 0]}
+OPTION_ENABLED = {
+    "r_shaderlevel": {"op": "!", "args": [{"op": "||", "args": [
+        {"state": "cv.r_skipNewAmbient"}, {"op": "!=", "args": [{"state": "r_shaderLevelUnavailable"}, 0]}]}]},
+    "r_screenshotjpgquality": {"op": "==", "args": [{"state": "cv.r_screenshotFormat"}, 2]},
+    "r_hdroutputpeak": _HDR_ON,
+    "r_hdroutputpaperwhite": _HDR_ON,
+    "vr_aimmode": _VR_ON,
+    "vr_lefthanded": _VR_ON,
+    "vr_turnmode": _VR_ON,
+    "vr_snapturnangle": {"op": "&&", "args": [_VR_ON, {"op": "!=", "args": [{"state": "cv.vr_turnMode"}, 1]}]},
+    "vr_movedirection": _VR_ON,
+    "vr_roomscale": _VR_ON,
+    "vr_aimlaser": _VR_HAND,
+    "vr_hapticstrength": _VR_ON,
+    "vr_comfortvignette": _VR_ON,
+    "vr_physicalcrouch": _VR_ON,
+    "vr_playspace": _VR_ON,
+    "vr_weaponpitch": _VR_HAND,
+    "vr_weaponyaw": _VR_HAND,
+    "vr_hudwidth": _VR_ON,
+    "vr_hrtf": _VR_ON,
+}
 # The Video tab's lists, each with the rows the session fills
 # (Session_PublishPreyOptionsVideo): resolutions, monitors, refresh rates
 # and frame limits.
@@ -2054,6 +2096,9 @@ OPTION_VERBS = {
                    "entries": [({"state": f"video.maxfps.{index}.label"}, index) for index in range(16)],
                    "count": {"state": "video.maxfps.count"}},
     "r_fullscreen": {"verb": "videoFullscreen", "state": "video.fullscreen", "kind": "boolean"},
+    # Files & Storage: capture folder mode switches handled by Session_HandleRetainedStorageRequest.
+    "storagescreenshotmode": {"verb": "storageScreenshotMode", "state": "storage.screenshotMode", "kind": "number"},
+    "storagevideomode": {"verb": "storageVideoMode", "state": "storage.videoMode", "kind": "number"},
 }
 # The Audio tab's sub-options: software mixing's show while OpenAL is off,
 # OpenAL's while it is on.
@@ -2576,6 +2621,53 @@ def video_dirty() -> dict:
     return result
 
 
+def action_row(doc: Document, ident: str, row: dict, origin) -> dict:
+    """A compact setting-row button (Files & Storage, VR actions, HDR Calibration):
+    the setting row's plate, its label at the leading edge, and an optional
+    bound or static value at the trailing edge."""
+    x, y, w, h = row["rect"]
+    children = [
+        row_plate(f"{ident}-plate", w, h),
+        row_plate(f"{ident}-rim", w, h, glow=True, opacity=number(0)),
+        *label(f"{ident}-label", row["label"], row["label_rect"], BODY, row.get("label_scale", 0.33), TEXT_LABEL, shadow=True,
+               ty=row["label_ty"], align=row.get("label_align", "left"), centre=row.get("centre", True),
+               overflow=keyword("hidden"), **ELLIPSIS),
+    ]
+    has_value = "value_state" in row or "value_key" in row
+    if has_value:
+        cx, cy, cw, ch = row["control_rect"]
+        key = row.get("value_key", PLACEHOLDER)
+        val_nodes = label(f"{ident}-value", key, (cx, cy, cw, ch), BODY, row.get("value_scale", 0.33), TEXT_VALUE,
+                          centre=True, align="right", overflow=keyword("hidden"), **ELLIPSIS)
+        if "value_state" in row:
+            bound(doc, val_nodes, row["value_state"])
+        children += val_nodes
+        ids = setting_states(doc, ident, f"{ident}-value")
+    else:
+        ids = setting_states(doc, ident, f"{ident}-label")
+    if row.get("event"):
+        event_name = row["command"]
+    else:
+        verb = doc.session(row["command"])
+        event_name = f"{ident}Pick"
+        doc.events[event_name] = [{"op": "action", "action": doc.session("soundClick")}, {"op": "action", "action": verb}]
+    spec = {"role": "button", "label": row["label"], "event": event_name, "states": ids}
+    if row.get("tip"):
+        spec["tooltip"] = row["tip"]
+    node = group(ident, {**absolute(origin[0] + x, origin[1] + y, w, h), "opacity": number(1)}, children, control=spec)
+    if "enabled" in row:
+        doc.bind(ident, "enabled", row["enabled"])
+        doc.bind(ident, "opacity", {"op": "select", "args": [row["enabled"], 1, 0.4]})
+    return node
+
+
+def info_row(doc: Document, ident: str, state: str, x: float, y: float, w: float, h: float = 21) -> dict:
+    """A passive status readout line bound to a session string state."""
+    nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (4, 0, w - 8, h), BODY, 0.25, TEXT_VALUE,
+                             align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), state)
+    return group(ident, {**absolute(x, y, w, h), **PASSIVE}, nodes)
+
+
 def page_row(doc: Document, row: dict, origin, tag: str) -> tuple[dict, str]:
     """One stock row as its retained node and the control that takes the
     focus there: a setting row, a size row, the Detect box, or a page's
@@ -2584,6 +2676,9 @@ def page_row(doc: Document, row: dict, origin, tag: str) -> tuple[dict, str]:
         return size_row(doc, f"size_{row['fields'][0]['cvar'].lower()}", row, origin)
     if row["kind"] == "detect":
         return detect_box(doc, row, origin)
+    if row["kind"] == "action":
+        node = action_row(doc, f"act_{row['command'].lower()}", row, origin)
+        return node, node["id"]
     if row["kind"] == "apply":
         x, y, w, h = row["rect"]
         ident = f"apply_{tag}"
@@ -2948,13 +3043,14 @@ def compact_row(row: dict, x: float, y: float, w: float, h: float = OPT_ROW_H) -
     plate at x,y in the frame, its label at the leading edge, its value or
     keys in the trailing part, every text centred on the row's height `h`
     (a picture choice's row is two slots tall)."""
-    split = round(w * {"bind": 0.43, "choice": 0.57}.get(row["kind"], 0.53))
+    has_val = row["kind"] != "action" or ("value_state" in row or "value_key" in row)
+    split = round(w * {"bind": 0.43, "choice": 0.57, "action": 0.56 if has_val else 0.96}.get(row["kind"], 0.53))
     out = dict(row)
-    out.update(rect=(x, y, w, h), label_rect=(8, 0, split - 12, h), label_ty=0, label_align="left",
+    out.update(rect=(x, y, w, h), label_rect=(8, 0, split - 12 if has_val else w - 16, h), label_ty=0, label_align="left",
                label_scale=OPT_SCALE, value_scale=OPT_SCALE, centre=True, section=row.get("section"))
     if row["kind"] == "bind":
         out["control_rect"] = (split, 0, w - split - 10, h)
-    elif row["kind"] == "choice":
+    elif row["kind"] in ("choice", "action"):
         out["control_rect"] = (split, 2, w - split - 12, h - 4)
     elif row["kind"] == "slider":
         out.update(control_rect=(split, 2, w - split - 44, h - 4), number_w=32, number_gap=5, number_scale=0.26)
@@ -3000,6 +3096,10 @@ def options_page(doc: Document, page: dict, tab: int, side: int, x0: float, widt
             kind = item["kind"]
             if kind == "heading":
                 nodes.append(section_heading(f"sec{tag}_{c}_{slot}", item["key"], cx, y, col_w))
+                slot += 1
+                continue
+            if kind == "info":
+                nodes.append(info_row(doc, f"info_{item['name']}", item["state"], cx, y, col_w))
                 slot += 1
                 continue
             if kind == "detect":
@@ -3163,6 +3263,22 @@ def options_document() -> dict:
     doc.state["cv.com_performancePreset"] = {"type": "string", "initial": "", "cvar": "com_performancePreset"}
     doc.state["applied.com_performancePreset"] = {"type": "string", "initial": ""}
     doc.state["cv.r_fullscreen"] = {"type": "boolean", "initial": False, "cvar": "r_fullscreen"}
+
+    # Files & Storage and Sparse VR Profile states (Session_PublishRetainedStorage).
+    doc.state.update({
+        "storage.modeLabel": {"type": "string", "initial": "#str_234207"},
+        "storage.summary": {"type": "string", "initial": ""},
+        "storage.screenshotMode": {"type": "number", "initial": 0},
+        "storage.screenshotPathShort": {"type": "string", "initial": ""},
+        "storage.videoMode": {"type": "number", "initial": 0},
+        "storage.videoPathShort": {"type": "string", "initial": ""},
+        "storage.cacheSize": {"type": "string", "initial": ""},
+        "storage.canOpenFolder": {"type": "boolean", "initial": False},
+        "storage.canBrowse": {"type": "boolean", "initial": False},
+        "vrProfile.active": {"type": "boolean", "initial": False},
+        "vrProfile.statusLabel": {"type": "string", "initial": "#str_234249"},
+        "vrProfile.summary": {"type": "string", "initial": ""},
+    })
 
     # The Controls tab: the row waiting for a key, the session's verbs on the
     # focused row, and the west face button, which clears it as Delete does.
@@ -3342,12 +3458,21 @@ def options_document() -> dict:
     for found in re.finditer(r"MAINMENU_RESET_(?:GAME|CONTROLS|VIDEO|AUDIO)_CVARS\[\]\s*=\s*\{(.*?)\};", session, re.S):
         reset |= {name.lower() for name in re.findall(r'"(\w+)"', re.sub(r"//[^\n]*", "", found.group(1)))}
     unreset = sorted({row["cvar"] for row in options_tree.rows() if row.get("cvar") and row["cvar"].lower() not in reset
-                      and row["cvar"] not in ("display_mode_choice",)}
+                      and row["cvar"] not in ("display_mode_choice", "storageScreenshotMode", "storageVideoMode")}
                      | {field["cvar"] for row in options_tree.rows() if row["kind"] == "size" for field in row["fields"]
                         if field["cvar"].lower() not in reset})
     if unreset:
         raise SystemExit("settings.rui: no Reset Defaults list in src/framework/Session_menu.cpp names " + ", ".join(unreset))
-    dialogs = [reset_dialog(doc)]
+    dialogs = [reset_dialog(doc), hdr_calibration_overlay(doc)]
+
+    # Subtle steel-glass badge in the side-tab header bay whenever the
+    # sparse VR config profile (openPR06_vr.cfg) is active.
+    vr_banner = shown_when(doc, group("options-vr-profile-banner", {
+        **absolute(31, 66, 88, 18), "background-color": colour(rgb("#6F86A1", 0.35)),
+        "border-width": ul(0.75), "border-color": colour(RAIL), "box-sizing": keyword("border-box"), **PASSIVE},
+        label("options-vr-profile-banner-text", "#str_234248", (2, 0, 84, 18), BODY, 0.24, TEXT_HOVER, centre=True,
+              overflow=keyword("hidden"), **ELLIPSIS)), {"state": "vrProfile.active"})
+    contents.append(vr_banner)
 
     # The bottom bar: Back with its key, Accept's and Clear's prompts, and
     # Reset to defaults, which the north face button also opens. The two
@@ -3456,7 +3581,7 @@ def mp_plate(ident: str, w: float, h: float) -> dict:
 
 
 def mp_text_row(doc: Document, ident: str, box, label_key: str, label_rect, field_rect, state: str, verb: str, max_bytes: int,
-                *, label_align: str = "left", masked: bool = False, enabled=None) -> dict:
+                *, label_align: str = "left", masked: bool = False, color_escapes: bool = False, enabled=None) -> dict:
     """A row whose value is typed (the stock editDef on a setting row): the
     plate, the caption and the field, a well on the plate (inset from its
     ends, so an empty field still reads as one) in the value's tint. Enter
@@ -3472,7 +3597,7 @@ def mp_text_row(doc: Document, ident: str, box, label_key: str, label_rect, fiel
                                      "arguments": {"key": state, "value": {"input": "value"}, "event": entered}}
     doc.events[entered] = [{"op": "action", "action": verb}]
     field = name_field(doc, field_rect, ident=f"{ident}-field", state=state, action=f"enter.{state}", key=label_key,
-                       max_bytes=max_bytes, masked=masked, tint=MP_TEXT_VALUE, scale=0.3)
+                       max_bytes=max_bytes, masked=masked, color_escapes=color_escapes, tint=MP_TEXT_VALUE, scale=0.3)
     field["children"][0]["properties"]["background-color"] = colour([0, 0, 0, 0.45])
     node = group(ident, {**absolute(x, y, w, h), "opacity": number(1)}, [
         mp_plate(ident, w, h), *label(f"{ident}-label", label_key, label_rect, BODY, 0.33, TEXT_LABEL, shadow=True,
@@ -3558,7 +3683,7 @@ def mp_settings_page(doc: Document) -> tuple[list[dict], str]:
     nodes = []
     doc.state["mp.name"] = {"type": "string", "initial": ""}
     name = mp_text_row(doc, "mp_name", (rows_x, rows_y, 530, 25), "#str_20138", (0, 0, 265, 25), (265, 0, 265, 25), "mp.name",
-                       "mpPreyName", MP_NAME_BYTES, label_align="center")
+                       "mpPreyName", MP_NAME_BYTES, label_align="center", color_escapes=True)
     nodes.append(name)
     for ident, y, key, cvar, choices, values in (
             ("opt_net_clientmaxrate", 30, "#str_20139", "net_clientMaxRate", "#str_122300", MP_RATE_VALUES),
@@ -3736,7 +3861,7 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
 
     # Create.
     name = mp_text_row(doc, "create_name", (ix + 20, iy + 10, 400, 24), "#str_20144", (10, 0, 130, 24), (140, 0, 260, 24),
-                       "create.name", "createName", 24)
+                       "create.name", "createName", 24, color_escapes=True)
     cx, cy = ix + 20, iy + 32
     # The chosen map's picture, Game Map and the map list.
     doc.state["create.shot"] = {"type": "string", "initial": ""}
@@ -4324,7 +4449,7 @@ def card_document() -> dict:
     doc.events["nameEntered"] = [{"op": "action", "action": "mpPreyName"}]
     player += [box_fill("player-name-box", book((310, 202, 140, 16)), [0, 0, 0, 0.5], border=PICTURE_FRAME),
                name_field(doc, book((310, 202, 140, 16)), ident="player-name", state="mp.name", action="enter.mp.name",
-                          key="#str_20138", max_bytes=40, wash=False, tint=MP_TEXT_VALUE, scale=0.28)]
+                          key="#str_20138", max_bytes=40, color_escapes=True, wash=False, tint=MP_TEXT_VALUE, scale=0.28)]
     pages.append((player, "model0"))
 
     # Vote: the vote in progress and the ballot.
@@ -5128,6 +5253,305 @@ def walk(node: dict):
 walk_nodes = walk     # check_ids shadows walk with its own
 
 
+# ----------------------------------------- HDR calibration & retained notices
+
+NOTICE_SLOTS = 3
+NOTICE_ENTER_MS, NOTICE_LEAVE_MS = 160, 200
+EASE_OUT = [0.22, 1.0, 0.36, 1.0]
+
+
+def _notice_camera_symbol(ident: str) -> dict:
+    """Cool steel-glass camera icon for screenshot/video capture notices."""
+    s = 14.0
+    body = [(1.5, 4.5), (4.2, 4.5), (5.5, 2.5), (8.5, 2.5), (9.8, 4.5), (12.5, 4.5), (12.5, 11.2), (1.5, 11.2)]
+    lens = [(7.0, 5.6), (9.1, 7.7), (7.0, 9.8), (4.9, 7.7)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("body", [(x * U, y * U) for x, y in body], stroke=stroke(solid(TEXT_HOVER), 1.1 * U)),
+        poly("lens", [(x * U, y * U) for x, y in lens], stroke=stroke(solid(RAIL), 1.2 * U)),
+    ])
+
+
+def _notice_headset_symbol(ident: str) -> dict:
+    """Cool steel-glass headset icon for VR notices."""
+    s = 14.0
+    visor = [(1.5, 4.8), (12.5, 4.8), (13.0, 9.5), (8.8, 10.4), (7.0, 8.6), (5.2, 10.4), (1.0, 9.5)]
+    strap = [(1.5, 5.5), (0.8, 3.8), (13.2, 3.8), (12.5, 5.5)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("visor", [(x * U, y * U) for x, y in visor], fill=solid(TEXT_BUTTON)),
+        poly("strap", [(x * U, y * U) for x, y in strap], closed=False, stroke=stroke(solid(RAIL), 1.0 * U)),
+    ])
+
+
+def _notice_controller_symbol(ident: str) -> dict:
+    """Cool steel-glass crossed controller icon for disconnected gamepad notices."""
+    s = 14.0
+    body = [(2.0, 5.2), (4.4, 3.9), (9.6, 3.9), (12.0, 5.2), (12.8, 9.8), (11.0, 11.0), (9.2, 9.2), (4.8, 9.2),
+            (3.0, 11.0), (1.2, 9.8)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("body", [(x * U, y * U) for x, y in body], stroke=stroke(solid(TEXT_HOVER), 1.1 * U)),
+        poly("cross", [(1.8 * U, 12.2 * U), (12.2 * U, 1.8 * U)], closed=False, stroke=stroke(solid(RAIL), 1.3 * U)),
+    ])
+
+
+def _notice_star_symbol(ident: str) -> dict:
+    """Cool steel-glass star icon for favorite server notices."""
+    s = 14.0
+    star = [(7.0, 1.5), (8.6, 5.2), (12.6, 5.5), (9.5, 8.1), (10.5, 12.0), (7.0, 9.9),
+            (3.5, 12.0), (4.5, 8.1), (1.4, 5.5), (5.4, 5.2)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("star", [(x * U, y * U) for x, y in star], fill=solid(RAIL)),
+    ])
+
+
+def notice_slots(doc: Document) -> list[dict]:
+    """Prey-styled steel-glass notice stack (3 top-right slots) driven by
+    idSessionLocal::PushRetainedNotice / PublishRetainedNotices."""
+    w, h, gap = 272.0, 21.0, 4.0
+    act_w = 72.0
+    symbols = ((1, _notice_star_symbol), (2, _notice_controller_symbol), (5, _notice_headset_symbol),
+               (6, _notice_camera_symbol))
+    slots = []
+    for slot in range(NOTICE_SLOTS):
+        ident, key = f"notice-{slot}", f"notice.{slot}"
+        doc.state.update({
+            f"{key}.shown": {"type": "boolean", "initial": False},
+            f"{key}.text": {"type": "string", "initial": ""},
+            f"{key}.kind": {"type": "number", "initial": 0},
+            f"{key}.action": {"type": "string", "initial": ""},
+        })
+        plate = group(f"{ident}-plate", {**absolute(0, 0, w, h), "background-color": colour([0.02, 0.03, 0.045, 0.90]),
+                                         "border-width": ul(0.75), "border-color": colour(RAIL),
+                                         "box-sizing": keyword("border-box"), **PASSIVE}, [
+            box_fill(f"{ident}-accent", (0, 0, 2.5, h), RAIL),
+        ])
+        marks = []
+        for kind, builder in symbols:
+            node = builder(f"{ident}-symbol-{kind}")
+            marks.append(shown_when(doc, node, {"op": "==", "args": [{"state": f"{key}.kind"}, kind]}))
+        msg_nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (24, 0, w - 30 - act_w, h), BODY, 0.25, TEXT_LABEL,
+                                     align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                          f"{key}.text")
+        action_id = f"{ident}-action"
+        verb = doc.session(f"noticeAction{slot}")
+        act_fill = box_fill(f"{action_id}-fill", (0, 0, act_w, h - 4), rgb(PLATE_BUTTON, 0.45), border=RAIL, opacity=number(0.85))
+        act_hot = box_fill(f"{action_id}-hot", (0, 0, act_w, h - 4), rgb(PLATE_BUTTON, 0.85), border=TEXT_HOVER, opacity=number(0))
+        act_lbl = bound(doc, label(f"{action_id}-label", PLACEHOLDER, (3, 0, act_w - 6, h - 4), BODY, 0.23, TEXT_BUTTON,
+                                   centre=True, overflow=keyword("hidden"), **ELLIPSIS), f"{key}.action")
+        ids = doc.states(action_id, {
+            "default": [(f"{action_id}-hot", "opacity", number(0)), (f"{action_id}-label", "color", colour(TEXT_BUTTON))],
+            "hover": [(f"{action_id}-hot", "opacity", number(1)), (f"{action_id}-label", "color", colour(TEXT_HOVER))],
+            "focus": [(f"{action_id}-hot", "opacity", number(1)), (f"{action_id}-label", "color", colour(TEXT_HOVER))],
+            "pressed": [(f"{action_id}-hot", "opacity", number(1)), (f"{action_id}-label", "color", colour(TEXT_HOVER))],
+            "disabled": [(f"{action_id}-hot", "opacity", number(0)), (f"{action_id}-label", "color", colour(TEXT_BUTTON_OFF))],
+        }, enter=1, leave=1)
+        act_btn = shown_when(doc, group(action_id, absolute(w - act_w - 3, 2, act_w, h - 4), [act_fill, act_hot, *act_lbl],
+                                        control={"role": "button", "label": PLACEHOLDER, "action": verb, "states": ids}),
+                             {"op": "!=", "args": [{"state": f"{key}.action"}, ""]})
+        node = shown_when(doc, group(ident, {**absolute(right=14, top=10 + slot * (h + gap), width=w, height=h),
+                                             "opacity": number(1), "transform": transform()},
+                                     [plate, *marks, *msg_nodes, act_btn]),
+                          {"state": f"{key}.shown"})
+        slots.append(node)
+        doc.timeline(f"noticeEnter{slot}", NOTICE_ENTER_MS, [
+            track(ident, "opacity", [(0, number(0)), (1, number(0), EASE_OUT), (NOTICE_ENTER_MS, number(1))]),
+            track(ident, "transform", [(0, transform(10, 0)), (1, transform(10, 0), EASE_OUT), (NOTICE_ENTER_MS, transform())]),
+        ])
+        doc.timeline(f"noticeLeave{slot}", NOTICE_LEAVE_MS, [
+            track(ident, "opacity", [(0, number(1)), (1, number(1)), (NOTICE_LEAVE_MS, number(0))]),
+        ])
+        doc.timeline(f"noticeRest{slot}", 1, [
+            track(ident, "opacity", [(0, number(1)), (1, number(1))]),
+            track(ident, "transform", [(0, transform()), (1, transform())]),
+        ])
+        for phase in ("Enter", "Leave", "Rest"):
+            doc.events[f"notice{phase}{slot}"] = [{"op": "playTimeline", "timeline": f"notice{phase}{slot}"}]
+    return slots
+
+
+def capture_notice_document() -> dict:
+    """Non-interactive top-right gameplay toast shown briefly after saving a
+    screenshot or video (guis/hud/capture_notice.rui), styled in Prey steel glass."""
+    doc = Document("openpr06.capture_notice")
+    doc.state.update({
+        "capture.shown": {"type": "boolean", "initial": False},
+        "capture.text": {"type": "string", "initial": ""},
+    })
+    w, h = 304.0, 21.0
+    plate = group("capture-plate", {**absolute(0, 0, w, h), "background-color": colour([0.02, 0.03, 0.045, 0.88]),
+                                    "border-width": ul(0.75), "border-color": colour(RAIL),
+                                    "box-sizing": keyword("border-box"), **PASSIVE}, [
+        box_fill("capture-accent", (0, 0, 2.5, h), RAIL),
+    ])
+    mark = _notice_camera_symbol("capture-symbol")
+    msg = bound(doc, label("capture-text", PLACEHOLDER, (24, 0, w - 30, h), BODY, 0.25, TEXT_LABEL,
+                           align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                "capture.text")
+    toast = shown_when(doc, group("capture-toast", {**absolute(right=14, top=10, width=w, height=h),
+                                                    "opacity": number(1), "transform": transform(), **PASSIVE},
+                                  [plate, mark, *msg]),
+                       {"state": "capture.shown"})
+    doc.timeline("captureEnter", NOTICE_ENTER_MS, [
+        track("capture-toast", "opacity", [(0, number(0)), (1, number(0), EASE_OUT), (NOTICE_ENTER_MS, number(1))]),
+        track("capture-toast", "transform", [(0, transform(10, 0)), (1, transform(10, 0), EASE_OUT), (NOTICE_ENTER_MS, transform())]),
+    ])
+    doc.timeline("captureLeave", NOTICE_LEAVE_MS, [
+        track("capture-toast", "opacity", [(0, number(1)), (1, number(1)), (NOTICE_LEAVE_MS, number(0))]),
+    ])
+    doc.timeline("captureRest", 1, [
+        track("capture-toast", "opacity", [(0, number(1)), (1, number(1))]),
+        track("capture-toast", "transform", [(0, transform()), (1, transform())]),
+    ])
+    for phase in ("Enter", "Leave", "Rest"):
+        doc.events[f"capture{phase}"] = [{"op": "playTimeline", "timeline": f"capture{phase}"}]
+    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.25 * U),
+                            "color": colour(TEXT_LABEL), **PASSIVE}, [toast])
+    result = doc.build(root)
+    result["canvas"] = {"height": 720}
+    return result
+
+
+def hdr_calibration_overlay(doc: Document) -> dict:
+    """Dedicated full-screen HDR calibration overlay (VK-08, r_hdrOutputCalibration 2)
+    styled in Prey's neutral steel-glass palette. Percentage coordinates of the
+    three test wells match CalibrationScreenNits in hdr_output.frag."""
+    doc.state["cv.r_hdrOutputCalibration"] = {"type": "number", "initial": 0, "cvar": "r_hdrOutputCalibration"}
+    doc.state["cv.r_hdrOutputSDRCurve"] = {"type": "number", "initial": 0, "cvar": "r_hdrOutputSDRCurve"}
+    doc.actions["open.hdrCalibration"] = {"operation": "settings.player.set",
+                                          "arguments": {"cvar": "r_hdrOutputCalibration", "value": 2}}
+    doc.actions["close.hdrCalibration"] = {"operation": "settings.player.set",
+                                           "arguments": {"cvar": "r_hdrOutputCalibration", "value": 0}}
+    for cvar in ("r_hdrOutputPeak", "r_hdrOutputPaperWhite", "r_hdrOutputSDRCurve"):
+        doc.actions[f"reset.{cvar}"] = {"operation": "settings.player.set", "arguments": {"cvar": cvar, "value": 0}}
+    click, cancel = doc.session("soundClick"), doc.session("soundCancel")
+    doc.events["hdrCalibrationOpen"] = [
+        {"op": "action", "action": click},
+        {"op": "action", "action": "open.hdrCalibration"},
+    ]
+    doc.events["hdrCalibrationClose"] = [
+        {"op": "action", "action": cancel},
+        {"op": "action", "action": "close.hdrCalibration"},
+    ]
+    doc.events["hdrCalibrationReset"] = [
+        {"op": "action", "action": click},
+        {"op": "action", "action": "reset.r_hdrOutputPeak"},
+        {"op": "action", "action": "reset.r_hdrOutputPaperWhite"},
+        {"op": "action", "action": "reset.r_hdrOutputSDRCurve"},
+    ]
+
+    def pct_box(left: float, top: float, width: float, height: float) -> dict:
+        return {"position": keyword("absolute"), "left": length(left, "%"), "top": length(top, "%"),
+                "width": length(width, "%"), "height": length(height, "%")}
+
+    def rect_path(ident: str, x0: float, y0: float, x1: float, y1: float, fill_spec: dict) -> dict:
+        pts = [({"fraction": x0}, {"fraction": y0}), ({"fraction": x1}, {"fraction": y0}),
+               ({"fraction": x1}, {"fraction": y1}), ({"fraction": x0}, {"fraction": y1})]
+        return poly(ident, pts, fill=fill_spec)
+
+    def emblem_path(ident: str, cx: float, cy: float, rx: float, ry: float, ch: float, fill_col: list) -> dict:
+        pts = [
+            ({"fraction": cx - rx + ch}, {"fraction": cy - ry}),
+            ({"fraction": cx + rx - ch}, {"fraction": cy - ry}),
+            ({"fraction": cx + rx}, {"fraction": cy - ry + ch}),
+            ({"fraction": cx + rx}, {"fraction": cy + ry - ch}),
+            ({"fraction": cx + rx - ch}, {"fraction": cy + ry}),
+            ({"fraction": cx - rx + ch}, {"fraction": cy + ry}),
+            ({"fraction": cx - rx}, {"fraction": cy + ry - ch}),
+            ({"fraction": cx - rx}, {"fraction": cy - ry + ch}),
+        ]
+        return poly(ident, pts, fill=solid(fill_col))
+
+    def frame_well(ident: str, left: float, top: float, width: float, height: float, paths_in: list) -> dict:
+        box_pts = [(0, 0), ({"fraction": 1}, 0), ({"fraction": 1}, {"fraction": 1}), (0, {"fraction": 1})]
+        return vector(ident, {**pct_box(left, top, width, height), **PASSIVE}, [
+            poly("well", box_pts, fill=solid([0.015, 0.02, 0.028, 1]), stroke=stroke(solid(RAIL), 1.5)),
+            *paths_in,
+        ])
+
+    header = group("hdrCalibration-header", {**pct_box(4.6, 1.8, 90.8, 5.8), "display": keyword("flex"),
+                                             "flex-direction": keyword("row"), "align-items": keyword("center"), **PASSIVE}, [
+        box_fill("hdrCalibration-accent", (0, 0, 3, 15), RAIL),
+        {"id": "hdrCalibration-title", "type": "text", "properties": {
+            "text": text("#str_234157"), "position": keyword("relative"), "display": keyword("block"),
+            "margin-left": ul(8), "font-family": font(DISPLAY), "font-size": length(EM * 0.40 * U * FONT_FIT),
+            "line-height": ul(24), "color": colour(TEXT_NAV), "white-space": keyword("nowrap"), **PASSIVE}},
+    ])
+    header_rule = group("hdrCalibration-rule", {**pct_box(4.6, 7.8, 90.8, 0.25), "background-color": colour(OPT_RULE), **PASSIVE})
+
+    def cap_node(ident: str, key: str, left: float, top: float, width: float, height: float) -> dict:
+        return {"id": ident, "type": "text", "properties": {
+            "text": text(key), **pct_box(left, top, width, height),
+            "font-family": font(BODY), "font-size": length(EM * 0.24 * U * FONT_FIT), "line-height": ul(14),
+            "color": colour(TEXT_VALUE), "text-align": keyword("left"),
+            "white-space": keyword("nowrap"), "overflow": keyword("hidden"), **ELLIPSIS, **PASSIVE}}
+
+    peak_caption = cap_node("hdrCalibration-peak-caption", "#str_234158", 4.8, 8.6, 42.4, 2.8)
+    paper_caption = cap_node("hdrCalibration-paper-caption", "#str_234159", 52.8, 8.6, 42.4, 2.8)
+    ramp_caption = cap_node("hdrCalibration-ramp-caption", "#str_234160", 4.8, 46.2, 90.4, 2.8)
+
+    peak_frame = frame_well("hdrCalibration-peak-frame", 4.6, 11.4, 42.8, 32.2, [
+        rect_path("peak-field", 0.025, 0.04, 0.975, 0.96, solid([0.96, 0.96, 0.96, 1])),
+        emblem_path("peak-emblem", 0.5, 0.5, 0.21, 0.26, 0.08, [0.82, 0.82, 0.82, 1]),
+    ])
+    paper_frame = frame_well("hdrCalibration-paper-frame", 52.6, 11.4, 42.8, 32.2, [
+        rect_path("paper-field", 0.025, 0.04, 0.975, 0.96, solid([0.85, 0.85, 0.85, 1])),
+        emblem_path("paper-emblem", 0.5, 0.41, 0.19, 0.22, 0.07, [0.46, 0.46, 0.46, 1]),
+        rect_path("shadow-bar", 0.09, 0.75, 0.91, 0.92, solid([0.02, 0.02, 0.02, 1])),
+        rect_path("shadow-s1", 0.13, 0.78, 0.34, 0.89, solid([0.09, 0.09, 0.09, 1])),
+        rect_path("shadow-s2", 0.39, 0.78, 0.61, 0.89, solid([0.16, 0.16, 0.16, 1])),
+        rect_path("shadow-s3", 0.66, 0.78, 0.87, 0.89, solid([0.25, 0.25, 0.25, 1])),
+    ])
+    ramp_frame = frame_well("hdrCalibration-ramp-frame", 4.6, 49.4, 90.8, 15.2, [
+        rect_path("ramp-luma", 0.015, 0.08, 0.985, 0.47,
+                  linear([0, 0], [{"fraction": 1}, 0], [(0, [0.02, 0.02, 0.02, 1]), (1, [0.96, 0.96, 0.96, 1])])),
+        rect_path("ramp-r", 0.015, 0.54, 0.25, 0.92,
+                  linear([0, 0], [{"fraction": 1}, 0], [(0, [0.35, 0.0, 0.0, 1]), (1, [1.0, 0.0, 0.0, 1])])),
+        rect_path("ramp-g", 0.26, 0.54, 0.495, 0.92,
+                  linear([0, 0], [{"fraction": 1}, 0], [(0, [0.0, 0.35, 0.0, 1]), (1, [0.0, 1.0, 0.0, 1])])),
+        rect_path("ramp-b", 0.505, 0.54, 0.74, 0.92,
+                  linear([0, 0], [{"fraction": 1}, 0], [(0, [0.0, 0.0, 0.35, 1]), (1, [0.0, 0.0, 1.0, 1])])),
+        rect_path("ramp-steel", 0.75, 0.54, 0.985, 0.92,
+                  linear([0, 0], [{"fraction": 1}, 0], [(0, [0.18, 0.26, 0.35, 1]), (1, [0.70, 0.80, 0.90, 1])])),
+    ])
+
+    cal_rows = [
+        options_tree.choice("r_hdrOutputPeak", "#str_233575", "#str_233582", [0, 400, 600, 800, 1000, 1500, 2000, 4000], tip="#str_233579"),
+        options_tree.choice("r_hdrOutputPaperWhite", "#str_233576", "#str_233583", [0, 80, 120, 160, 200, 250, 300, 400], tip="#str_233580"),
+        options_tree.choice("r_hdrOutputSDRCurve", "#str_234161", "#str_234162", [0, 1], tip="#str_234163"),
+    ]
+    cal_ids = ("hdr_calibration_peak", "hdr_calibration_paper", "hdr_calibration_sdr_curve")
+    dock_nodes = []
+    for index, (cid, spec_row) in enumerate(zip(cal_ids, cal_rows)):
+        row_node = setting_row(doc, cid, compact_row(spec_row, 16, 18 + index * 30, 310, 24), (0, 0))
+        row_node["control"]["placementBounds"] = "hdrCalibration-panel"
+        dock_nodes.append(row_node)
+    cal_reset = button(doc, "hdr_calibration_defaults", "#str_234164", (376, 22, 164, 28), event="hdrCalibrationReset", scale=0.30,
+                       navigation={"left": "hdr_calibration_peak", "up": "hdr_calibration_done", "down": "hdr_calibration_done",
+                                   "right": "hdr_calibration_defaults"})
+    cal_done = button(doc, "hdr_calibration_done", "#str_234147", (376, 64, 164, 28), event="hdrCalibrationClose", scale=0.33,
+                      navigation={"left": "hdr_calibration_sdr_curve", "up": "hdr_calibration_defaults",
+                                  "down": "hdr_calibration_defaults", "right": "hdr_calibration_done"})
+    navigate(dock_nodes, "hdr_calibration_peak", up="hdr_calibration_sdr_curve", down="hdr_calibration_paper", right="hdr_calibration_defaults")
+    navigate(dock_nodes, "hdr_calibration_paper", up="hdr_calibration_peak", down="hdr_calibration_sdr_curve", right="hdr_calibration_defaults")
+    navigate(dock_nodes, "hdr_calibration_sdr_curve", up="hdr_calibration_paper", down="hdr_calibration_peak", right="hdr_calibration_done")
+    dock_inner = group("hdrCalibration-dock-inner", {
+        "position": keyword("absolute"), "left": length(50, "%"), "top": length(50, "%"),
+        "margin-left": ul(-280), "margin-top": ul(-56), "width": ul(560), "height": ul(112)},
+        [*dock_nodes, cal_reset, cal_done])
+    dock = group("hdrCalibration-dock", {
+        **pct_box(4.6, 66.5, 90.8, 30.8),
+        "background-color": colour([0.025, 0.032, 0.045, 0.96]),
+        "border-width": ul(1), "border-color": colour(RAIL), "box-sizing": keyword("border-box")},
+        [dock_inner])
+
+    panel = group("hdrCalibration-panel", {
+        **FULL, "display": keyword("none"), "background-color": colour([0.02, 0.026, 0.036, 1.0])},
+        [header, header_rule, peak_caption, paper_caption, peak_frame, paper_frame, ramp_caption, ramp_frame, dock],
+        modal={"initialFocus": "hdr_calibration_done", "back": "hdrCalibrationClose"})
+    doc.bind("hdrCalibration-panel", "display", {"op": "select", "args": [
+        {"op": "==", "args": [{"state": "cv.r_hdrOutputCalibration"}, 2]}, "block", "none"]})
+    return panel
+
+
 # -------------------------------------------------------------------- output
 
 DOCUMENTS = {
@@ -5145,6 +5569,7 @@ DOCUMENTS = {
     "menu/mp_escape.rui": card_document,
     "menu/mp_chat.rui": chat_document,
     "menu/connecting.rui": connecting_document,
+    "hud/capture_notice.rui": capture_notice_document,
 }
 
 

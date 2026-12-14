@@ -54,8 +54,24 @@ def choice(cvar: str, label: str, choices: str, values: list, *, kind: str = "nu
                  "values": None if values is None else [str(v) for v in values], "type": kind}, tip)
 
 
-def slider(cvar: str, label: str, low: float, high: float, step: float) -> dict:
-    return {"kind": "slider", "cvar": cvar, "label": label, "low": low, "high": high, "step": step, "type": "number"}
+def slider(cvar: str, label: str, low: float, high: float, step: float, *, tip: str | None = None) -> dict:
+    return _tip({"kind": "slider", "cvar": cvar, "label": label, "low": low, "high": high, "step": step, "type": "number"}, tip)
+
+
+def action(command: str, label: str, *, value_state: str | None = None, value_key: str | None = None,
+           event: bool = False, enabled=None, tip: str | None = None) -> dict:
+    row = {"kind": "action", "command": command, "label": label, "event": event}
+    if value_state is not None:
+        row["value_state"] = value_state
+    if value_key is not None:
+        row["value_key"] = value_key
+    if enabled is not None:
+        row["enabled"] = enabled
+    return _tip(row, tip)
+
+
+def info(state: str, *, name: str) -> dict:
+    return {"kind": "info", "state": state, "name": name}
 
 
 def verb(key: str, label: str, *, choices: str | None = None, values: list | None = None, low: float = 0, high: float = 1,
@@ -124,7 +140,7 @@ CONTROLS = [
     side("#str_122100", name="mouse", left=[
         heading("#str_122104"),
         toggle("in_freeLook", "#str_20277"),
-        choice("m_pitch", "#str_20274", NO_YES, ["0.022", "-0.022"], kind="string"),
+        choice("m_invertLook", "#str_20274", "#str_122323", [0, 1, 2, 3]),
         toggle("in_toggleZoom", "#str_20279"),
         heading("#str_122100"),
         slider("sensitivity", "#str_20276", 1, 30, 0.5),
@@ -132,6 +148,8 @@ CONTROLS = [
         heading("#str_122107"),
         toggle("in_alwaysRun", "#str_122112"),
         toggle("in_toggleCrouch", "#str_122113"),
+        toggle("in_grabKeyboard", "#str_122324"),
+        toggle("in_ignoreConsoleKey", "#str_122325"),
     ], right=[
         heading("#str_122106"),
         slider("cl_mouseAccel", "#str_122108", 0, 5, 0.1),
@@ -222,11 +240,67 @@ GAME = [
         heading("#str_122177"),
         toggle("ui_menuScene", "#str_122170"),
         toggle("con_allowConsole", "#str_122173", kind="number"),
-        choice("r_screenshotFormat", "#str_122174", "#str_122175", [0, 1]),
+        toggle("ui_antialias", "#str_122326"),
+        choice("r_screenshotFormat", "#str_122174", "#str_122175", [0, 1, 2]),
+        slider("r_screenshotJpgQuality", "#str_122327", 10, 100, 5),
     ], right=[
         heading("#str_122176"),
         toggle("com_skipLogoVideos", "#str_122171"),
         toggle("com_updateCheck", "#str_122172"),
+        toggle("ui_tooltips", "#str_122328"),
+    ]),
+    side("#str_234200", name="storage", left=[
+        heading("#str_234200"),
+        info("storage.summary", name="storage_summary"),
+        choice("r_screenshotNaming", "#str_234201", "#str_234202", [0, 1], tip="#str_234227"),
+        toggle("r_screenshotCopyClipboard", "#str_234203", tip="#str_234228"),
+        toggle("r_screenshotNotice", "#str_234204", tip="#str_234229"),
+        toggle("r_screenshotSound", "#str_234205", tip="#str_234230"),
+        verb("storageScreenshotMode", "#str_234210", choices="#str_234211", values=[0, 1, 2]),
+        action("storageBrowseScreenshots", "#str_234212", value_state="storage.screenshotPathShort",
+               enabled={"state": "storage.canBrowse"}),
+        verb("storageVideoMode", "#str_234213", choices="#str_234214", values=[0, 1, 2]),
+        action("storageBrowseVideos", "#str_234215", value_state="storage.videoPathShort",
+               enabled={"state": "storage.canBrowse"}),
+        action("storageClearCache", "#str_234223", value_state="storage.cacheSize"),
+    ], right=[
+        heading("#str_234206"),
+        action("storageOpenScreenshots", "#str_234216", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenVideos", "#str_234217", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenSaves", "#str_234218", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenDemos", "#str_234219", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenConfig", "#str_234220", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenLogs", "#str_234221", enabled={"state": "storage.canOpenFolder"}),
+        action("storageOpenCrashes", "#str_234222", enabled={"state": "storage.canOpenFolder"}),
+    ]),
+    side("#str_230120", name="vr", left=[
+        heading("#str_230120"),
+        choice("vr_enable", "#str_230121", "#str_233505", [0, 1, 2]),
+        action("vrDetect", "#str_233507"),
+        choice("vr_aimMode", "#str_230122", "#str_230123", [1, 0]),
+        choice("vr_leftHanded", "#str_230124", "#str_230125", [0, 1]),
+        choice("vr_turnMode", "#str_230126", "#str_230127", [0, 1]),
+        choice("vr_snapTurnAngle", "#str_230128", "#str_230129", [30, 45, 60, 90]),
+        choice("vr_moveDirection", "#str_230130", "#str_230131", [0, 1]),
+        toggle("vr_roomScale", "#str_230132"),
+        choice("vr_aimLaser", "#str_230133", "#str_230134", [0, 1, 2]),
+        choice("vr_hapticStrength", "#str_230135", "#str_230136", ["0", "0.5", "1"], kind="string"),
+        choice("vr_comfortVignette", "#str_230138", "#str_230136", ["0", "0.5", "1"], kind="string"),
+        toggle("vr_physicalCrouch", "#str_230139"),
+        choice("vr_playSpace", "#str_231760", "#str_231761", [0, 1, 2]),
+    ], right=[
+        heading("#str_234133"),
+        slider("vr_weaponPitch", "#str_234134", -45, 45, 1, tip="#str_234135"),
+        slider("vr_weaponYaw", "#str_234136", -30, 30, 1, tip="#str_234137"),
+        slider("vr_hudWidth", "#str_234138", 0.8, 3.0, 0.1, tip="#str_234139"),
+        toggle("vr_hrtf", "#str_233570"),
+        action("vrRecenter", "#str_233503"),
+        action("vrCalibrateHeight", "#str_233502"),
+        heading("#str_234242"),
+        info("vrProfile.summary", name="vr_profile_summary"),
+        toggle("vr_separateConfig", "#str_234240", tip="#str_234251"),
+        action("vrProfileCopyDesktop", "#str_234243", tip="#str_234252"),
+        action("vrProfileReset", "#str_234244"),
     ]),
 ]
 
@@ -255,6 +329,11 @@ VIDEO = [
         heading("#str_122199"),
         slider("r_brightness", "#str_20290", 0.5, 2, 0.1),
         slider("r_gamma", "#str_20291", 0.5, 2, 0.1),
+        choice("r_hdrOutput", "#str_233574", "#str_122329", [0, 1, 2], tip="#str_233578"),
+        choice("r_hdrOutputPeak", "#str_233575", "#str_233582", [0, 400, 600, 800, 1000, 1500, 2000, 4000], tip="#str_233579"),
+        choice("r_hdrOutputPaperWhite", "#str_233576", "#str_233583", [0, 80, 120, 160, 200, 250, 300, 400], tip="#str_233580"),
+        action("hdrCalibrationOpen", "#str_233577", value_key="#str_234165", event=True,
+               enabled={"op": "!=", "args": [{"state": "cv.r_hdrOutput"}, 0]}, tip="#str_233581"),
     ]),
     side("#str_122178", name="quality", apply=True, left=[
         detect(),
@@ -265,7 +344,9 @@ VIDEO = [
         toggle("r_shadows", "#str_20300"),
         toggle("r_useShadowMap", "#str_122040"),
         choice("r_shadowMapSize", "#str_122180", "#str_122181", [512, 1024, 2048, 4096]),
-        choice("r_shadowMapFilterMode", "#str_122182", "#str_122183", [0, 1, 2]),
+        choice("r_shadowMapFilterMode", "#str_122182", "#str_122183", [0, 1, 2, 3]),
+        choice("r_shadowMapPointFilterMode", "#str_122330", "#str_122331", [0, 1, 2]),
+        toggle("r_shadowMapAdaptiveResolution", "#str_122332"),
     ], right=[
         heading("#str_122184"),
         toggle("r_skipSpecular", "#str_20301", inverted=True),
@@ -277,6 +358,7 @@ VIDEO = [
         # Automatic (-1) is on from the Performance preset up and off on Minimum, Low Power and Low.
         choice("r_softParticles", "#str_122185", "#str_122319", [-1, 0, 1], tip="#str_122322"),
         toggle("r_useFastSkinning", "#str_41072", inverted=True),
+        toggle("image_mipStreaming", "#str_122333"),
     ]),
     side("#str_122003", name="post", apply=True, left=[
         heading("#str_122186"),
