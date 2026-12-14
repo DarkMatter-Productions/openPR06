@@ -292,6 +292,10 @@ enum vkSpecialPipelineKind_t {
 	VK_SPECIAL_BAKED_PROBE_ENVIRONMENT,
 	VK_SPECIAL_SHADOW_INTERACTION,
 	VK_SPECIAL_POINT_SHADOW_INTERACTION,
+	// The shadow-receiving interactions' visibility pass for Prey's per-light
+	// programs: destination alpha only (VK_Exec_ShadowVisibilityPipeline).
+	VK_SPECIAL_SHADOW_VISIBILITY,
+	VK_SPECIAL_POINT_SHADOW_VISIBILITY,
 	// Two-layer vertex-color PBR terrain blend pipelines (set 0 carries
 	// screen AO + Layer 2 albedo/normal/data samplers).
 	VK_SPECIAL_PBR_BLEND_INTERACTION,
@@ -3561,6 +3565,44 @@ VkPipeline VK_Exec_PointShadowInteractionPipeline( void ) {
 			VK_Exec_CreatePipeline( vkExec.interactionShadowPointVertModule,
 				fragment,
 				&vertexInput, GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE,
+				vkExec.shadowInteractionPipelineLayout, false, false, target ) );
+}
+
+/*
+====================
+VK_Exec_ShadowVisibilityPipeline
+
+The shadow-receiving interaction pipelines with RGB writes masked and the
+blend replacing: in visibility mode (push c.z < 0) their shaders write the
+light's map visibility to destination alpha, which Prey's per-light program
+stages then take as the source factor of their additive blend. OpenGL draws
+the same pass with GLS_COLORMASK (RB_ShadowMapDrawVisibilityMaskedReceivers).
+====================
+*/
+VkPipeline VK_Exec_ShadowVisibilityPipeline( bool pointLight ) {
+	const vkPipelineTarget_t target = VK_Exec_CurrentPipelineTarget();
+	const vkSpecialPipelineKind_t kind = pointLight ? VK_SPECIAL_POINT_SHADOW_VISIBILITY : VK_SPECIAL_SHADOW_VISIBILITY;
+	VkPipeline cached = VK_Exec_FindSpecialPipeline( kind, target );
+	if ( cached == VK_NULL_HANDLE && VK_Exec_SpecialPipelineSetFull() ) { return VK_NULL_HANDLE; }
+	if ( cached != VK_NULL_HANDLE ) {
+		return cached;
+	}
+	const VkShaderModule vertex = pointLight ? vkExec.interactionShadowPointVertModule : vkExec.interactionShadowVertModule;
+	if ( vertex == VK_NULL_HANDLE || vkExec.shadowInteractionPipelineLayout == VK_NULL_HANDLE ) {
+		return VK_NULL_HANDLE;
+	}
+	const VkShaderModule fragment = target.hdrAccumulation
+		? VK_HDRScene_Shader( pointLight ? VK_HDR_POINT_INTERACTION : VK_HDR_SHADOW_INTERACTION )
+		: pointLight ? vkExec.interactionShadowPointFragModule : vkExec.interactionShadowFragModule;
+	if ( fragment == VK_NULL_HANDLE ) { return VK_NULL_HANDLE; }
+
+	VkVertexInputBindingDescription binding;
+	VkVertexInputAttributeDescription attrs[ 6 ];
+	VkPipelineVertexInputStateCreateInfo vertexInput;
+	VK_Exec_InteractionVertexInput( binding, attrs, vertexInput );
+	return VK_Exec_StoreSpecialPipeline( kind, target,
+			VK_Exec_CreatePipeline( vertex, fragment, &vertexInput,
+				GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_COLORMASK,
 				vkExec.shadowInteractionPipelineLayout, false, false, target ) );
 }
 
@@ -15128,8 +15170,15 @@ void VK_GuiExecutor_DrawResolvedSpecialEffects(
 }
 
 static idCVar r_vkARBTranslation( "r_vkARBTranslation", "1", CVAR_RENDERER | CVAR_INTEGER,
-	"authored ARB material programs: 0 = skip programs without a native implementation, "
-	"1 = translate them to GLSL, 2 = translate the stock families too (diagnostic comparison)", 0, 2 );
+	"authored ARB material programs: 0 = skip programs without a native implementation "
+	"(materials then parse at shader level 0), 1 = translate them to GLSL, "
+	"2 = translate the stock families too (diagnostic comparison)", 0, 2 );
+
+// R_EffectiveShaderLevel: Prey's per-light programs exist on Vulkan only
+// through the translation.
+int VK_Exec_ARBTranslationMode( void ) {
+	return r_vkARBTranslation.GetInteger();
+}
 
 /*
 ====================
