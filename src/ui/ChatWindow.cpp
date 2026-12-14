@@ -58,6 +58,11 @@ idChatWindow::idChatWindow(idDeviceContext *context, idUserInterfaceLocal *owner
     idParser parser(definition, idStr::Length(definition), "<openQ4 chat>",
         LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS);
     Parse(&parser);
+    // The control covers the whole canvas and draws and scrolls its own
+    // history (ScrollMessages); the edit window's scroller would stand 480 u
+    // tall along its trailing edge, and PREY's slider rule draws a scroller
+    // that tall even with nothing to scroll: a full-height bar over play.
+    DropScroller();
     noEvents = !input;
     if (!input) { flags &= ~WIN_CANFOCUS; }
     frameEdge = ChatFrameMaterial("gfx/guis/mainmenu/tooltip_edge");

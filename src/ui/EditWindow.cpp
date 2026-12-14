@@ -616,6 +616,25 @@ void idEditWindow::InitScroller( bool horizontal )
 	}
 }
 
+/*
+================
+idEditWindow::DropScroller
+
+InitScroller does nothing once the scroller is gone, and every other use
+checks for it, so the window keeps no scroll bar from here on.
+================
+*/
+void idEditWindow::DropScroller() {
+	if ( scroller == NULL ) {
+		return;
+	}
+	if ( children.FindIndex( scroller ) >= 0 ) {
+		RemoveChild( scroller );
+	}
+	delete scroller;
+	scroller = NULL;
+}
+
 void idEditWindow::HandleBuddyUpdate( idWindow *buddy ) {
 }
 
