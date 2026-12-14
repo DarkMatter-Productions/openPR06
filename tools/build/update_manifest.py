@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build, sign and verify openq4-update.json, the manifest the in-game updater reads.
+"""Build, sign and verify openpr06-update.json, the manifest the in-game updater reads.
 
 Every release publishes two assets the game fetches from
 https://github.com/<repo>/releases/latest/download/:
 
-  openq4-update.json      which version is current, each platform's update
-                          archive (name, size, SHA-256) and the content packs
-                          ("packs" for pak0-pak9, "language_packs" for zpak_*)
-  openq4-update.json.sig  an Ed25519 signature of those exact bytes, as hex
+  openpr06-update.json      which version is current, each platform's update
+                            archive (name, size, SHA-256) and the content packs
+                            ("packs" for pak0-pak9, "language_packs" for zpak_*)
+  openpr06-update.json.sig  an Ed25519 signature of those exact bytes, as hex
 
 The game trusts a manifest only when the signature verifies against the public
 key compiled from src/updater/UpdateSigningKey.h; without one it can still say
@@ -43,7 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_HEADER = ROOT / "src" / "updater" / "UpdateSigningKey.h"
-MANIFEST_NAME = "openq4-update.json"
+MANIFEST_NAME = "openpr06-update.json"
 SIGNATURE_NAME = MANIFEST_NAME + ".sig"
 PLATFORMS = ("windows-x64", "windows-arm64", "linux-x64", "linux-arm64")
 KEY_DEFINE_RE = re.compile(r'(#define OPENQ4_UPDATE_SIGNING_PUBLIC_KEY )"([0-9a-fA-F]*)"')
@@ -115,7 +115,7 @@ def check_update_zip(archive: Path) -> None:
 
 def update_archive_pattern(version: str, platform: str) -> re.Pattern[str]:
     # Linux ARM64 ships as "-preview" until it is first-class.
-    return re.compile(rf"^openq4-{re.escape(version)}-{re.escape(platform)}(-preview)?-update\.(zip|tar\.xz)$")
+    return re.compile(rf"^openpr06-{re.escape(version)}-{re.escape(platform)}(-preview)?-update\.(zip|tar\.xz)$")
 
 
 def build_manifest(version: str, tag: str, artifact_dir: Path, content_packs: Path, required: list[str]) -> bytes:
@@ -178,7 +178,7 @@ def build_manifest(version: str, tag: str, artifact_dir: Path, content_packs: Pa
 
     document = {
         "schema": 1,
-        "product": "openQ4",
+        "product": "openPR06",
         "version": version,
         "tag": tag,
         "packages": packages,

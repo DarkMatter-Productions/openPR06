@@ -1,6 +1,6 @@
 # openPR06 UI Visual Design
 
-Specification version 1.33, 28 November 2026.
+Specification version 1.35, 14 December 2026.
 
 Status: reference survey and design contract. openPR06 presents the retained
 interface by default (`ui_retained 1`, since 0.15.0); `ui_retained 0` renders
@@ -3451,6 +3451,28 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.35, 14 December 2026
+
+- Section 12.5, Retained Console, On-Screen Keyboard & Modals: added Prey
+  steel-glass `guis/console.rui` (retained developer console) and
+  `guis/menu/keyboard.rui` (on-screen keyboard) built by
+  `tools/ui/build_retained_screens.py`, added the `vr_setup_modal` dialog on
+  Title, Pause and Options (with a conditional VR Setup link on Pause), and
+  added the 15-second `video_confirm_modal` countdown dialog when changing
+  display mode or Graphics Adapter (`r_renderDevice`).
+- Section 12.5, Options, MultiPrey & Controls: relocated
+  `options-vr-profile-banner` above the section divider (`25, 36, 70, 17`) so
+  it never overlaps Controls, Audio or VR rows; added **Video -> Experimental**
+  and **Controls -> Gyro & Touchpad** tabs; exposed Graphics Adapter,
+  Stereoscopic 3D, Audio HRTF, Video Capture, Controller Aim Assist & Rumble,
+  and Accessibility toggles (`ui_cinematicShake`, `ui_reducedFlashing`); added
+  Favorites star column, Favorite/Unfavorite toggle, Filters Search Player, and
+  `net_clientDownload`/`net_clientLagOMeter`/`s_voiceChatCapture`/`mp.master`
+  to MultiPrey; restyled `NumberControlView` color swatches and popovers as
+  Prey rectangular steel-glass plates; synced all 4 supported languages
+  (`english`, `french`, `italian`, `spanish`) to 632 identical keys and updated
+  `bigchars.ttf` to the audited metric/glyph release.
 
 ### Version 1.34, 14 December 2026
 

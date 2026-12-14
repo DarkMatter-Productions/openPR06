@@ -330,7 +330,9 @@ def main():
     env={**os.environ,'TEMP':str(temp),'TMP':str(temp),'TMPDIR':str(temp)}
     digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     paths=[p for p in (ROOT/'src/ui').rglob('*') if p.is_file()]+[ROOT/'tools/tests/ui_number_clipboard.py',ROOT/'tools/tests/ui_manager_lifecycle.py',ROOT/'tools/tests/ui_retained_adapter.py',ROOT/'tools/tests/ui_text_owner.py']
-    paths += list((ROOT/'content/baseoq4/pak0/strings').glob('*_openq4.lang'))
+    lang_files = sorted((ROOT/'content/basepr/pak0/strings').glob('*_openpr06.lang'))
+    assert len(lang_files) == 4, lang_files
+    paths += lang_files
     for language in paths:
         if language.suffix=='.lang':
             text=language.read_text(encoding='utf-8')

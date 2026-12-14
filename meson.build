@@ -536,6 +536,19 @@ if get_option('build_native_tests')
   )
   test('openq4-idlist', openq4_idlist_test, timeout: 30)
 
+  openq4_cmdargs_under_test = custom_target(
+    'openq4-cmdargs-under-test',
+    input: files('src/idlib/CmdArgs.cpp', 'src/idlib/CmdArgs.h', 'src/idlib/Lib.h'),
+    output: 'CmdArgsUnderTest.inc',
+    command: [py, files('tools/tests/cmdargs_append_contract.py'), '--generate-native', '@OUTPUT@'],
+  )
+  openq4_cmdargs_test = executable(
+    'openq4-cmdargs-test',
+    [files('tools/tests/native/CmdArgsTest.cpp'), openq4_cmdargs_under_test],
+    include_directories: root_include_dir, install: false,
+  )
+  test('openq4-cmdargs', openq4_cmdargs_test, timeout: 30)
+
 
 
   ui_engine_thread_source = custom_target(
@@ -1419,6 +1432,9 @@ if build_engine or get_option('build_native_tests')
       args: [meson.project_source_root() / 'tools/tests/renderer_image_content.py',
         '--compiler', ui_test_cpp.cmd_array()[-1]], timeout: 180)
     foreach recovery_suite : ['owner', 'module', 'loader', 'codec', 'cold', 'lifecycle']
+      test('openq4-ui-image-recovery-' + recovery_suite, py,
+        args: [meson.project_source_root() / ('tools/tests/renderer_image_recovery_' + recovery_suite + '.py'),
+          '--compiler', ui_test_cpp.cmd_array()[-1]], timeout: 180)
     endforeach
     test('openq4-ui-native-input-route', py,
       args: [meson.project_source_root() / 'tools/tests/native_input_route.py',
@@ -1448,6 +1464,9 @@ if build_engine or get_option('build_native_tests')
       args: [meson.project_source_root() / 'tools/tests/sound_recovery.py',
         '--compiler', ui_test_cpp.cmd_array()[-1], '--no-mutations'], timeout: 180)
     foreach image_policy_suite : ['restart', 'metadata']
+      test('openq4-ui-image-policy-' + image_policy_suite, py,
+        args: [meson.project_source_root() / ('tools/tests/renderer_image_policy_' + image_policy_suite + '.py'),
+          '--compiler', ui_test_cpp.cmd_array()[-1]], timeout: 180)
     endforeach
     test('openq4-ui-input-disposition', py,
       args: [meson.project_source_root() / 'tools/tests/sdl3_input_disposition.py',
@@ -1464,13 +1483,6 @@ if build_engine or get_option('build_native_tests')
       install: false,
     )
     test('openq4-ui-performance-presets', openq4_ui_performance_presets_test, timeout: 30)
-    openq4_ui_system_presets_test = executable(
-      'openq4-ui-system-presets-test',
-      files('tools/tests/native/UiSystemPresetRuntimeTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false,
-    )
     test('openq4-ui-rendering-settings', py,
       args: [meson.project_source_root() / 'tools/tests/ui_rendering_settings.py'], timeout: 120)
     test('openq4-renderer-selection-startup', py,
@@ -1525,13 +1537,6 @@ if build_engine or get_option('build_native_tests')
       install: false,
     )
     test('openq4-ui-presentation-runtime', openq4_ui_presentation_runtime_test, timeout: 30)
-    openq4_retained_test = executable(
-      'openq4-retained-ui-test',
-      files('tools/tests/native/RetainedUiTest.cpp'),
-      include_directories: root_include_dir,
-      dependencies: openq4_retained_dep,
-      install: false,
-    )
     openq4_ui_generated_texture_test = executable(
       'openq4-ui-generated-texture-test',
       files('tools/tests/native/UiGeneratedTextureTest.cpp'),
@@ -1551,34 +1556,6 @@ if build_engine or get_option('build_native_tests')
       include_directories: root_include_dir, cpp_args: ['-UNDEBUG'], install: false,
     )
     test('openq4-ui-generated-adapter', openq4_ui_generated_adapter_test, timeout: 30)
-    # Image nodes, path blends and view-height canvases, then the production
-    # retained title, pause and loading screens (ui_retained).
-    # One test per group of documents (the groups in the test's main), so the
-    # suite runs them side by side.
-    # The two full page matrices cost 43-57 s on the fastest hosted runner and
-    # 100-175 s on the slowest (macOS Intel, Windows) and under ASan+UBSan, at
-    # an unchanged case count, so their bound is a hang guard for every host.
-    # 'menus' grew to 48-58 s on the fast runners with November's menu work and
-    # overran 120 s on macOS Intel, so it shares the page matrices' bound.
-    # 'pointer-reach' walks every control of every menu. The persisted Start
-    # Server page (0f7fdf523) roughly tripled it: 33 s to 93 s on Linux and
-    # 94 s to 161-240 s on Windows x64. Windows ARM64 and the macOS arm64
-    # lanes run it with no timeout multiplier and overran 120 s, so it has
-    # the longest bound.
-    retained_screens_groups = {'menus': 300, 'pause': 120, 'strogg-pause': 120, 'loading-hud': 120, 'pages': 300, 'strogg-pages': 120, 'mp-pages': 300, 'mp-card': 120,
-      'mp-vote-match': 120, 'mp-admin': 120, 'mp-settings-welcome': 120, 'pointer-reach': 420, 'optics': 240}
-    foreach group, timeout : retained_screens_groups
-    endforeach
-    # The menus inside the window's safe area (ui-visual-design.md 13.3), in
-    # two groups that run side by side.
-    # The retained SETTINGS page (UI-01).
-    # The retained CONTROLS settings page (UI-01).
-    # The retained GAME OPTIONS settings page (UI-01).
-    # The retained AUDIO settings page (UI-01).
-    # The match summary card (ui-visual-design.md 14.14).
-    # The multiplayer quick-chat wheel (ui-visual-design.md 14.6).
-    # The Remastered HUD documents (ui-visual-design.md 14.4-14.12) on their anchors, answering the stock events.
-    # The stock interface's HUD for The Awakening, generated from guis/hud.gui.
     openq4_ui_value_schema_test = executable(
       'openq4-ui-value-schema-test',
       files('tools/tests/native/UiValueControlSchemaTest.cpp'),
@@ -1627,58 +1604,6 @@ if build_engine or get_option('build_native_tests')
       files('tools/tests/native/RetainedFontCacheTest.cpp', 'src/renderer/RetainedFontCache.cpp'),
       include_directories: root_include_dir, install: false)
     test('openq4-ui-font-cache', openq4_ui_font_cache_test, timeout: 60)
-    openq4_ui_system_text_scale_test = executable('openq4-ui-system-text-scale-test',
-      files('tools/tests/native/UiSystemTextScaleTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    # Each SYSTEM page test runs once per shipped language. The layout code is
-    # the same on every platform, and English with the tests' 1.4x glyph
-    # expansion already stresses it, so the other languages form the
-    # 'locales' suite: about half of every lane's native test time. One Linux
-    # x64 lane per workflow runs it; the rest pass --skip-test-suite locales.
-    system_page_locales = ['english', 'spanish', 'polish', 'russian', 'french', 'italian', 'german']
-    system_page_locale_suite = {}
-    foreach locale : system_page_locales
-      system_page_locale_suite += {locale: locale == 'english' ? [] : ['locales']}
-    endforeach
-    foreach locale : system_page_locales
-    endforeach
-    openq4_ui_system_interface_settings_test = executable('openq4-ui-system-interface-settings-test',
-      files('tools/tests/native/UiSystemInterfaceSettingsTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    foreach locale : system_page_locales
-    endforeach
-    openq4_ui_system_render_options_test = executable('openq4-ui-system-render-options-test',
-      files('tools/tests/native/UiSystemRenderOptionsTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    foreach locale : system_page_locales
-    endforeach
-    openq4_ui_system_display_controls_test = executable('openq4-ui-system-display-controls-test',
-      files('tools/tests/native/UiSystemDisplayControlsTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    foreach locale : system_page_locales
-    endforeach
-    openq4_ui_system_display_catalog_test = executable('openq4-ui-system-display-catalog-test',
-      files('tools/tests/native/UiSystemDisplayCatalogTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    foreach locale : system_page_locales
-    endforeach
-    openq4_ui_system_dimensions_test = executable('openq4-ui-system-dimensions-test',
-      files('tools/tests/native/UiSystemDimensionsTest.cpp', 'src/framework/PerformancePreset.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
-    foreach locale : system_page_locales
-    endforeach
     openq4_ui_model_scene_test = executable('openq4-ui-model-scene-test',
       files('tools/tests/native/UiModelSceneTest.cpp'),
       include_directories: root_include_dir,
@@ -1731,11 +1656,6 @@ if build_engine or get_option('build_native_tests')
       include_directories: [root_include_dir, include_directories('src/ui/retained')],
       dependencies: openq4_retained_dep, install: false)
     test('openq4-ui-popup-placement', openq4_ui_popup_placement_test, timeout: 30)
-    openq4_ui_popup_placement_runtime_test = executable('openq4-ui-popup-placement-runtime-test',
-      files('tools/tests/native/UiPopupPlacementRuntimeTest.cpp'),
-      include_directories: root_include_dir,
-      dependencies: [openq4_retained_dep, rmlui_project.get_variable('rmlui_dep'), jsoncpp_project.get_variable('jsoncpp_dep')],
-      install: false)
     # Windows ARM64 write-through I/O can exceed three minutes. Let the
     # harness's 600-second command timeout report the failure before Meson
     # kills it, allowing time for its three compiler invocations as well.
@@ -1753,13 +1673,12 @@ if build_engine or get_option('build_native_tests')
     test('openq4-save-codec', py,
       args: [meson.project_source_root() / 'tools/tests/save_codec.py',
         '--compiler', ui_test_cpp.cmd_array()[-1]], timeout: durable_file_timeout)
-    openq4_ui_state_test = executable(
-      'openq4-ui-state-test',
-      files('tools/tests/native/UiStateTest.cpp'),
-      include_directories: root_include_dir,
-      dependencies: openq4_retained_dep,
-      install: false,
-    )
+    test('openq4-user-storage-phase1', py,
+      args: [meson.project_source_root() / 'tools/tests/user_storage_phase1.py'], timeout: 120)
+    test('openq4-user-storage-phase2', py,
+      args: [meson.project_source_root() / 'tools/tests/user_storage_phase2.py'], timeout: 120)
+    test('openq4-vr-config-profile', py,
+      args: [meson.project_source_root() / 'tools/tests/vr_config_profile.py'], timeout: 120)
     openq4_ui_vector_test = executable(
       'openq4-ui-vector-test',
       files('tools/tests/native/UiVectorTest.cpp'),
@@ -3216,7 +3135,8 @@ if build_engine
       material_compiler_test = executable('openq4-material-compiler-test',
         'tools/tests/native/MaterialCompilerTest.cpp',
         dependencies: material_compiler_dep, install: false)
-      test('openq4-material-compiler', material_compiler_test, timeout: 60)
+      test('openq4-material-compiler', material_compiler_test,
+        args: ['--retained', meson.project_source_root() / 'content/basepr/pak0/glprogs/glsl'], timeout: 60)
       arb_translator_test = executable('openq4-arb-translator-test',
         'tools/tests/native/ARBTranslatorTest.cpp',
         dependencies: material_compiler_dep, install: false)
@@ -3797,7 +3717,7 @@ if build_renderer_gles
     '-DOPENQ4_RENDERER_GLES_MODULE',
     '-DOPENQ4_SDL3_CONTEXT_IMPL',
     '-DOPENQ4_RENDERER_BACKEND_NAME="gles"',
-    '-DOPENQ4_RENDERER_BACKEND_DESC="openQ4 OpenGL ES renderer module"',
+    '-DOPENQ4_RENDERER_BACKEND_DESC="openPR06 OpenGL ES renderer module"',
   ]
 
   renderer_gles_export_list = []

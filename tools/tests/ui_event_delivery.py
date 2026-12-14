@@ -106,6 +106,7 @@ struct idSessionLocal {
 };
 static void PumpControllerMenuNavigation(idSessionLocal*) {}
 static void Session_SyncPreyOptionsVideoPreset(idUserInterface*) {}  // openPR06: Prey Video preset sync
+static void Session_TickPreyVideoConfirm(idUserInterface*) {}  // openPR06: Prey Video confirm countdown
 static void PumpControllerDetailStick(idSessionLocal*) {}
 // VR's question, notices and setup (Session_vr.cpp): no delivery scenario has a headset.
 static void Session_UpdateVR() {}

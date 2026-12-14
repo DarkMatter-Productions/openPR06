@@ -36,7 +36,8 @@ host:
   shape. `tools/tests/android_retail_data.py --retail-root <Prey>/base` passes
   on the digital layout.
 - Setup uses the Prey menu faces (`fonts/menu.ttf`, Talon UI Condensed) and
-  Interface Atlas colours.
+  Interface Atlas colours, and includes English, German, Spanish, French and
+  Italian (`values-it`) localizations.
 - Upstream names stay where renaming would only break merges or external
   ABIs: the `com.darkmatter.openq4` Java package and class names, the
   `-Popenq4*` Gradle properties, the `OPENQ4_*` host environment variables, the
@@ -48,12 +49,12 @@ host:
 - The [player guide](../user/android-setup.md) is openQ4's, adapted. Gaps it
   records against openQ4: PREY's menus have no **Android setup** entry (the
   engine's `openAndroidSetup` command and `controls.touchLayout` state are
-  unused); `PreyGame_InCinematic` is gated to false, so touch input is not held
-  back during cinematics; and PREY's game module never sets
-  `ui_touchCanReload` or `ui_touchCanZoom`, so the reload and zoom buttons stay
-  hidden. The weapon wheel (`src/Prey/game_weaponwheel.cpp`) takes the touch
-  wheel's hold, direction and cancel (`ui_radialTouchActive`, `ui_radialOwner`),
-  untried on a device.
+  unused), and PREY's game module never sets `ui_touchCanReload` or
+  `ui_touchCanZoom`, so the reload and zoom buttons stay hidden.
+  `idGame::InCinematic()` is wired to PREY's `gameLocal.inCinematic`, and the
+  weapon wheel (`src/Prey/game_weaponwheel.cpp`) takes the touch wheel's hold,
+  direction and cancel (`ui_radialTouchActive`, `ui_radialOwner`), untried on
+  a device.
 
 Remaining before a release lane: the signing secrets below, and every device
 check. No openPR06 APK has been installed on a device.

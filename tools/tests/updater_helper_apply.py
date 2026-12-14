@@ -38,7 +38,7 @@ def escape(value: str) -> str:
 def write_plan(update_dir: Path, install: Path, relaunch: Path, files: list[str], removals: list[str],
                marker: Path, complete: bool = True, install_override: str | None = None) -> None:
     lines = [
-        "openq4-update-plan 1",
+        "openpr06-update-plan 1",
         "version\t0.15.0",
         "from\t0.14.1",
         "install\t" + escape(install_override or str(install)),

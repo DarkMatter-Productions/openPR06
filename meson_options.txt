@@ -23,6 +23,7 @@ option(
   'build_game_sp',
   type: 'boolean',
   value: true,
+  deprecated: true,
   description: 'Legacy compatibility option; accepted but the unified Prey game module always provides SP and MP.',
 )
 
@@ -30,6 +31,7 @@ option(
   'build_game_mp',
   type: 'boolean',
   value: true,
+  deprecated: true,
   description: 'Legacy compatibility option; accepted but the unified Prey game module always provides SP and MP.',
 )
 

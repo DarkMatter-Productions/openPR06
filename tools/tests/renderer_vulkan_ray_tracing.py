@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vulkan ray-tracing qualification, luminance fidelity, soak and benchmark harness (RT-01..RT-07).
 
-Drives the staged .install/openQ4-client_x64 executable in hidden-window mode
+Drives the staged .install/openPR06-client_x64 executable in hidden-window mode
 with isolated savepaths under .tmp/ so Windows Firewall permissions remain
 reusable and every capture is reproducible.
 
@@ -45,7 +45,7 @@ from PIL import Image
 
 SCRIPT_PATH = Path(__file__).resolve()
 ROOT = SCRIPT_PATH.parents[2]
-DEFAULT_RUNTIME = ROOT / ".install" / ("openQ4-client_x64.exe" if os.name == "nt" else "openQ4-client_x64")
+DEFAULT_RUNTIME = ROOT / ".install" / ("openPR06-client_x64.exe" if os.name == "nt" else "openPR06-client_x64")
 DEFAULT_BASEPATH = Path(r"E:\SteamLibrary\steamapps\common\Quake 4")
 
 # viewpos is the setviewpos argument list, "x y z [yaw]" or "x y z pitch yaw
@@ -331,7 +331,7 @@ def run_client(
     if run_dir.exists():
         shutil.rmtree(run_dir)
     savepath = run_dir / "savepath"
-    gamepath = savepath / "baseoq4"
+    gamepath = savepath / "basepr"
     (gamepath / "screenshots").mkdir(parents=True, exist_ok=True)
     (gamepath / "logs").mkdir(parents=True, exist_ok=True)
     cfg_name = "rt_test.cfg"
@@ -346,7 +346,7 @@ def run_client(
         "+set", "fs_basepath", str(basepath),
         "+set", "fs_cdpath", str(runtime.parent),
         "+set", "fs_savepath", str(savepath),
-        "+set", "fs_game", "baseoq4",
+        "+set", "fs_game", "basepr",
         "+set", "si_pure", "0",
         # Without it a client started by someone else holds the single-instance
         # lock, and this launch quits at once with code 0 and no log.
@@ -412,7 +412,7 @@ def runtime_identity(runtime: Path) -> dict[str, str]:
     files = {"client": runtime}
     for key, folder, prefix in (
         ("rendererVk", runtime.parent, "renderer-vk_"),
-        ("game", runtime.parent / "baseoq4", "game_"),
+        ("game", runtime.parent / "basepr", "game_"),
     ):
         for candidate in sorted(folder.glob(prefix + "*")):
             if candidate.suffix.lower() in MODULE_SUFFIXES:
@@ -612,7 +612,7 @@ def capture_cfg(
 
 def prune_run_dir(run_dir: Path) -> None:
     """Drop the run's generated caches; its config, log and screenshots stay."""
-    generated = run_dir / "savepath" / "baseoq4" / "generated"
+    generated = run_dir / "savepath" / "basepr" / "generated"
     if generated.is_dir() and not generated.is_symlink() and run_dir.resolve() in generated.resolve().parents:
         shutil.rmtree(generated, ignore_errors=True)
 

@@ -146,6 +146,7 @@ static bool RetainedUI_IsOpen() { return false; }
 static void RetainedUI_FrameInput() { assert(false); }
 static void ClearMenuControllerRepeatState() {}
 static void Session_SyncPreyOptionsVideoPreset(idUserInterface*) { assert(false); }
+static void Session_TickPreyVideoConfirm(idUserInterface*) { assert(false); }
 static void PumpControllerMenuNavigation(idSessionLocal*) {}
 static void PumpControllerDetailStick(idSessionLocal*) {}
 static void Session_UpdateVR() {}  // openPR06: VR's question and notices (Session_vr.cpp)

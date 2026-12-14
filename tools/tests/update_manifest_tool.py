@@ -135,15 +135,15 @@ def main() -> int:
         artifacts.mkdir()
         version = "0.15.0"
         for name in (
-            f"openq4-{version}-linux-x64-update.tar.xz",
-            f"openq4-{version}-linux-arm64-preview-update.tar.xz",
-            f"openq4-{version}-windows-x64-symbols.zip",
+            f"openpr06-{version}-linux-x64-update.tar.xz",
+            f"openpr06-{version}-linux-arm64-preview-update.tar.xz",
+            f"openpr06-{version}-windows-x64-symbols.zip",
         ):
             (artifacts / name).write_bytes(name.encode() * 10)
         # the tool opens Windows update zips, which installed games extract themselves
-        for name in (f"openq4-{version}-windows-x64-update.zip", f"openq4-{version}-windows-arm64-update.zip"):
+        for name in (f"openpr06-{version}-windows-x64-update.zip", f"openpr06-{version}-windows-arm64-update.zip"):
             (artifacts / name).write_bytes(zip_bytes([("README.txt", name.encode() * 10),
-                                                      ("baseoq4/game_x64.dll", b"game module")]))
+                                                      ("basepr/game_x64.dll", b"game module")]))
         pak1 = b"light grids" * 100
         (artifacts / "pak1.pk4").write_bytes(pak1)
         packs = {
@@ -156,9 +156,9 @@ def main() -> int:
                 {"name": "zpak_english_awakening.pk4", "md5": "4" * 32, "sha256": "5" * 64, "size": 9, "bulk": False},
             ],
         }
-        content_packs = artifacts / f"openq4-{version}-content-packs.json"
+        content_packs = artifacts / f"openpr06-{version}-content-packs.json"
         content_packs.write_text(json.dumps(packs), encoding="utf-8")
-        manifest = artifacts / "openq4-update.json"
+        manifest = artifacts / "openpr06-update.json"
         build = ["build", "--version", version, "--tag", "v" + version, "--artifact-dir", str(artifacts),
                  "--content-packs", str(content_packs), "--out", str(manifest),
                  "--require", "windows-x64", "--require", "linux-x64"]
@@ -170,10 +170,10 @@ def main() -> int:
               f"all four platforms found ({sorted(document['packages'])})")
         check(document["packages"]["linux-arm64"]["archive"].endswith("-linux-arm64-preview-update.tar.xz"),
               "the preview Linux ARM64 archive is used")
-        win = artifacts / f"openq4-{version}-windows-x64-update.zip"
+        win = artifacts / f"openpr06-{version}-windows-x64-update.zip"
         check(document["packages"]["windows-x64"]["sha256"] == hashlib.sha256(win.read_bytes()).hexdigest(),
               "archive digest")
-        check(document["tag"] == "v" + version and document["schema"] == 1 and document["product"] == "openQ4", "header fields")
+        check(document["tag"] == "v" + version and document["schema"] == 1 and document["product"] == "openPR06", "header fields")
         reason = accepted_by_0150(document)
         check(not reason, f"0.15.0's updater accepts the manifest ({reason})")
         check([pack["name"] for pack in document["packs"]] == ["pak0.pk4", "pak1.pk4", "pak3.pk4"],
@@ -256,7 +256,7 @@ def main() -> int:
         bad = run(*build[:-4], "--out", str(scratch / "x.json"))
         check(bad.returncode != 0 and "does not match" in bad.stderr, "a published pack that differs is refused")
         (artifacts / "pak1.pk4").write_bytes(pak1)
-        (artifacts / f"openq4-{version}-linux-x64-update.tar.xz").unlink()
+        (artifacts / f"openpr06-{version}-linux-x64-update.tar.xz").unlink()
         bad = run(*build)
         check(bad.returncode != 0 and "linux-x64" in bad.stderr, "a missing required platform is refused")
         bad = run("build", "--version", version, "--tag", "v0.15.1", "--artifact-dir", str(artifacts),

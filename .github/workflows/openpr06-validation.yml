@@ -34,13 +34,15 @@ jobs:
             tools/build/generate_pak_header.py \
             tools/build/generate_savegame_compat_header.py \
             tools/build/openq4_pak.py \
-            tools/build/game_source_inventory.py             tools/build/content_packs.py \
+            tools/build/game_source_inventory.py \
+            tools/build/content_packs.py \
             tools/build/write_pak_manifest.py \
             tools/tests/openpr06_rebase_contract.py \
             tools/tests/prey_video_menu_contract.py \
             tools/tests/linux_sanitizer_source_contract.py \
             tools/tests/source_charset_integrity.py \
             tools/tests/suite_status_contract.py \
+            tools/tests/prey_lang_parity.py \
             tools/validation/run_test_suite.py
           bash -n tools/build/meson_setup.sh
           python tools/build/sync_icons.py --check
@@ -51,13 +53,14 @@ jobs:
           python tools/tests/linux_sanitizer_source_contract.py
           python tools/tests/source_charset_integrity.py
           python tools/tests/suite_status_contract.py
+          python tools/tests/prey_lang_parity.py
 
-      - name: Validate pak0 and pak1 inputs
+      - name: Validate pak0, pak1, and pak2 inputs
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p .tmp/ci-paks
-          for pak in pak0 pak1; do
+          for pak in pak0 pak1 pak2; do
             python tools/build/write_pak_manifest.py \
               "${GITHUB_WORKSPACE}" \
               "${pak}.pk4" \
@@ -426,6 +429,7 @@ jobs:
           test -f ".install/basepr/${{ matrix.module }}"
           test -f ".install/basepr/pak0.pk4"
           test -f ".install/basepr/pak1.pk4"
+          test -f ".install/basepr/pak2.pk4"
           test -f ".install/basepr/mod.json"
           test -f ".install/openPR06.ico"
           test -f ".install/openPR06.icns"
@@ -492,14 +496,12 @@ jobs:
           bash tools/build/meson_setup.sh setup --wipe builddir . --backend ninja --buildtype debug --wrap-mode=forcefallback -Dbuild_engine=true -Dbuild_games=true -Dbuild_renderer_gl=true -Dbuild_renderer_vk=true -Dbuild_native_tests=true
           bash tools/build/meson_setup.sh compile -C builddir
 
-      # Tests in the known-failure suite already fail on main; meson.build
-      # says why beside each one. Take a test out of that suite once it passes.
       - name: Run meson test
         shell: bash
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
-        run: meson test -C builddir --no-rebuild --print-errorlogs --num-processes "$(nproc)" --no-suite known-failure
+        run: meson test -C builddir --no-rebuild --print-errorlogs --num-processes "$(nproc)"
 
       - name: Upload Meson test logs
         if: failure()

@@ -30,8 +30,8 @@ SAFE_LINK_SCHEMES = {
     "https",
     "mailto",
 }
-REPOSITORY_BLOB_BASE = "https://github.com/themuffinator/openQ4/blob/main/"
-REPOSITORY_TREE_BASE = "https://github.com/themuffinator/openQ4/tree/main/"
+REPOSITORY_BLOB_BASE = "https://github.com/themuffinator/openPR06/blob/main/"
+REPOSITORY_TREE_BASE = "https://github.com/themuffinator/openPR06/tree/main/"
 DEVELOPMENT_ROADMAP = Path("docs/dev/roadmap.md")
 
 

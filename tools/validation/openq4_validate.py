@@ -141,38 +141,22 @@ LEGACY_RETAIL_GAME_MODULE_NAMES = frozenset(
 )
 
 # TODO-RELEASE-LANES in docs/dev/prey-rebase/status-ledger.md is the
-# authoritative gate for these inherited fixtures. They still validate
-# OpenQ4 release/signing/evidence lanes (including split game modules), so
-# they remain available for manual migration work but are not active
-# openPR06 push/PR checks until rebuilt around basepr and game_<arch>.
-DEFERRED_RELEASE_LANE_TESTS = frozenset(
-    (
-        # These tests validate the inherited linux-sanitizer/linux-wayland
-        # workflow jobs themselves. Both jobs are unconditionally
-        # OPENPR06-GATED because they still encode OpenQ4 lane identities and
-        # split-module release assumptions. Platform-independent sanitizer
-        # source invariants remain active in linux_sanitizer_source_contract.py.
-        # This test is the static contract for the inherited manual/nightly
-        # release workflow and intentionally still asserts split game modules.
-        "release_tooling_safety.py",
-        "macos_dedicated_server_smoke_contract.py",
-        "macos_evidence_plumbing.py",
-        "macos_evidence_recording.py",
-        "macos_intel_ci.py",
-        "macos_local_validation_track.py",
-        "macos_matrix_policy.py",
-        "macos_native_backend_containment.py",
-        "macos_openal_provider_policy.py",
-        "macos_package_policy.py",
-        "macos_renderer_backend_policy.py",
-        "macos_signoff_archive.py",
-        "macos_support_claim_policy.py",
-        "macos_support_intake.py",
-        "macos_symbolication_policy.py",
-        "macos_universal2_runtime.py",
-        "macos_metal_bridge.py",
+# authoritative gate for inherited openQ4 release/signing/evidence fixtures.
+# tools/tests/suite_status.json is the single source of truth for skipped
+# deferred-release-lane tests.
+SUITE_STATUS_SKIPPED_GROUPS = ("deferred-release-lane",)
+
+
+def suite_status_skipped_tests(root: Path) -> frozenset[str]:
+    status = json.loads((root / "tools" / "tests" / "suite_status.json").read_text(encoding="utf-8"))
+    return frozenset(
+        f"{name}.py"
+        for group in SUITE_STATUS_SKIPPED_GROUPS
+        for name in status["groups"][group]["tests"]
     )
-)
+
+
+DEFERRED_RELEASE_LANE_TESTS = suite_status_skipped_tests(Path(__file__).resolve().parents[2])
 
 # Upstream's split-map campaign assertion is tied to Quake 4's
 # mcc_2/storage/tram transition chain and companion idTarget_EndLevel shape.
@@ -204,20 +188,6 @@ DEFERRED_PREY_API_V7_TESTS = frozenset(
     (
     )
 )
-
-# openPR06: tools/tests/suite_status.json is the one list of scripts that are
-# expected to fail until their lane or source port lands (issue #62); the
-# profiles skip them too, so the full-suite runner and this runner agree.
-SUITE_STATUS_SKIPPED_GROUPS = ("deferred-release-lane",)
-
-
-def suite_status_skipped_tests(root: Path) -> frozenset[str]:
-    status = json.loads((root / "tools" / "tests" / "suite_status.json").read_text(encoding="utf-8"))
-    return frozenset(
-        f"{name}.py"
-        for group in SUITE_STATUS_SKIPPED_GROUPS
-        for name in status["groups"][group]["tests"]
-    )
 
 MACOS_FORBIDDEN_XATTRS = (
     "com.apple.quarantine",
@@ -868,6 +838,23 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         root / "tools" / "tests" / "vk_shader_header_pin.py",
         root / "tools" / "tests" / "vk_temporal_resolve_shader_pin.py",
         root / "tools" / "tests" / "vscode_fast_build.py",
+        root / "tools" / "tests" / "cmdargs_append_contract.py",
+        root / "tools" / "tests" / "lexer_peek_contract.py",
+        root / "tools" / "tests" / "untrusted_file_bounds.py",
+        root / "tools" / "tests" / "network_security.py",
+        root / "tools" / "tests" / "network_ipv4_support.py",
+        root / "tools" / "tests" / "validation_hardening.py",
+        root / "tools" / "tests" / "pure_image_cache_eviction_contract.py",
+        root / "tools" / "tests" / "pure_level_load_cache_contract.py",
+        root / "tools" / "tests" / "material_quality_reparse_contract.py",
+        root / "tools" / "tests" / "openxr_vr_contract.py",
+        root / "tools" / "tests" / "ttf_font_integrity.py",
+        root / "tools" / "tests" / "content_pack_release_tests.py",
+        root / "tools" / "tests" / "release_archive_formats.py",
+        root / "tools" / "tests" / "prey_lang_parity.py",
+        root / "tools" / "tests" / "performance_cvar_defaults.py",
+        root / "tools" / "tests" / "renderer_gles_symbol_closure.py",
+        root / "tools" / "tests" / "renderer_low_tier_costs.py",
     ]
     excluded_tests = (
         DEFERRED_RELEASE_LANE_TESTS

@@ -291,7 +291,7 @@ def main() -> int:
         parser.error("installed Quake 4 assets and an evidence directory outside the runtime are required")
     output.mkdir(parents=True, exist_ok=False)
     save = output / "savepath"
-    game = save / "baseoq4"
+    game = save / "basepr"
     (game / "screenshots").mkdir(parents=True)
     case_id = "hdr-output"
     settings = {
