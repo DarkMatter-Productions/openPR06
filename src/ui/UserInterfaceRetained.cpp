@@ -311,11 +311,11 @@ bool SessionMenuCommand(const std::string& command) {
         // openPR06: New Game's skill frame and Prey's menu sounds (Session_menu.cpp).
         "newGameNormal","newGameWicked","newGameCasino",
         "soundClick","soundCancel","soundTick","soundSlideInSmall","soundSlideOutSmall",
-        "soundSlideIn","soundSlideOut","soundTabFlip","videoDetect","videoApply",
+        "soundSlideIn","soundSlideOut","soundTabFlip","videoDetect","videoApply","videoKeep","videoRevert","vrSetupOpen",
         // openPR06: the Options page's Controls > Profiles and Reset Defaults.
         "profileScan","profileSelect","profileLoad","profileSave","profileDelete","settingsResetApply",
-        // openPR06: the MultiPrey page's player name and model, and its filters.
-        "mpPreyName","mpPreyModel","joinApplyFilters",
+        // openPR06: the MultiPrey page's player name, model, custom master, and filters.
+        "mpPreyName","mpPreyModel","mpPreyMaster","joinApplyFilters",
         // openPR06: the in-game multiplayer card's stock commands.
         "mpPreySpectate","mpPreyReady","mpPreyTeam","mpPreyChat","mpPreyMap","mpPreyMapScan",
         // openPR06: the connecting screen's Cancel.
@@ -418,7 +418,7 @@ bool SessionMenuValueCommand(const std::string& command) {
 		"mpPrefsForceModel","mpPrefsForceMarine","mpPrefsForceStrogg",
 		"storageScreenshotMode","storageVideoMode",
 		// openPR06: the Options page's Video tab (Session_menu.cpp).
-		"videoMode","videoMonitor","videoRefresh","videoMaxFps","videoPreset","videoFullscreen"};
+		"videoMode","videoMonitor","videoRefresh","videoMaxFps","videoPreset","videoFullscreen","videoDevice"};
 	return commands.contains(command);
 }
 
@@ -575,6 +575,8 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"gui_textBackground",{0,0,1,false}},{"ui_menuScene",{1}},{"com_skipLogoVideos",{1}},{"com_updateCheck",{1}},
 		{"r_shadowMapSize",{0,512,4096,true,{},{512,1024,2048,4096}}},{"r_shadowMapFilterMode",{0,0,3,true,{},{0,1,2,3}}},
 		{"r_shadowMapPointFilterMode",{0,0,2,true,{},{0,1,2}}},{"r_shadowMapAdaptiveResolution",{1}},
+		{"r_shadowMapCharacterSelfShadow",{1}},{"r_shadowMapCSM",{1}},
+		{"r_ssaoMethod",{0,0,1,true,{},{0,1}}},{"r_useLightGrid",{1}},{"r_lightGridPreload",{1}},{"r_skipSky",{1}},
 		{"image_mipStreaming",{1}},{"ui_antialias",{1}},
 		// Soft Particles: -1 automatic (on from the Performance preset up), 0 off, 1 on.
 		{"r_softParticles",{0,-1,1,true,{},{-1,0,1}}},{"r_temporalAA",{0,0,2,true,{},{0,1,2}}},{"r_resolutionScaleMode",{0,0,3,true,{},{0,1,2,3}}},
@@ -3506,6 +3508,12 @@ constexpr const char* QuickChatDocument = "guis/hud/quick_chat.rui";
 constexpr const char* ViewEffectsDocument = "guis/hud/view_effects.rui";
 std::vector<const char*> GameplayDocuments(bool multiplayer) {
 	std::vector<const char*> documents;
+#if defined(HUMANHEAD)
+	(void)multiplayer;
+	documents.push_back("guis/hud/weapon_wheel.rui");
+	documents.push_back("guis/hud/capture_notice.rui");
+	return documents;
+#else
 	const bool awakening = !multiplayer && AwakeningGame();
 	if (idRemasteredHud::Enabled()) {
 		for (const char* source : multiplayer ? std::span<const char* const>(MultiplayerHudSources) :
@@ -3514,16 +3522,12 @@ std::vector<const char*> GameplayDocuments(bool multiplayer) {
 	}
 	if (multiplayer) {
 		documents.push_back(WheelDocuments[0]);
-#if defined(HUMANHEAD)
-		// Prey ships this wheel, not the marine one. A multiplayer client spawns
-		// after the level load, so the parse has to start while the level loads.
-		documents.push_back("guis/hud/weapon_wheel.rui");
-#endif
 		documents.push_back(QuickChatDocument);
 	}
 	else for (const char* wheel : awakening ? std::span<const char* const>(AwakeningWheelDocuments) : std::span<const char* const>(WheelDocuments)) documents.push_back(wheel);
 	documents.push_back(ViewEffectsDocument);
 	return documents;
+#endif
 }
 }
 

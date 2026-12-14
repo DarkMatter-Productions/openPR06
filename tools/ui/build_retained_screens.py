@@ -33,7 +33,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retained_console                       # noqa: E402
 import retained_key_glyphs as glyphs          # noqa: E402
+import retained_keyboard                      # noqa: E402
 import retained_options_tree as options_tree  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import loading_notch as notch  # noqa: E402  (the loading screen's name notch, shared with its stock textures)
@@ -1057,6 +1059,7 @@ def home_document(ident: str, in_game: bool) -> dict:
     click = doc.session("soundClick")
     doc.state["page.open"] = {"type": "boolean", "initial": False}
     doc.state["home.released"] = {"type": "boolean", "initial": False}
+    doc.state["view.variant"] = {"type": "string", "initial": "", "view": "variant"}
 
     def act(name: str, verb: str) -> str:
         """A navigation press: Prey's click, then the session verb."""
@@ -1081,7 +1084,11 @@ def home_document(ident: str, in_game: bool) -> dict:
             ("nav_options", "#str_20208", {"event": act("pickOptions", "settings")}),
             ("nav_exit", "#str_20554", {"event": show("pickExit", "exit")}),
         ]
-        links = [("link_credits", "#str_20017", (170, 4, 140, 25), act("pickCredits", "credits"))]
+        doc.events["pickVrSetup"] = [{"op": "action", "action": click}, {"op": "call", "event": "vrSetupModalShow"}]
+        links = [
+            ("link_credits", "#str_20017", (170, 4, 140, 25), act("pickCredits", "credits")),
+            ("link_vr_setup", "#str_233500", (310, 4, 120, 25), "pickVrSetup"),
+        ]
         frames = [
             confirm_frame(doc, "quitgame", "#str_20332", heading=None, prompt_ty=65, yes_action="quitToMenu",
                           origin="nav_quitgame"),
@@ -1134,7 +1141,10 @@ def home_document(ident: str, in_game: bool) -> dict:
         navigation = {"up": nav_ids[-1], "down": nav_ids[0],
                       "left": link_ids[index - 1] if index else nav_ids[-1],
                       "right": link_ids[(index + 1) % len(links)]}
-        bottom_links.append(link(doc, name, key, box, event=event, navigation=navigation, hover_rim=True))
+        node = link(doc, name, key, box, event=event, navigation=navigation, hover_rim=True)
+        if name == "link_vr_setup":
+            node = shown_when(doc, node, {"op": "==", "args": [{"state": "view.variant"}, "vr"]})
+        bottom_links.append(node)
     if not in_game:
         # Resume Game shows while a save exists, as the stock entry does.
         entries[0]["properties"]["display"] = keyword("none")
@@ -1183,7 +1193,7 @@ def home_document(ident: str, in_game: bool) -> dict:
     stage = group("stage", STAGE,
                   [home, *frames])
     root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U),
-                            "color": colour(TEXT_LABEL)}, [frames_soft_focus(doc), stage, *notice_slots(doc)])
+                            "color": colour(TEXT_LABEL)}, [frames_soft_focus(doc), stage, vr_setup_modal(doc), *notice_slots(doc)])
     return doc.build(root)
 
 
@@ -2049,11 +2059,20 @@ OPTION_ENABLED = {
     "vr_weaponyaw": _VR_HAND,
     "vr_hudwidth": _VR_ON,
     "vr_hrtf": _VR_ON,
+    "vr_body": _VR_ON,
+    "vr_hudmode": _VR_ON,
+    "vr_twohanded": _VR_HAND,
+    "r_stereoseparation": {"op": "!=", "args": [{"state": "cv.r_stereo3D"}, 0]},
+    "r_stereoconvergence": {"op": "!=", "args": [{"state": "cv.r_stereo3D"}, 0]},
+    "r_stereoswapeyes": {"op": "!=", "args": [{"state": "cv.r_stereo3D"}, 0]},
+    "r_ssaomethod": {"state": "cv.r_ssao"},
+    "r_volumetricresolution": {"state": "cv.r_rendererFroxelVolumetrics"},
+    "r_dynamicresolutionminscale": {"state": "cv.r_rendererDynamicResolution"},
 }
 # The Video tab's lists, each with the rows the session fills
-# (Session_PublishPreyOptionsVideo): resolutions, monitors, refresh rates
-# and frame limits.
-VIDEO_LISTS = {"video.mode": 48, "video.monitor": 8, "video.refresh": 24, "video.maxfps": 16}
+# (Session_PublishPreyOptionsVideo): resolutions, monitors, refresh rates,
+# frame limits and graphics adapters.
+VIDEO_LISTS = {"video.mode": 48, "video.monitor": 8, "video.refresh": 24, "video.maxfps": 16, "video.device": 8}
 VIDEO_PRESETS = 9                        # the Quality Preset row's values
 # The settings a change of which takes a video restart, which light Apply
 # Changes while they differ from what is in effect (PREY_VIDEO_RESTART_CVARS
@@ -2077,12 +2096,19 @@ OPTION_VERBS = {
                      "count": {"state": "audio.device.count"}},
     "s_useeaxreverb": {"verb": "audioEax", "cvar": "s_useEAXReverb", "kind": "boolean",
                        "enabled": {"op": "!=", "args": [{"state": "supportsEax"}, 0]}},
+    "s_openalhrtf": {"verb": "audioHrtf", "state": "audio.hrtf", "kind": "number",
+                     "enabled": {"op": "!=", "args": [{"state": "openal"}, 0]}},
     # Original Game Sound: the session restarts the sound system with it.
     "s_retailupsampling": {"verb": "audioRetailUpsampling", "cvar": "s_retailUpsampling", "kind": "boolean"},
+    # Language: reloads language dictionaries live via Session_HandleRetainedGameRequest.
+    "sys_lang": {"verb": "gameLanguage", "state": "game.language", "kind": "number"},
     # Video: the preset and the lists the session builds send an index; Full
     # Screen is held on the page until Apply Changes.
     "com_performancepreset": {"verb": "videoPreset", "state": "video.preset", "kind": "number",
                               "entries": [(("#str_122026", index), index) for index in range(9)]},
+    "r_renderdevice": {"verb": "videoDevice", "state": "video.device", "kind": "number",
+                       "entries": [({"state": f"video.device.{index}.label"}, index) for index in range(8)],
+                       "count": {"state": "video.device.count"}},
     "display_mode_choice": {"verb": "videoMode", "state": "display_mode_choice", "kind": "number",
                             "entries": [({"state": f"video.mode.{index}.label"}, index) for index in range(48)],
                             "count": {"state": "video.mode.count"}},
@@ -2415,7 +2441,7 @@ def row_setting(doc: Document, row: dict) -> dict:
     return result
 
 
-def setting_row(doc: Document, ident: str, row: dict, origin) -> dict:
+def setting_row(doc: Document, ident: str, row: dict, origin, *, check_enabled: bool = True) -> dict:
     """A setting row at its stock place (section 6): the graded plate, the
     label centred in the leading half in prey.text.label and the value in
     the trailing half in prey.text.value. A choice shows its current option
@@ -2515,7 +2541,7 @@ def setting_row(doc: Document, ident: str, row: dict, origin) -> dict:
                     step=step, decimals=decimals, orientation="horizontal",
                     parts={"track": f"{ident}-track", "fill": f"{ident}-fill", "thumb": f"{ident}-thumb", "value": f"{ident}-value"})
     node = group(ident, {**absolute(origin[0] + x, origin[1] + y, w, h), "opacity": number(1)}, children, control=spec)
-    if "enabled" in setting:
+    if check_enabled and "enabled" in setting:
         doc.bind(ident, "enabled", setting["enabled"])
         doc.bind(ident, "opacity", {"op": "select", "args": [setting["enabled"], 1, 0.4]})
     return node
@@ -2961,6 +2987,86 @@ def reset_dialog(doc: Document) -> dict:
     return node
 
 
+def vr_setup_modal(doc: Document) -> dict:
+    """VR Comfort & Play Space Setup modal (Prey claw-framed): opened on first
+    VR launch (Session_vr.cpp), from Pause -> VR Setup, or from Options ->
+    Game -> Virtual Reality -> Comfort Setup."""
+    ident = "vrSetupModal"
+    fw, fh = 420, 296
+    fx, fy = (CANVAS_W - fw) / 2, (CANVAS_H - fh) / 2
+    doc.state[f"{ident}.visible"] = {"type": "boolean", "initial": False}
+    click, cancel = doc.session("soundClick"), doc.session("soundCancel")
+    doc.events[f"{ident}Show"] = [{"op": "setState", "values": {f"{ident}.visible": True}}]
+    doc.events[f"{ident}Hide"] = [{"op": "setState", "values": {f"{ident}.visible": False}}]
+    doc.events[f"{ident}Close"] = [{"op": "action", "action": click}, {"op": "call", "event": f"{ident}Hide"}]
+    doc.events["vrSetupCalibratePick"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("vrCalibrateHeight")}]
+    doc.events["vrSetupRecenterPick"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("vrRecenter")}]
+
+    contents = [
+        title_bar(f"{ident}-title-bar", (32, 8, fw - 64, 24)),
+        *label(f"{ident}-title", "#str_233500", (32, 8, fw - 64, 24), DISPLAY, 0.40, TEXT_NAV, shadow=True, ty=-3),
+        *label(f"{ident}-intro", "#str_233501", (28, 36, fw - 56, 30), BODY, 0.25, TEXT_LABEL, align="center", wrap=True, shadow=True),
+    ]
+    setup_rows = [
+        ("vrsetup_playspace", options_tree.choice("vr_playSpace", "#str_231760", "#str_231761", [0, 1, 2])),
+        ("vrsetup_turnmode", options_tree.choice("vr_turnMode", "#str_230126", "#str_230127", [0, 1])),
+        ("vrsetup_lefthanded", options_tree.choice("vr_leftHanded", "#str_230124", "#str_230125", [0, 1])),
+        ("vrsetup_vignette", options_tree.choice("vr_comfortVignette", "#str_230138", "#str_230136", ["0", "0.5", "1"], kind="string")),
+        ("vrsetup_hudmode", options_tree.choice("vr_hudMode", "#str_233560", "#str_233561", [1, 0])),
+    ]
+    for index, (row_id, row_spec) in enumerate(setup_rows):
+        row_node = setting_row(doc, row_id, compact_row(row_spec, 26, 70 + index * 24, fw - 52, 21), (0, 0), check_enabled=False)
+        row_node["control"]["placementBounds"] = f"{ident}-frame"
+        contents.append(row_node)
+    contents.append(button(doc, "vrsetup_calibrate", "#str_233502", (26, 198, 178, 25), event="vrSetupCalibratePick", scale=0.28))
+    contents.append(button(doc, "vrsetup_recenter", "#str_233503", (216, 198, 178, 25), event="vrSetupRecenterPick", scale=0.28))
+    contents.append(button(doc, "vrsetup_done", "#str_232772", (150, 240, 120, 28), event=f"{ident}Close", scale=0.33))
+    frame = group(f"{ident}-frame", absolute(fx, fy, fw, fh), [*frame_parts(f"{ident}-frame", 0.85, 1), *contents])
+    stage = group(f"{ident}-stage", STAGE, [frame])
+    veil = group(f"{ident}-scrim", {**FULL, "background-color": colour([0, 0, 0, 0.78])})
+    node = group(ident, {**FULL, "display": keyword("none")}, [soft_focus(doc, ident), veil, stage],
+                 modal={"initialFocus": "vrsetup_done", "back": f"{ident}Close"})
+    doc.bind(ident, "display", {"op": "select", "args": [{"state": f"{ident}.visible"}, "block", "none"]})
+    return node
+
+
+def video_confirm_modal(doc: Document) -> dict:
+    """15-second Display Mode Confirmation modal (Prey claw-framed): opened
+    after videoApply changes resolution/fullscreen/monitor/refresh so an
+    unsupported display mode reverts automatically if unconfirmed."""
+    ident = "videoConfirmModal"
+    fw, fh = 380, 186
+    fx, fy = (CANVAS_W - fw) / 2, (CANVAS_H - fh) / 2
+    doc.state[f"{ident}.visible"] = {"type": "boolean", "initial": False}
+    doc.state["video.confirmOpen"] = {"type": "boolean", "initial": False}
+    doc.state["video.confirmSeconds"] = {"type": "number", "initial": 15}
+    click, cancel = doc.session("soundClick"), doc.session("soundCancel")
+    keep, revert = doc.session("videoKeep"), doc.session("videoRevert")
+    doc.events["videoConfirmShow"] = [{"op": "setState", "values": {f"{ident}.visible": True}}]
+    doc.events["videoConfirmHide"] = [{"op": "setState", "values": {f"{ident}.visible": False}}]
+    doc.events["videoConfirmKeep"] = [{"op": "action", "action": click}, {"op": "action", "action": keep}]
+    doc.events["videoConfirmRevert"] = [{"op": "action", "action": cancel}, {"op": "action", "action": revert}]
+    countdown = bound(doc, label(f"{ident}-seconds", PLACEHOLDER, (32, 86, fw - 64, 30), DISPLAY, 0.55, TEXT_HOVER, shadow=True),
+                      {"op": "numberText", "args": [{"state": "video.confirmSeconds"}], "decimals": 0})
+    contents = [
+        title_bar(f"{ident}-title-bar", (32, 8, fw - 64, 24)),
+        *label(f"{ident}-title", "#str_122435", (32, 8, fw - 64, 24), DISPLAY, 0.36, TEXT_NAV, shadow=True, ty=-3),
+        *label(f"{ident}-body", "#str_122436", (28, 42, fw - 56, 38), BODY, 0.28, TEXT_LABEL, align="center", wrap=True, shadow=True),
+        *countdown,
+        button(doc, "videoConfirm_keep", "#str_122437", (44, 134, 134, 28), event="videoConfirmKeep", scale=0.31,
+               navigation={"left": "videoConfirm_revert", "right": "videoConfirm_revert"}),
+        button(doc, "videoConfirm_revert", "#str_122438", (202, 134, 134, 28), event="videoConfirmRevert", scale=0.31,
+               navigation={"left": "videoConfirm_keep", "right": "videoConfirm_keep"}),
+    ]
+    frame = group(f"{ident}-frame", absolute(fx, fy, fw, fh), [*frame_parts(f"{ident}-frame", 0.85, 1), *contents])
+    stage = group(f"{ident}-stage", STAGE, [frame])
+    veil = group(f"{ident}-scrim", {**FULL, "background-color": colour([0, 0, 0, 0.78])})
+    node = group(ident, {**FULL, "display": keyword("none")}, [soft_focus(doc, ident), veil, stage],
+                 modal={"initialFocus": "videoConfirm_revert", "back": "videoConfirmRevert"})
+    doc.bind(ident, "display", {"op": "select", "args": [{"state": f"{ident}.visible"}, "block", "none"]})
+    return node
+
+
 # The tabs (DrawTabContainerTabs): a tab along the top of its page draws the
 # default tabedge and tabstrip, the edge mirrored at its trailing end; a tab
 # down the side of its page draws its tabDef's tabtop, tabhstrip and
@@ -3242,8 +3348,8 @@ def options_document() -> dict:
         doc.state[name] = {"type": "number", "initial": 0}
     doc.state["audio.refreshed"] = {"type": "boolean", "initial": False}
     doc.events["UpdateOptions"] = [{"op": "setState", "values": {"audio.refreshed": True}}]
-    # What the session publishes for the Audio tab (Session_PublishPreyOptionsAudio).
-    for name in ("audio.volume", "audio.music", "audio.device", "audio.device.count"):
+    # What the session publishes for the Audio and Game tabs (Session_PublishPreyOptionsAudio).
+    for name in ("audio.volume", "audio.music", "audio.device", "audio.device.count", "audio.hrtf", "game.language"):
         doc.state[name] = {"type": "number", "initial": 0}
     for index in range(AUDIO_DEVICES):
         doc.state[f"audio.device.{index}.label"] = {"type": "string", "initial": ""}
@@ -3260,6 +3366,8 @@ def options_document() -> dict:
         for index in range(count):
             doc.state[f"{prefix}.{index}.label"] = {"type": "string", "initial": ""}
     doc.state["applied.r_renderApi"] = {"type": "string", "initial": ""}
+    doc.state["applied.r_renderDevice"] = {"type": "string", "initial": ""}
+    doc.state["cv.r_renderDevice"] = {"type": "string", "initial": "", "cvar": "r_renderDevice"}
     doc.state["cv.com_performancePreset"] = {"type": "string", "initial": "", "cvar": "com_performancePreset"}
     doc.state["applied.com_performancePreset"] = {"type": "string", "initial": ""}
     doc.state["cv.r_fullscreen"] = {"type": "boolean", "initial": False, "cvar": "r_fullscreen"}
@@ -3361,15 +3469,15 @@ def options_document() -> dict:
                 page_nodes, firsts = options_page(doc, page, index, number_of, x0, width,
                                                   side_tab=ident_side if has_sides else None, apply=page["apply"])
                 if page["name"] == "display":
-                    # A change of rendering API takes the game restarted: the
-                    # stock dialog's line, while the choice differs from the
-                    # API the process started with.
+                    # A change of rendering API or graphics adapter takes a restart.
                     col_w = (width - 2 * OPT_PAD - OPT_GAP) / 2
                     page_nodes.append(shown_when(doc, group("video-api-notice", {
                         **absolute(x0 + OPT_PAD, by + bh - 40, col_w, 34), **PASSIVE},
-                        label("video-api-notice-text", RESTART_NOTICE_KEY, (0, 0, col_w, 34), BODY, 0.25, TEXT_LABEL,
+                        label("video-api-notice-text", "#str_122454", (0, 0, col_w, 34), BODY, 0.25, TEXT_LABEL,
                               wrap=True, shadow=True)),
-                        {"op": "!=", "args": [{"state": "cv.r_renderApi"}, {"state": "applied.r_renderApi"}]}))
+                        {"op": "||", "args": [
+                            {"op": "!=", "args": [{"state": "cv.r_renderApi"}, {"state": "applied.r_renderApi"}]},
+                            {"op": "!=", "args": [{"state": "cv.r_renderDevice"}, {"state": "applied.r_renderDevice"}]}]}))
             side_focus.setdefault(index, []).append(firsts[0])
             if not has_sides:
                 book += page_nodes
@@ -3463,14 +3571,15 @@ def options_document() -> dict:
                         if field["cvar"].lower() not in reset})
     if unreset:
         raise SystemExit("settings.rui: no Reset Defaults list in src/framework/Session_menu.cpp names " + ", ".join(unreset))
-    dialogs = [reset_dialog(doc), hdr_calibration_overlay(doc)]
+    dialogs = [reset_dialog(doc), vr_setup_modal(doc), video_confirm_modal(doc), hdr_calibration_overlay(doc)]
 
-    # Subtle steel-glass badge in the side-tab header bay whenever the
-    # sparse VR config profile (openPR06_vr.cfg) is active.
+    # Subtle steel-glass badge tucked into the empty top-left header bay above
+    # the tab book (left of tabs-previous) whenever the sparse VR config
+    # profile (openPR06_vr.cfg) is active, avoiding all side-tab/page collisions.
     vr_banner = shown_when(doc, group("options-vr-profile-banner", {
-        **absolute(31, 66, 88, 18), "background-color": colour(rgb("#6F86A1", 0.35)),
+        **absolute(25, 36, 70, 17), "background-color": colour(rgb("#6F86A1", 0.35)),
         "border-width": ul(0.75), "border-color": colour(RAIL), "box-sizing": keyword("border-box"), **PASSIVE},
-        label("options-vr-profile-banner-text", "#str_234248", (2, 0, 84, 18), BODY, 0.24, TEXT_HOVER, centre=True,
+        label("options-vr-profile-banner-text", "#str_234248", (2, 0, 66, 17), BODY, 0.22, TEXT_HOVER, centre=True,
               overflow=keyword("hidden"), **ELLIPSIS)), {"state": "vrProfile.active"})
     contents.append(vr_banner)
 
@@ -3554,6 +3663,8 @@ OPTION_VERBS["create.botskill"]["enabled"] = MP_HAS_BOTS
 # The settings the page changes directly, as the Options rows do.
 OPTION_SETTINGS.update({
     "net_clientmaxrate": ("net_clientMaxRate", "number"), "ui_autoswitch": ("ui_autoSwitch", "boolean"),
+    "net_clientdownload": ("net_clientDownload", "number"), "net_clientlagometer": ("net_clientLagOMeter", "boolean"),
+    "s_voicechatcapture": ("s_voiceChatCapture", "boolean"),
     "net_serverreloadengine": ("net_serverReloadEngine", "number"), "g_runmapcycle": ("g_runMapCycle", "boolean"),
     "gui_filter_gametype": ("gui_filter_gameType", "number"), "gui_filter_password": ("gui_filter_password", "number"),
     "gui_filter_players": ("gui_filter_players", "number"), "gui_filter_idle": ("gui_filter_idle", "number"),
@@ -3581,7 +3692,8 @@ def mp_plate(ident: str, w: float, h: float) -> dict:
 
 
 def mp_text_row(doc: Document, ident: str, box, label_key: str, label_rect, field_rect, state: str, verb: str, max_bytes: int,
-                *, label_align: str = "left", masked: bool = False, color_escapes: bool = False, enabled=None) -> dict:
+                *, label_align: str = "left", masked: bool = False, color_escapes: bool = False, enabled=None,
+                label_scale: float = 0.33, field_scale: float = 0.3) -> dict:
     """A row whose value is typed (the stock editDef on a setting row): the
     plate, the caption and the field, a well on the plate (inset from its
     ends, so an empty field still reads as one) in the value's tint. Enter
@@ -3597,10 +3709,10 @@ def mp_text_row(doc: Document, ident: str, box, label_key: str, label_rect, fiel
                                      "arguments": {"key": state, "value": {"input": "value"}, "event": entered}}
     doc.events[entered] = [{"op": "action", "action": verb}]
     field = name_field(doc, field_rect, ident=f"{ident}-field", state=state, action=f"enter.{state}", key=label_key,
-                       max_bytes=max_bytes, masked=masked, color_escapes=color_escapes, tint=MP_TEXT_VALUE, scale=0.3)
+                       max_bytes=max_bytes, masked=masked, color_escapes=color_escapes, tint=MP_TEXT_VALUE, scale=field_scale)
     field["children"][0]["properties"]["background-color"] = colour([0, 0, 0, 0.45])
     node = group(ident, {**absolute(x, y, w, h), "opacity": number(1)}, [
-        mp_plate(ident, w, h), *label(f"{ident}-label", label_key, label_rect, BODY, 0.33, TEXT_LABEL, shadow=True,
+        mp_plate(ident, w, h), *label(f"{ident}-label", label_key, label_rect, BODY, label_scale, TEXT_LABEL, shadow=True,
                                       align=label_align), field])
     if enabled is not None:
         doc.bind(f"{ident}-field", "enabled", enabled)
@@ -3675,36 +3787,47 @@ def mp_page_shade(ident: str, box) -> list[dict]:
 
 
 def mp_settings_page(doc: Document) -> tuple[list[dict], str]:
-    """Player Settings: the name, data rate and weapon switch rows, the
-    chosen model's portrait and name, and the 30 models' portraits on two
-    numbered tabs. A portrait chooses its model."""
+    """Player Settings: player name, data rate, weapon switch, server downloads,
+    lagometer, voice chat mic, custom master server, the chosen model's portrait
+    and name, and the 30 models' portraits on two pages."""
     px, py = MP_BOOK[0], MP_BOOK[1]
-    rows_x, rows_y = px + 20, py + 20
+    rows_x, rows_y = px + 20, py + 10
     nodes = []
     doc.state["mp.name"] = {"type": "string", "initial": ""}
-    name = mp_text_row(doc, "mp_name", (rows_x, rows_y, 530, 25), "#str_20138", (0, 0, 265, 25), (265, 0, 265, 25), "mp.name",
+    doc.state["mp.master"] = {"type": "string", "initial": ""}
+    name = mp_text_row(doc, "mp_name", (rows_x, rows_y, 530, 22), "#str_20138", (0, 0, 220, 22), (225, 0, 305, 22), "mp.name",
                        "mpPreyName", MP_NAME_BYTES, label_align="center", color_escapes=True)
     nodes.append(name)
-    for ident, y, key, cvar, choices, values in (
-            ("opt_net_clientmaxrate", 30, "#str_20139", "net_clientMaxRate", "#str_122300", MP_RATE_VALUES),
-            ("opt_ui_autoswitch", 60, "#str_20273", "ui_autoSwitch", "#str_20152", None)):
-        row = mp_row((0, y, 530, 25), key, (0, 0, 265, 25), (265 + TEXT_INSET + 2, 0, 263, 25), cvar, choices=choices,
-                     values=values, label_align="center", value_align="left")
-        nodes.append(setting_row(doc, ident, row, (rows_x, rows_y)))
+    col_w = 260
+    left_x, right_x = rows_x, rows_x + col_w + 10
+    for col_x, y, ident, key, cvar, choices, values in (
+            (left_x, 26, "opt_net_clientmaxrate", "#str_20139", "net_clientMaxRate", "#str_122300", MP_RATE_VALUES),
+            (right_x, 26, "opt_ui_autoswitch", "#str_20273", "ui_autoSwitch", "#str_20152", None),
+            (left_x, 51, "opt_net_clientdownload", "#str_122439", "net_clientDownload", "#str_122440", ["0", "1", "2"]),
+            (right_x, 51, "opt_net_clientlagometer", "#str_122441", "net_clientLagOMeter", "#str_20152", None),
+            (left_x, 76, "opt_s_voicechatcapture", "#str_122442", "s_voiceChatCapture", "#str_20152", None)):
+        row = mp_row((0, y, col_w, 21), key, (8, 0, 128, 21), (138, 0, 114, 21), cvar, choices=choices,
+                     values=values, label_align="left", value_align="right", scale=0.27)
+        row["centre"] = True
+        nodes.append(setting_row(doc, ident, row, (col_x, rows_y)))
+    master_row = mp_text_row(doc, "mp_master", (right_x, rows_y + 76, col_w, 21), "#str_122443", (8, 0, 82, 21),
+                             (92, 0, 168, 21), "mp.master", "mpPreyMaster", 96, label_align="left",
+                             label_scale=0.27, field_scale=0.25)
+    nodes.append(master_row)
     # The model: its portrait in a picture frame and its name under it.
-    mx, my = px + 10, py + 105
+    mx, my = px + 10, py + 112
     doc.state["mp_currentmodelportrait"] = {"type": "string", "initial": ""}
     doc.state["mp_currentmodelname"] = {"type": "string", "initial": ""}
-    portrait = picture("mp-model", MP_PORTRAIT_PLACEHOLDER, {**absolute(mx + 10, my + 35, 128, 128), **PASSIVE}, fit="fill")
+    portrait = picture("mp-model", MP_PORTRAIT_PLACEHOLDER, {**absolute(mx + 10, my + 30, 128, 128), **PASSIVE}, fit="fill")
     doc.bind("mp-model", "image", {"state": "mp_currentmodelportrait"})
-    nodes += [*label("mp-model-caption", "#str_20137", (mx + 10, my + 18, 150, 16), BODY, 0.33, TEXT_LABEL, align="left",
+    nodes += [*label("mp-model-caption", "#str_20137", (mx + 10, my + 14, 150, 16), BODY, 0.33, TEXT_LABEL, align="left",
                      shadow=True, ty=-6),
-              portrait, picture_frame("mp-model-frame", (mx + 9, my + 34, 130, 130)),
-              *bound(doc, label("mp-model-name", PLACEHOLDER, (mx, my + 165, 148, 20), BODY, 0.4, MP_TEXT_VALUE, shadow=True, ty=-5),
+              portrait, picture_frame("mp-model-frame", (mx + 9, my + 29, 130, 130)),
+              *bound(doc, label("mp-model-name", PLACEHOLDER, (mx, my + 160, 148, 20), BODY, 0.4, MP_TEXT_VALUE, shadow=True, ty=-5),
                      "mp_currentmodelname")]
     # The portraits, fifteen to a page, which the arrows either side of the
     # grid turn; the dots over it say which page shows.
-    gx, gy, gw, gh = mx + 200, my + 10, 318, 210
+    gx, gy, gw, gh = mx + 200, my + 8, 318, 210
     doc.state["mp.pick"] = {"type": "number", "initial": -1}
     doc.state["mp.models.page"] = {"type": "number", "initial": 0}
     doc.session("mpPreyModel")
@@ -3968,11 +4091,11 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
 
 
 # The stock list led with the game's icon (Prey, Prey XP or a mod) and
-# PunkBuster's: openPR06 draws neither, so the lock leads and Server takes
-# their width.
+# PunkBuster's: openPR06 replaces those with Favorites and Password Lock.
 MP_FIND_COLUMNS = (   # header rect, key, sort verb, the row's cell (state field, x, w, align)
-    ((7, 7, 13, 25), None, "joinSortLocked", None),
-    ((22, 7, 228, 25), "#str_20172", "joinSortName", ("name", 20, 224, "left")),
+    ((7, 7, 15, 25), None, "joinSortFavorite", None),
+    ((24, 7, 13, 25), None, "joinSortLocked", None),
+    ((39, 7, 211, 25), "#str_20172", "joinSortName", ("name", 37, 207, "left")),
     ((252, 7, 67, 25), "#str_20173", "joinSortPlayers", ("players", 248, 65, "left")),
     ((321, 7, 38, 25), "#str_20174", "joinSortPing", ("ping", 317, 36, "left")),
     ((361, 7, 95, 25), "#str_20175", "joinSortGameType", ("type", 357, 93, "left")),
@@ -3980,6 +4103,17 @@ MP_FIND_COLUMNS = (   # header rect, key, sort verb, the row's cell (state field
 )
 LOCK_ICON = MENU_ART + "icons/locked"                # MFS_Header3 and the list's mtr_locked
 SWITCH_GLIDE_MS = 140                        # the switch's thumb crossing to the other side
+
+
+def _mp_star_icon(ident: str, box, fill_tint=None) -> dict:
+    """Compact steel-blue star vector for the MultiPrey favorite column."""
+    x, y, w, h = box
+    sx, sy = w / 14.0, h / 14.0
+    star = [(7.0, 1.5), (8.6, 5.2), (12.6, 5.5), (9.5, 8.1), (10.5, 12.0), (7.0, 9.9),
+            (3.5, 12.0), (4.5, 8.1), (1.4, 5.5), (5.4, 5.2)]
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, [
+        poly("star", [(px * sx * U, py * sy * U) for px, py in star], fill=solid(fill_tint or RAIL)),
+    ])
 
 
 def capsule_d(x: float, y: float, w: float, h: float) -> str:
@@ -4061,9 +4195,9 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     black = [0, 0, 0, 1]
     for key, kind, initial in (("count", "number", 0), ("listed", "number", 0), ("first", "number", 0), ("selected", "number", -1),
                                ("pick", "number", -1), ("detail", "number", -1), ("sort", "number", 0), ("ascending", "boolean", True),
-                               ("lan", "boolean", False), ("scanning", "boolean", False)):
+                               ("lan", "boolean", False), ("scanning", "boolean", False), ("favorite", "boolean", False)):
         doc.state[f"join.{key}"] = {"type": kind, "initial": initial}
-    for key in ("notice", "status", "shot", "address", "addressError", "clientip",
+    for key in ("notice", "status", "shot", "address", "addressError", "clientip", "find", "search",
                 *[f"sel.{field}" for field in ("name", "map", "type", "players", "address", "password")],
                 *[f"sel.player{index}" for index in range(2 * MP_PLAYER_ROWS)]):
         doc.state[f"join.{key}"] = {"type": "string", "initial": ""}
@@ -4078,6 +4212,8 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             cell += label(f"find-head{index}-text", key, (head[0] + 3, head[1], head[2] - 3, head[3]), BODY, 0.33, TEXT_HOVER,
                           align="left", shadow=True, ty=-2)
         if index == 0:
+            cell.append(_mp_star_icon("find-head-fav", (head[0] + 1, head[1] + 6, 13, 13), TEXT_HOVER))
+        elif index == 1:
             cell.append(tex("find-head-lock", LOCK_ICON, (head[0], head[1] + 6, 13, 13)))
         if verb:
             doc.events[f"{verb}Pick"] = [{"op": "action", "action": tick}, {"op": "action", "action": doc.session(verb)}]
@@ -4086,7 +4222,8 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
                                                    (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))},
                              enter=1, leave=1)
             nodes.append(group(f"find-head{index}-box", {**absolute(0, 0, FULL_FRAME[2], FULL_FRAME[3]), **PASSIVE}, cell))
-            nodes.append(group(f"find_head{index}", absolute(*head), [rim], control=control(key or "#str_20188", ids,
+            head_label = key or ("#str_122447" if index == 0 else "#str_20188")
+            nodes.append(group(f"find_head{index}", absolute(*head), [rim], control=control(head_label, ids,
                                                                                            event=f"{verb}Pick")))
         else:
             nodes += cell
@@ -4101,6 +4238,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     for index in range(MP_SERVER_ROWS):
         for field in ("name", "ping", "players", "type", "map"):
             doc.state[f"join.row{index}.{field}"] = {"type": "string", "initial": ""}
+        doc.state[f"join.row{index}.fav"] = {"type": "boolean", "initial": False}
         doc.state[f"join.row{index}.lock"] = {"type": "boolean", "initial": False}
         at = {"op": "+", "args": [{"state": "join.first"}, index]}
         selected = {"op": "==", "args": [at, {"state": "join.selected"}]}
@@ -4112,7 +4250,9 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         cells = [(cell[0], f"join.row{index}.{cell[0]}", cell[1], cell[2], cell[3]) for _, _, _, cell in MP_FIND_COLUMNS if cell]
         row = mp_list_row(doc, f"server-{index}", 543, MP_SERVER_ROW_H, cells, selected, f"server{index}Pick",
                           {"op": "<", "args": [at, {"state": "join.count"}]})
-        row["children"].append(shown_when(doc, tex(f"server-{index}-lock", LOCK_ICON, (3, 1.5, 13, 13)),
+        row["children"].append(shown_when(doc, _mp_star_icon(f"server-{index}-fav", (3, 1.5, 13, 13)),
+                                          {"state": f"join.row{index}.fav"}))
+        row["children"].append(shown_when(doc, tex(f"server-{index}-lock", LOCK_ICON, (19, 1.5, 13, 13)),
                                           {"state": f"join.row{index}.lock"}))
         rows.append(row)
     doc.events["joinRowsReveal"] = []
@@ -4163,6 +4303,14 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         overflow=keyword("hidden"), **ELLIPSIS), state)
     shot = picture("find-shot", RETAINED_GENERIC_SHOT, {**absolute(ox + 4, oy + 8, 115, 92), **PASSIVE}, fit="cover")
     doc.bind("find-shot", "image", {"state": "join.shot"})
+    doc.events["joinFavoritePick"] = [{"op": "if", "condition": chosen_server, "then": [
+        {"op": "action", "action": click}, {"op": "action", "action": doc.session("joinFavorite")}]}]
+    fav_add = shown_when(doc, button(doc, "find_fav_add", "#str_122447", (ox + 315, oy + 36, 120, 24),
+                                     event="joinFavoritePick", scale=0.29, enabled=chosen_server),
+                         {"op": "!", "args": [{"state": "join.favorite"}]})
+    fav_rem = shown_when(doc, button(doc, "find_fav_rem", "#str_122448", (ox + 315, oy + 36, 120, 24),
+                                     event="joinFavoritePick", scale=0.29, enabled=chosen_server),
+                         {"state": "join.favorite"})
     summary = [
         shown_when(doc, group("find-none", {**absolute(ox + 4, oy + 8, 115, 92), **PASSIVE},
                                label("find-none-text", "#str_20184", (0, 6, 115, 80), BODY, 0.33, TEXT_LABEL, wrap=True, shadow=True)),
@@ -4173,6 +4321,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         *info("find-sel-map", "join.sel.map", (120, 33, 190, 18)),
         *info("find-sel-type", "join.sel.type", (120, 48, 190, 18)),
         *info("find-sel-players", "join.sel.players", (120, 63, 190, 18)),
+        fav_add, fav_rem,
         join_button("find_join0", (ox, oy)),
     ]
     details = [*info("find-det-name", "join.sel.name", (10, 3, 428, 18), 0.3, TEXT_LABEL)]
@@ -4216,9 +4365,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
                              {"op": "==", "args": [{"state": "find.side"}, index]})
                   for index, page in enumerate((summary, details, players))]
     selected_tab = [*side_furniture, *side_pages, *side_tabs]
-    # Filters: the stock rows on plates. The list follows each change at once
-    # (idSessionLocal::UpdateRetainedJoinGame), so the stock Apply Filters
-    # has no button.
+    # Filters: the stock filter dropdowns on the left and Player Search on the right.
     fx, fy = bx + 5, by + 20
     filters = []
     for at, (cvar, key, options, values) in enumerate((
@@ -4227,9 +4374,30 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             # Hide both hides full and empty servers, as the browser reads the CVar.
             ("gui_filter_players", "#str_20196", "#str_20197", ["0", "1", "3"]),
             ("gui_filter_idle", "#str_20198", "#str_20199", ["0", "1"]))):
-        row = mp_row((0, 23 * at, 400, 21), key, (10, 0, 200, 21), (210, 0, 175, 21), cvar, choices=options, values=values,
-                     scale=0.29)
-        filters.append(setting_row(doc, f"opt_{cvar.lower()}", row, (fx + 70, fy + 8)))
+        row = mp_row((0, 23 * at, 268, 21), key, (8, 0, 126, 21), (136, 0, 124, 21), cvar, choices=options, values=values,
+                     scale=0.27)
+        row["centre"] = True
+        filters.append(setting_row(doc, f"opt_{cvar.lower()}", row, (fx + 6, fy + 8)))
+    doc.actions["enter.join.find"] = {"input": "string", "operation": "ui.state.set",
+                                      "arguments": {"key": "join.find", "value": {"input": "value"}, "event": "joinFindEntered"}}
+    search_act, search_clear = doc.session("joinSearch"), doc.session("joinSearchClear")
+    doc.events["joinFindEntered"] = [{"op": "action", "action": click}, {"op": "action", "action": search_act}]
+    doc.events["joinSearchPick"] = [{"op": "if", "condition": {"state": "ui.numberDraftsPending"},
+                                     "then": [{"op": "action", "action": "editAddress"}],
+                                     "else": [{"op": "action", "action": click}, {"op": "action", "action": search_act}]}]
+    doc.events["joinSearchClearPick"] = [{"op": "action", "action": click},
+                                         {"op": "setState", "values": {"join.find": ""}},
+                                         {"op": "action", "action": search_clear}]
+    search_field = name_field(doc, (fx + 286, fy + 31, 246, 20), ident="find-search", state="join.find",
+                              action="enter.join.find", key="#str_122444", max_bytes=64, tint=TEXT_HOVER, scale=0.28, wash=False)
+    filters += [
+        *label("find-search-label", "#str_122444", (fx + 284, fy + 8, 250, 18), BODY, 0.28, TEXT_LABEL, align="left", shadow=True),
+        box_fill("find-search-box", (fx + 284, fy + 29, 250, 24), [0, 0, 0, 0.55]),
+        picture_frame("find-search-frame", (fx + 284, fy + 29, 250, 24)),
+        search_field,
+        button(doc, "find_search_go", "#str_122445", (fx + 284, fy + 62, 118, 24), event="joinSearchPick", scale=0.29),
+        button(doc, "find_search_clear", "#str_122446", (fx + 416, fy + 62, 118, 24), event="joinSearchClearPick", scale=0.29),
+    ]
     # IP Connect: the address, typed, and Connect to IP; a refusal says why
     # in place of the instructions.
     doc.state["ui.numberDraftsPending"] = {"type": "boolean", "initial": False}
@@ -5303,13 +5471,40 @@ def _notice_star_symbol(ident: str) -> dict:
     ])
 
 
+def _notice_new_controller_symbol(ident: str) -> dict:
+    """Cool steel-glass controller icon for connected gamepad notices (kind 3)."""
+    s = 14.0
+    body = [(2.0, 5.2), (4.4, 3.9), (9.6, 3.9), (12.0, 5.2), (12.8, 9.8), (11.0, 11.0), (9.2, 9.2), (4.8, 9.2),
+            (3.0, 11.0), (1.2, 9.8)]
+    dpad_h = [(3.4, 6.7), (5.6, 6.7)]
+    dpad_v = [(4.5, 5.6), (4.5, 7.8)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("body", [(x * U, y * U) for x, y in body], stroke=stroke(solid(TEXT_HOVER), 1.1 * U)),
+        poly("dpad-h", [(x * U, y * U) for x, y in dpad_h], closed=False, stroke=stroke(solid(RAIL), 1.1 * U)),
+        poly("dpad-v", [(x * U, y * U) for x, y in dpad_v], closed=False, stroke=stroke(solid(RAIL), 1.1 * U)),
+    ])
+
+
+def _notice_battery_symbol(ident: str) -> dict:
+    """Cool steel-glass battery icon for low-battery controller notices (kind 4)."""
+    s = 14.0
+    body = [(1.5, 4.0), (11.2, 4.0), (11.2, 10.0), (1.5, 10.0)]
+    cap = [(11.2, 5.7), (12.7, 5.7), (12.7, 8.3), (11.2, 8.3)]
+    bar = [(2.8, 5.2), (5.4, 5.2), (5.4, 8.8), (2.8, 8.8)]
+    return vector(ident, {**absolute(left=6, top=3, width=s, height=s), **PASSIVE}, [
+        poly("body", [(x * U, y * U) for x, y in body], stroke=stroke(solid(TEXT_HOVER), 1.1 * U)),
+        poly("cap", [(x * U, y * U) for x, y in cap], fill=solid(TEXT_HOVER)),
+        poly("bar", [(x * U, y * U) for x, y in bar], fill=solid(RAIL)),
+    ])
+
+
 def notice_slots(doc: Document) -> list[dict]:
     """Prey-styled steel-glass notice stack (3 top-right slots) driven by
     idSessionLocal::PushRetainedNotice / PublishRetainedNotices."""
     w, h, gap = 272.0, 21.0, 4.0
     act_w = 72.0
-    symbols = ((1, _notice_star_symbol), (2, _notice_controller_symbol), (5, _notice_headset_symbol),
-               (6, _notice_camera_symbol))
+    symbols = ((1, _notice_star_symbol), (2, _notice_controller_symbol), (3, _notice_new_controller_symbol),
+               (4, _notice_battery_symbol), (5, _notice_headset_symbol), (6, _notice_camera_symbol))
     slots = []
     for slot in range(NOTICE_SLOTS):
         ident, key = f"notice-{slot}", f"notice.{slot}"
@@ -5570,6 +5765,8 @@ DOCUMENTS = {
     "menu/mp_chat.rui": chat_document,
     "menu/connecting.rui": connecting_document,
     "hud/capture_notice.rui": capture_notice_document,
+    "console.rui": retained_console.console_document,
+    "menu/keyboard.rui": retained_keyboard.keyboard_document,
 }
 
 

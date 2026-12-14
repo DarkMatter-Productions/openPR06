@@ -104,20 +104,16 @@ PathCommand MakePathOp(PathOperation op, PathPoint p0 = {}) {
 	cmd.points[0] = p0;
 	return cmd;
 }
-// Asymmetric 45-degree Quake 4 card silhouette (major chamfer top-right & bottom-left).
-VectorPath ChamferedCardPath(const std::string& id, double majorCut, double minorCut,
+// Prey steel-glass rectangular plate (docs/dev/prey-ui-visual-design.md: no 45-degree chamfers).
+VectorPath SteelGlassPlatePath(const std::string& id,
 	VectorColour fill, VectorColour strokeColour, double strokeWidth) {
 	VectorPath vp;
 	vp.id = id;
-	const std::array<PathPoint, 8> pts{{
-		{{0, 0}, {0, minorCut}},
-		{{0, minorCut}, {0, 0}},
-		{{1, -majorCut}, {0, 0}},
-		{{1, 0}, {0, majorCut}},
-		{{1, 0}, {1, -minorCut}},
-		{{1, -minorCut}, {1, 0}},
-		{{0, majorCut}, {1, 0}},
-		{{0, 0}, {1, -majorCut}},
+	const std::array<PathPoint, 4> pts{{
+		{{0, 0}, {0, 0}},
+		{{1, 0}, {0, 0}},
+		{{1, 0}, {1, 0}},
+		{{0, 0}, {1, 0}},
 	}};
 	vp.commands.push_back(MakePathOp(PathOperation::Move, pts[0]));
 	for (std::size_t i = 1; i < pts.size(); ++i) vp.commands.push_back(MakePathOp(PathOperation::Line, pts[i]));
@@ -132,15 +128,17 @@ VectorPath ChamferedCardPath(const std::string& id, double majorCut, double mino
 	}
 	return vp;
 }
-VectorPath CornerMarkerPath() {
+// Prey vertical steel-blue rail accent bar for popover header.
+VectorPath HeaderRailBarPath() {
 	VectorPath vp;
 	vp.id = "marker";
 	vp.commands.push_back(MakePathOp(PathOperation::Move, {{0, 0}, {0, 0}}));
-	vp.commands.push_back(MakePathOp(PathOperation::Line, {{1, 0}, {0, 0}}));
-	vp.commands.push_back(MakePathOp(PathOperation::Line, {{1, 0}, {1, 0}}));
+	vp.commands.push_back(MakePathOp(PathOperation::Line, {{0, 2.5}, {0, 0}}));
+	vp.commands.push_back(MakePathOp(PathOperation::Line, {{0, 2.5}, {1, 0}}));
+	vp.commands.push_back(MakePathOp(PathOperation::Line, {{0, 0}, {1, 0}}));
 	vp.commands.push_back(MakePathOp(PathOperation::Close));
 	vp.fill.type = PaintType::Solid;
-	vp.fill.colour = {0.702, 0.800, 0.902, 1.0}; // Prey steel-blue marker (#B3CCE6)
+	vp.fill.colour = {0.702, 0.776, 0.886, 1.0}; // Prey steel-blue rail (#B3C6E2)
 	return vp;
 }
 std::vector<std::array<std::uint8_t, 4>> BuildGlyphColors(const TextRun& run, const ColoredString& parsed,
@@ -298,7 +296,7 @@ struct NumberControlView::Impl {
 		return changed;
 	}
 	void DefaultTextColor(const std::string& id, ColorRgb& outColor, std::uint8_t& outAlpha) const {
-		outColor = {255, 190, 35}; // Quake 4 VALUE amber fallback
+		outColor = {184, 201, 230}; // Prey steel-blue fallback (#B8C9E6)
 		outAlpha = 255;
 		const auto it = authored.find(id);
 		if (it == authored.end() || !it->second) return;
@@ -436,7 +434,7 @@ struct NumberControlView::Impl {
 		changed|=Property(element,"height",Pixels(std::max(0.f,height-(borderBox ? 0.f : frame.y)))); return changed;
 	}
 
-	// Build the shared derived Quake 4 Color Editor popover attached directly to `document`.
+	// Build the shared derived Prey steel-glass Color Editor popover attached directly to `document`.
 	bool EnsureColorEditorUi(bool& changed) {
 		if (colorUi.root) return true;
 		if (!document) return false;
@@ -453,7 +451,7 @@ struct NumberControlView::Impl {
 		Property(root, "display", "none");
 		Property(root, "box-sizing", "border-box");
 
-		// Prey steel-glass instrument card frame (docs/dev/prey-ui-visual-design.md).
+		// Prey steel-glass rectangular plate (docs/dev/prey-ui-visual-design.md).
 		if (auto* frame = makeEl(*root, "q4-vector")) {
 			colorUi.frame = frame->GetObserverPtr();
 			Property(frame, "position", "absolute");
@@ -463,17 +461,17 @@ struct NumberControlView::Impl {
 			if (host && statistics) {
 				Node cardNode;
 				cardNode.type = "vector";
-				cardNode.paths.push_back(ChamferedCardPath("card", 8.0, 2.0,
-					{0.025, 0.032, 0.045, 0.96}, {0.702, 0.800, 0.902, 0.88}, 1.5));
+				cardNode.paths.push_back(SteelGlassPlatePath("card",
+					{0.024, 0.032, 0.045, 0.96}, {0.702, 0.776, 0.886, 0.88}, 1.0));
 				static_cast<VectorElement*>(frame)->Configure(cardNode, *host, *statistics);
 			} else {
 				Property(frame, "background-color", "rgba(6,8,12,245)");
 				Property(frame, "border-width", "1px");
-				Property(frame, "border-color", "rgba(179,204,230,224)");
+				Property(frame, "border-color", "rgba(179,198,226,224)");
 			}
 		}
 
-		// Header corner triangle marker.
+		// Header vertical steel rail accent.
 		if (auto* marker = makeEl(*root, "q4-vector")) {
 			colorUi.marker = marker->GetObserverPtr();
 			Property(marker, "position", "absolute");
@@ -481,10 +479,10 @@ struct NumberControlView::Impl {
 			if (host && statistics) {
 				Node markNode;
 				markNode.type = "vector";
-				markNode.paths.push_back(CornerMarkerPath());
+				markNode.paths.push_back(HeaderRailBarPath());
 				static_cast<VectorElement*>(marker)->Configure(markNode, *host, *statistics);
 			} else {
-				Property(marker, "background-color", "rgba(179,204,230,255)");
+				Property(marker, "background-color", "rgba(179,198,226,255)");
 			}
 		}
 
@@ -741,11 +739,11 @@ struct NumberControlView::Impl {
 			showProjection = projectedBytes != usedBytes;
 		}
 
-		// Resolve all localized labels upfront and measure them for 12-language fit.
-		const std::string titleStr = Label("#str_234140", "TEXT COLOR");
+		// Resolve all localized labels upfront and measure them for multi-language fit.
+		const std::string titleStr = Label("#str_234140", "Text Color");
 		const std::string modeStr = hoveredOverflow
-			? Label("#str_234148", "LIMIT")
-			: (hasSel ? Label("#str_234141", "SELECTION") : Label("#str_234142", "NEXT CHAR"));
+			? Label("#str_234148", "Limit")
+			: (hasSel ? Label("#str_234141", "Selection") : Label("#str_234142", "Next Character"));
 		char budgetBuf[64];
 		if (showProjection) {
 			std::snprintf(budgetBuf, sizeof(budgetBuf), "%zu>%zu/%zu", usedBytes, projectedBytes, maxBytes);
@@ -1038,7 +1036,7 @@ struct NumberControlView::Impl {
 					changed |= Property(inner, "top", Pixels(std::max(1.f, insetY)));
 					changed |= Property(inner, "width", Pixels(dot));
 					changed |= Property(inner, "height", Pixels(dot));
-					changed |= Property(inner, "background-color", luma > 155 ? "rgba(10,12,8,235)" : "rgba(255,255,255,245)");
+					changed |= Property(inner, "background-color", luma > 155 ? "rgba(8,11,16,235)" : "rgba(255,255,255,245)");
 				}
 			}
 		}

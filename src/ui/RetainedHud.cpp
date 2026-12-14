@@ -99,7 +99,8 @@ std::shared_ptr<const Catalog> SharedCatalog() {
 // its own reference) and parses the artwork on a worker meanwhile.
 void PrefetchCatalog() {
 	catalog.reset();
-	if (cvarSystem->GetCVarBool("ui_retained")) UI_RetainedPrefetchDocuments(&Artwork,1);
+	if (cvarSystem->GetCVarBool("ui_retained") && fileSystem && fileSystem->ReadFile(Artwork,nullptr)>=0)
+		UI_RetainedPrefetchDocuments(&Artwork,1);
 }
 }
 struct idRetainedHud::Impl {
@@ -190,6 +191,7 @@ bool idRetainedHud::Eligible(const char* source) {
 }
 bool idRetainedHud::Covers(const char* source) {
 	if (!source) return false;
+	if (!fileSystem || fileSystem->ReadFile(Artwork,nullptr)<0) return false;
 	static const std::set<std::string> roots={
 		"guis/hud.gui","guis/hud_strogg.gui","guis/cursor.gui","guis/mphud.gui",
 		"guis/wristcomm.gui","guis/wristcomm_strogg.gui","guis/scoreboard.gui","guis/summary.gui","guis/mpmsgmode.gui",
@@ -560,7 +562,12 @@ const char* idRemasteredHud::Document() const { return impl->document.c_str(); }
 const char* idRemasteredHud::DocumentFor(const char* source) {
 	if (!source) return nullptr;
 	const auto key=Key(source);
-	for (const auto& route:RemasteredRoutes) if (key==route.source) return route.document;
+	for (const auto& route:RemasteredRoutes) {
+		if (key==route.source) {
+			if (!fileSystem || fileSystem->ReadFile(route.document,nullptr)<0) return nullptr;
+			return route.document;
+		}
+	}
 	return nullptr;
 }
 bool idRemasteredHud::Enabled() {
@@ -583,9 +590,11 @@ void idRemasteredHud::Rejoin() {
 const char* idRemasteredHud::AirDocumentFor(const char* source) {
 	if (!source) return nullptr;
 	const auto key=Key(source);
-	if (key=="guis/hud.gui" || key=="guis/q4xhud.gui") return "guis/hud/air_marine.rui";
-	if (key=="guis/hud_strogg.gui" || key=="guis/q4xhud_strogg.gui") return "guis/hud/air_strogg.rui";
-	return nullptr;
+	const char* doc = nullptr;
+	if (key=="guis/hud.gui" || key=="guis/q4xhud.gui") doc = "guis/hud/air_marine.rui";
+	else if (key=="guis/hud_strogg.gui" || key=="guis/q4xhud_strogg.gui") doc = "guis/hud/air_strogg.rui";
+	if (!doc || !fileSystem || fileSystem->ReadFile(doc,nullptr)<0) return nullptr;
+	return doc;
 }
 void idRemasteredHud::Preload(const char* source) {
 	if (impl->gui || impl->failed || (session && session->IsLoadingSaveGame())) return;
@@ -877,7 +886,8 @@ bool idLegacyHudLayout::ModOwns(const char* source) {
 	if (!source || !source[0]) return false;
 	for (const char* cvar:{"fs_game","fs_game_base"}) {
 		const char* mod=cvarSystem->GetCVarString(cvar);
-		if (!mod[0] || !idStr::Icmp(mod,"baseoq4") || !idStr::Icmp(mod,"q4base") || !idStr::Icmp(mod,"q4xbase")) continue;
+		if (!mod[0] || !idStr::Icmp(mod,"basepr") || !idStr::Icmp(mod,"base") ||
+			!idStr::Icmp(mod,"baseoq4") || !idStr::Icmp(mod,"q4base") || !idStr::Icmp(mod,"q4xbase")) continue;
 		idFile* file=fileSystem->OpenFileRead(source,false,mod);
 		if (file) { fileSystem->CloseFile(file); return true; }
 	}

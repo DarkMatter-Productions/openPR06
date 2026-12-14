@@ -7,6 +7,7 @@
         <item>Deutsch</item>
         <item>Español</item>
         <item>Français</item>
+        <item>Italiano</item>
     </string-array>
     <string name="setup_title">openPR06 setup</string>
     <string name="setup_language">Language</string>
@@ -153,7 +154,7 @@
     <string name="setup_profile_text_size">Profile default</string>
     <string name="setup_interface_effective">Game menus: %1$d%% size, %2$d%% text</string>
     <string name="setup_interface_sample_title">Objective updated</string>
-    <string name="setup_interface_sample_body">Rendezvous with Rhino Squad at the hangar. This sample shows the text size the game menus will use.</string>
+    <string name="setup_interface_sample_body">Find Jen aboard the Sphere. This sample shows the text size the game menus will use.</string>
     <string name="setup_interface_apply">Apply interface</string>
     <string name="setup_interface_applied">Interface saved. It applies when you return to or launch the game.</string>
     <string name="setup_interface_save_failed">Could not save interface settings. Your previous applied settings are retained; check free app storage and retry.</string>

@@ -3616,6 +3616,18 @@
    "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.0.kind"}, 2]}, "block", "none"]}
   },
   {
+   "id": "notice-0-symbol-3.display",
+   "node": "notice-0-symbol-3",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.0.kind"}, 3]}, "block", "none"]}
+  },
+  {
+   "id": "notice-0-symbol-4.display",
+   "node": "notice-0-symbol-4",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.0.kind"}, 4]}, "block", "none"]}
+  },
+  {
    "id": "notice-0-symbol-5.display",
    "node": "notice-0-symbol-5",
    "property": "display",
@@ -3665,6 +3677,18 @@
    "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.1.kind"}, 2]}, "block", "none"]}
   },
   {
+   "id": "notice-1-symbol-3.display",
+   "node": "notice-1-symbol-3",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.1.kind"}, 3]}, "block", "none"]}
+  },
+  {
+   "id": "notice-1-symbol-4.display",
+   "node": "notice-1-symbol-4",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.1.kind"}, 4]}, "block", "none"]}
+  },
+  {
    "id": "notice-1-symbol-5.display",
    "node": "notice-1-symbol-5",
    "property": "display",
@@ -3712,6 +3736,18 @@
    "node": "notice-2-symbol-2",
    "property": "display",
    "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.2.kind"}, 2]}, "block", "none"]}
+  },
+  {
+   "id": "notice-2-symbol-3.display",
+   "node": "notice-2-symbol-3",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.2.kind"}, 3]}, "block", "none"]}
+  },
+  {
+   "id": "notice-2-symbol-4.display",
+   "node": "notice-2-symbol-4",
+   "property": "display",
+   "value": {"op": "select", "args": [{"op": "==", "args": [{"state": "notice.2.kind"}, 4]}, "block", "none"]}
   },
   {
    "id": "notice-2-symbol-5.display",
@@ -31985,6 +32021,126 @@
       ]
      },
      {
+      "id": "notice-0-symbol-3",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[3.0, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[6.6000000000000005, 5.85]]},
+         {"id": "p2", "op": "line", "points": [[14.399999999999999, 5.85]]},
+         {"id": "p3", "op": "line", "points": [[18.0, 7.800000000000001]]},
+         {"id": "p4", "op": "line", "points": [[19.200000000000003, 14.700000000000001]]},
+         {"id": "p5", "op": "line", "points": [[16.5, 16.5]]},
+         {"id": "p6", "op": "line", "points": [[13.799999999999999, 13.799999999999999]]},
+         {"id": "p7", "op": "line", "points": [[7.199999999999999, 13.799999999999999]]},
+         {"id": "p8", "op": "line", "points": [[4.5, 16.5]]},
+         {"id": "p9", "op": "line", "points": [[1.7999999999999998, 14.700000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-h",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[5.1, 10.05]]},
+         {"id": "p1", "op": "line", "points": [[8.399999999999999, 10.05]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-v",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[6.75, 8.399999999999999]]},
+         {"id": "p1", "op": "line", "points": [[6.75, 11.7]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       }
+      ]
+     },
+     {
+      "id": "notice-0-symbol-4",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[2.25, 6.0]]},
+         {"id": "p1", "op": "line", "points": [[16.799999999999997, 6.0]]},
+         {"id": "p2", "op": "line", "points": [[16.799999999999997, 15.0]]},
+         {"id": "p3", "op": "line", "points": [[2.25, 15.0]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "cap",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[16.799999999999997, 8.55]]},
+         {"id": "p1", "op": "line", "points": [[19.049999999999997, 8.55]]},
+         {"id": "p2", "op": "line", "points": [[19.049999999999997, 12.450000000000001]]},
+         {"id": "p3", "op": "line", "points": [[16.799999999999997, 12.450000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+       },
+       {
+        "id": "bar",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[4.199999999999999, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[8.100000000000001, 7.800000000000001]]},
+         {"id": "p2", "op": "line", "points": [[8.100000000000001, 13.200000000000001]]},
+         {"id": "p3", "op": "line", "points": [[4.199999999999999, 13.200000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}}
+       }
+      ]
+     },
+     {
       "id": "notice-0-symbol-5",
       "type": "vector",
       "properties": {
@@ -32337,6 +32493,126 @@
       ]
      },
      {
+      "id": "notice-1-symbol-3",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[3.0, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[6.6000000000000005, 5.85]]},
+         {"id": "p2", "op": "line", "points": [[14.399999999999999, 5.85]]},
+         {"id": "p3", "op": "line", "points": [[18.0, 7.800000000000001]]},
+         {"id": "p4", "op": "line", "points": [[19.200000000000003, 14.700000000000001]]},
+         {"id": "p5", "op": "line", "points": [[16.5, 16.5]]},
+         {"id": "p6", "op": "line", "points": [[13.799999999999999, 13.799999999999999]]},
+         {"id": "p7", "op": "line", "points": [[7.199999999999999, 13.799999999999999]]},
+         {"id": "p8", "op": "line", "points": [[4.5, 16.5]]},
+         {"id": "p9", "op": "line", "points": [[1.7999999999999998, 14.700000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-h",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[5.1, 10.05]]},
+         {"id": "p1", "op": "line", "points": [[8.399999999999999, 10.05]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-v",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[6.75, 8.399999999999999]]},
+         {"id": "p1", "op": "line", "points": [[6.75, 11.7]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       }
+      ]
+     },
+     {
+      "id": "notice-1-symbol-4",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[2.25, 6.0]]},
+         {"id": "p1", "op": "line", "points": [[16.799999999999997, 6.0]]},
+         {"id": "p2", "op": "line", "points": [[16.799999999999997, 15.0]]},
+         {"id": "p3", "op": "line", "points": [[2.25, 15.0]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "cap",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[16.799999999999997, 8.55]]},
+         {"id": "p1", "op": "line", "points": [[19.049999999999997, 8.55]]},
+         {"id": "p2", "op": "line", "points": [[19.049999999999997, 12.450000000000001]]},
+         {"id": "p3", "op": "line", "points": [[16.799999999999997, 12.450000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+       },
+       {
+        "id": "bar",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[4.199999999999999, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[8.100000000000001, 7.800000000000001]]},
+         {"id": "p2", "op": "line", "points": [[8.100000000000001, 13.200000000000001]]},
+         {"id": "p3", "op": "line", "points": [[4.199999999999999, 13.200000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}}
+       }
+      ]
+     },
+     {
       "id": "notice-1-symbol-5",
       "type": "vector",
       "properties": {
@@ -32685,6 +32961,126 @@
          "join": "miter",
          "cap": "butt"
         }
+       }
+      ]
+     },
+     {
+      "id": "notice-2-symbol-3",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[3.0, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[6.6000000000000005, 5.85]]},
+         {"id": "p2", "op": "line", "points": [[14.399999999999999, 5.85]]},
+         {"id": "p3", "op": "line", "points": [[18.0, 7.800000000000001]]},
+         {"id": "p4", "op": "line", "points": [[19.200000000000003, 14.700000000000001]]},
+         {"id": "p5", "op": "line", "points": [[16.5, 16.5]]},
+         {"id": "p6", "op": "line", "points": [[13.799999999999999, 13.799999999999999]]},
+         {"id": "p7", "op": "line", "points": [[7.199999999999999, 13.799999999999999]]},
+         {"id": "p8", "op": "line", "points": [[4.5, 16.5]]},
+         {"id": "p9", "op": "line", "points": [[1.7999999999999998, 14.700000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-h",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[5.1, 10.05]]},
+         {"id": "p1", "op": "line", "points": [[8.399999999999999, 10.05]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "dpad-v",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[6.75, 8.399999999999999]]},
+         {"id": "p1", "op": "line", "points": [[6.75, 11.7]]}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       }
+      ]
+     },
+     {
+      "id": "notice-2-symbol-4",
+      "type": "vector",
+      "properties": {
+       "position": {"type": "keyword", "value": "absolute"},
+       "left": {"type": "length", "value": 9.0, "unit": "dp"},
+       "top": {"type": "length", "value": 4.5, "unit": "dp"},
+       "width": {"type": "length", "value": 21.0, "unit": "dp"},
+       "height": {"type": "length", "value": 21.0, "unit": "dp"},
+       "pointer-events": {"type": "keyword", "value": "none"},
+       "display": {"type": "keyword", "value": "none"}
+      },
+      "paths": [
+       {
+        "id": "body",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[2.25, 6.0]]},
+         {"id": "p1", "op": "line", "points": [[16.799999999999997, 6.0]]},
+         {"id": "p2", "op": "line", "points": [[16.799999999999997, 15.0]]},
+         {"id": "p3", "op": "line", "points": [[2.25, 15.0]]},
+         {"id": "close", "op": "close"}
+        ],
+        "stroke": {
+         "paint": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+         "widthDp": 1.65,
+         "minimumPixels": 1,
+         "join": "miter",
+         "cap": "butt"
+        }
+       },
+       {
+        "id": "cap",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[16.799999999999997, 8.55]]},
+         {"id": "p1", "op": "line", "points": [[19.049999999999997, 8.55]]},
+         {"id": "p2", "op": "line", "points": [[19.049999999999997, 12.450000000000001]]},
+         {"id": "p3", "op": "line", "points": [[16.799999999999997, 12.450000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+       },
+       {
+        "id": "bar",
+        "commands": [
+         {"id": "p0", "op": "move", "points": [[4.199999999999999, 7.800000000000001]]},
+         {"id": "p1", "op": "line", "points": [[8.100000000000001, 7.800000000000001]]},
+         {"id": "p2", "op": "line", "points": [[8.100000000000001, 13.200000000000001]]},
+         {"id": "p3", "op": "line", "points": [[4.199999999999999, 13.200000000000001]]},
+         {"id": "close", "op": "close"}
+        ],
+        "fill": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}}
        }
       ]
      },

@@ -146,7 +146,7 @@
     <string name="setup_profile_text_size">Valor del perfil</string>
     <string name="setup_interface_effective">Menús del juego: tamaño %1$d %%, texto %2$d %%</string>
     <string name="setup_interface_sample_title">Objetivo actualizado</string>
-    <string name="setup_interface_sample_body">Reúnete con el escuadrón Rhino en el hangar. Este ejemplo muestra el tamaño del texto de los menús del juego.</string>
+    <string name="setup_interface_sample_body">Encuentra a Jen a bordo de la Esfera. Este ejemplo muestra el tamaño del texto de los menús del juego.</string>
     <string name="setup_interface_apply">Aplicar interfaz</string>
     <string name="setup_interface_applied">Interfaz guardada. Se aplicará al volver al juego o iniciarlo.</string>
     <string name="setup_interface_save_failed">No se pudieron guardar los ajustes de la interfaz. Se conservan los ajustes anteriores; comprueba el espacio libre de la aplicación y vuelve a intentarlo.</string>
