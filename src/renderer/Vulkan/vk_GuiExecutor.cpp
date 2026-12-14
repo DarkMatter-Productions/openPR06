@@ -15764,9 +15764,13 @@ static void VK_Exec_DrawAmbientStages( const viewDef_t *viewDef, const drawSurf_
 						r_offsetUnits.GetFloat() * pStage->privatePolygonOffset,
 						0.0f, r_offsetFactor.GetFloat() );
 			}
-			// the float scene target lets destination alpha pass one
+			// the float scene target lets destination alpha pass one. Depth
+			// compare and write are dynamic state, so the clamp takes the
+			// stage's own, not the one the previous stage left.
 			if ( VK_Exec_StageReadsDestinationAlpha( pStage->drawStateBits ) ) {
-				VK_Exec_ClampDestinationAlpha( cmd, tri, mvp, -1 );
+				VK_Exec_SetProgramStageDepthState( cmd, pStage, worldDepthState );
+				VK_Exec_ClampDestinationAlpha( cmd, tri, mvp, worldDepthState
+						? ( ( pStage->drawStateBits & GLS_DEPTHMASK ) == 0 ? 1 : 0 ) : -1 );
 			}
 			VK_Exec_DrawProgramStage( viewDef, drawSurf, tri, mvp,
 					worldDepthState, pStage, stageNum );
