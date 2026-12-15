@@ -588,7 +588,9 @@ jobs:
           CCC_OVERRIDE_OPTIONS: "# +-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
         run: |
           $ErrorActionPreference = 'Stop'
-          meson test -C builddir --no-rebuild --print-errorlogs
+          # Many native tests compile fixtures with Meson's C++ compiler (cl), which
+          # is on PATH only inside the MSVC developer environment the wrapper opens.
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/build/meson_setup.ps1 test -C builddir --no-rebuild --print-errorlogs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Meson test logs (Windows x64)
