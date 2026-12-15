@@ -101,6 +101,10 @@ void local_free(void *ptr)
 	#endif
 #endif
 
+// UINT_MAX for HeapSizeToDword: precompiled.h does not bring <climits> in on
+// every platform (GCC on Linux has no other path to it here).
+#include <climits>
+
 /*
 ==================
 local_msize

@@ -12047,12 +12047,28 @@ def validate_depth_compare_cache_and_ase_transform_contract() -> None:
         vk_mat,
         (
             "Program *Find( const newShaderStage_t *stage, bool precacheOnly = false ) {",
+            "if ( precacheOnly && failedPrecacheKeys.count( key ) != 0 ) { return NULL; }",
             "if ( precacheOnly && !sourcePairFound ) {",
-            "if ( precacheOnly && !old.valid ) { return NULL; }",
-            "if ( precacheOnly && !program->valid ) {",
+            "if ( precacheOnly && !old.valid ) {"
+            " if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }"
+            " return NULL; }",
+            "currentPrograms[key] = static_cast<int>( i );",
+            'if ( !old.valid ) { common->Warning( "Vulkan authored GLSL',
+            "if ( precacheOnly && !program->valid ) {"
+            " if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }"
+            " return NULL; }",
+            "Program *installed = Install( std::move( program ), slot );",
         ),
         "Vulkan GLSL precache skips installing or warning on invalid/incomplete shaders",
     )
+    reload = vk_mat[vk_mat.index("void VK_MaterialPrograms_Reload() {"):]
+    reload = reload[: reload.index("\n}\n")]
+    shutdown = vk_mat[vk_mat.index("void VK_MaterialPrograms_Shutdown() {"):]
+    shutdown = shutdown[: shutdown.index("\n}\n")]
+    require(reload, "failedPrecacheKeys.clear();",
+            "Vulkan material reload forgets failed precache keys so fixed shaders recompile")
+    require(shutdown, "failedPrecacheKeys.clear();",
+            "Vulkan material shutdown forgets failed precache keys")
     require_order(
         vk_mat,
         (

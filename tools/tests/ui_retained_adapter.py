@@ -616,6 +616,14 @@ public:
     bool CanActivateControl(const std::string& node,double seconds) {
         eligibilityQueries.emplace_back(node,seconds); return !disabledControls.contains(node);
     }
+    // Runtime::IsControlEligible: a loaded control that is present, enabled and
+    // reachable (the stub models hidden or off-tab controls as disabled). Draft
+    // flushing asks it to ignore blockers on controls the user cannot reach.
+    mutable std::vector<std::string> controlEligibilityReads;
+    bool IsControlEligible(const std::string& node) const {
+        controlEligibilityReads.push_back(node);
+        return loaded && widgets.contains(node) && !disabledControls.contains(node);
+    }
     bool CanDispatchControlAction(const ControlAction& action,double seconds) {
         controlActionQueries.push_back(action);
         const auto descriptor=expectedControlDescriptors.find(action.node);
@@ -2477,6 +2485,13 @@ static void CheckNumberDraftBoundary() {
         gui.Redraw(0);
         assert(gui.GetStateBool("ui.numberDraftsPending") && !gui.GetStateBool("settings.dirty"));
         assert(std::string(gui.GetStateString("ui.numberDraftMessage"))=="#str_230006");
+        // A draft on a control the user cannot reach (another tab) raises no
+        // blocker notice; the notice returns with the control.
+        runtime.controlEligibilityReads.clear();runtime.disabledControls.insert("root");gui.Redraw(0);
+        assert(!gui.GetStateBool("ui.numberDraftsPending") && std::string(gui.GetStateString("ui.numberDraftMessage")).empty());
+        assert(runtime.controlEligibilityReads==std::vector<std::string>{"root"});
+        runtime.disabledControls.erase("root");gui.Redraw(0);
+        assert(gui.GetStateBool("ui.numberDraftsPending") && std::string(gui.GetStateString("ui.numberDraftMessage"))=="#str_230006");
         assert(!UI_RetainedSettingsCanReturn(&gui));
         const auto text=runtime.numberBuffers.at("root").State().text;
         gui.SetStateBool("UI.NUMBERDRAFTSPENDING",false);gui.DeleteStateVar("ui.numberDraftMessage");
@@ -3419,6 +3434,7 @@ def main():
         ('draft-queued-rollback',
          '!std::get<bool>(completed.at("settings.open")) && !std::get<bool>(completed.at("settings.busy")) &&\n\t\t\t\t\tstd::get<double>(completed.at("settings.phase")) == static_cast<double>(SettingsPhase::Closed)',
          'true'),
+        ('draft-notice-off-tab', 'if (RuntimeView()->IsControlEligible(draft.control)) {', 'if (true) {'),
         ('text-key-owner-rebound', 'mapped ? identity.session : 0', 'mapped ? 1 : 0'),
         ('text-key-repeat-commit', 'else if (claim == Input::TextKey::Press)', 'else if (true)'),
         ('text-key-selection-lost', 'movement && shift,error,now', 'false,error,now'),

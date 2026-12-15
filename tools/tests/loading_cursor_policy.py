@@ -85,7 +85,7 @@ idUserInterface* s_trackedMenuGui = nullptr;
 bool s_trackedConsoleActive = false;
 idUserInterface* SDL3_GetActiveMenuGui() { return sessionObject.guiActive && !retainedOpen ? &menuGui : nullptr; }
 
-void SDL3_UpdateCursorVisibility();
+static void SDL3_UpdateCursorVisibility();  // static in sdl3_backend.cpp
 void SDL3_InvalidateMenuMouseRouting() { s_haveMenuMousePosition = false; s_menuMouseRouteActive = false; }
 void SDL3_ResetMenuMouseTracking() { s_haveMenuMousePosition = false; }
 void SDL3_SyncSystemMouseToActiveCursor() { ++syncCalls; s_haveMenuMousePosition = true; }

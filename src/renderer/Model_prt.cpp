@@ -148,6 +148,10 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			surf->geometry = R_AllocStaticTriSurf();
 			R_AllocStaticTriSurfVerts( surf->geometry, geometryCounts.numVerts );
 			R_AllocStaticTriSurfIndexes( surf->geometry, geometryCounts.numIndexes );
+			// Size the face planes to the index capacity now. A reused surface can
+			// emit more indexes on a later frame than when R_DeriveFacePlanes first
+			// ran, and a lazy allocation sized to that frame's count would overflow.
+			R_AllocStaticTriSurfPlanes( surf->geometry, geometryCounts.numIndexes );
 		}
 		// A declaration reload can change a stage's material without changing its
 		// geometry requirements, so cached surfaces must refresh the shader too.

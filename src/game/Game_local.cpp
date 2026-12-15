@@ -4318,7 +4318,7 @@ const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDe
 #if GERMAN_VERSION
 		decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_mp_nogore", name ), false );
 		if ( !decl ) // Fall through to normal mp decls below
-#elif !GOLD // For testing the german defs
+#else // openPR06: retail read "#else if !GOLD", whose trailing "if !GOLD" compilers ignore, so g_nogore works in every non-German build
 		if ( g_nogore.GetBool() ) {
 			decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_mp_nogore", name ), false );
 		}
@@ -4330,7 +4330,7 @@ const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDe
 #if GERMAN_VERSION
 		decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_nogore", name ), false );
 		if ( !decl )
-#elif !GOLD // For testing the german defs
+#else // openPR06: retail read "#else if !GOLD", whose trailing "if !GOLD" compilers ignore, so g_nogore works in every non-German build
 		if ( g_nogore.GetBool() ) {
 			decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_nogore", name ), false );
 		}
