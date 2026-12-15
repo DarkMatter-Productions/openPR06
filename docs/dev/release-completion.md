@@ -2,21 +2,21 @@
 
 Use this file as the source list for release changelog entries.
 
-**Candidate release, 21 November 2026:** the first real release is being
-curated as **0.15.0, the First Contact Edition**, numbered alongside openQ4
-0.15.0, whose engine it ships. The player-facing draft is
-[releases/v0.15.0.md](releases/v0.15.0.md); it draws on
-[releases/unreleased.md](releases/unreleased.md) and supersedes the
-[0.0.1 draft](releases/v0.0.1.md). Keep it in step with any entry added
-before the release is cut. To cut it:
+**Release, 15 December 2026:** **0.16.0, the Talon Edition**, follows
+0.15.0, the First Contact Edition (22 November 2026). Its player-facing notes
+are [releases/v0.16.0.md](releases/v0.16.0.md), curated from the 0.16.0
+section of [releases/unreleased.md](releases/unreleased.md); 0.15.0's are
+[releases/v0.15.0.md](releases/v0.15.0.md). The release tooling uses
+`docs/dev/releases/v<version>.md` as the GitHub release body when the file is
+on the released commit. To cut a release:
 
 - `.github/workflows/manual-release.yml`, adapted from openQ4's on 22 November
   2026, builds and publishes openQ4's desktop platform set: Windows x64 and
   ARM64, Linux x64 and ARM64 (preview) with AppImages, and macOS ARM64 OpenGL
-  and Metal-bridge variants (unsigned preview). Merge `release/0.15.0` into
-  `main`, run the workflow from `main` with `version_override=0.15.0` and
-  `draft=true`, check the draft's assets, then publish it.
-- Android is not part of 0.15.0. Since 22 November 2026 the build works: the
+  and Metal-bridge variants (unsigned preview). Run the workflow from `main`
+  with `version_override=<version>` and `draft=true`, check the draft's assets,
+  then publish it.
+- Android is not part of 0.15.0 or 0.16.0. Since 22 November 2026 the build works: the
   GLES module has its own ARB-program hooks, the host is openPR06's
   (`libopenpr06.so`, the unified `libgame_arm64.so`, `basepr/`, application
   ID `com.darkmatter.openpr06`, setup that checks a PREY `base/` in either
@@ -39,8 +39,8 @@ before the release is cut. To cut it:
     output on PREY maps all remain untested; the GLES module draws no retail
     ARB-program interaction stages yet.
   See [android-build.md](android-build.md#openpr06-status).
-- Pass the version explicitly (`version_override=0.15.0`). The automatic bump
-  gives `0.15.000`.
+- Pass the version explicitly (`version_override=0.16.0`). The automatic bump
+  gave `0.15.000` for 0.15.0.
 - A local clone that fetched the `openq4-upstream` remote carries openQ4's
   release tags (`v0.13.0` to `v0.14.1`), and the release tooling then takes
   `v0.14.1` as the previous openPR06 release. `origin` has no such tags, so a

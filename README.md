@@ -27,7 +27,7 @@ openPR06 replaces PREY's engine and game binaries with its own: a GPL engine bui
 > openPR06 does **not** include any PREY game data. You need your own copy of PREY (2006), from the original discs or another legitimate source.
 
 > [!IMPORTANT]
-> openPR06 is in **early development**. Its first release is [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0). Representative campaign maps, save/load and a two-client multiplayer session have been played on it, but full campaign completion and multiplayer parity aren't claimed. See [release status](docs/user/release-status.md).
+> openPR06 is in **early development**. The latest release is [0.16.0, the Talon Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.16.0), after the first, [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0). Representative campaign maps, the deathwalk, save/load and a two-client multiplayer session have been played on it, but full campaign completion and multiplayer parity aren't claimed. See [release status](docs/user/release-status.md).
 
 ## Quick start
 
@@ -39,7 +39,7 @@ openPR06 replaces PREY's engine and game binaries with its own: a GPL engine bui
 > [!TIP]
 > Don't copy retail `.pk4` files into `basepr/`. That folder is for openPR06's own files.
 
-To build it yourself instead, follow [BUILDING.md](BUILDING.md); the staged package lands in `.install/`. The nightly builds from April 2026 further down the [Releases page](https://github.com/themuffinator/openPR06/releases) predate openPR06's move onto the openQ4 engine; use 0.15.0 or later.
+To build it yourself instead, follow [BUILDING.md](BUILDING.md); the staged package lands in `.install/`. The nightly builds from April 2026 further down the [Releases page](https://github.com/themuffinator/openPR06/releases) predate openPR06's move onto the openQ4 engine; use 0.16.0 or later.
 
 ## Features
 
@@ -48,6 +48,8 @@ What the current code does:
 - 💿 **Finds CD-era installs.** openPR06 checks the folder it starts in, the Windows registry (install keys, App Paths and uninstall entries) and the usual install folders such as `Human Head Studios\Prey` and `2K Games\Prey`. It doesn't depend on Steam or GOG. On Linux it looks in `~/Games/Prey`.
 - ✅ **Checks your game files.** Startup confirms the official base packs are present. The consolidated retail layout is checksum-verified; CD-era numbered packs are checked for presence until their checksums are recorded.
 - 🎮 **One module for every mode.** A single `game_x64` module, built from the PREY SDK, runs single-player and multiplayer.
+- 📖 **The campaign as retail plays it, and then some.** Dying starts PREY's deathwalk, and a Single Player page with Chapter Selection replays any of the 22 chapters you've reached.
+- 🎯 **Modern conveniences.** A weapon wheel, button prompts for keyboard and controller on every menu, Options tooltips, and a 32-player scoreboard with a graphical kill feed in multiplayer.
 - 🖥️ **Modern window handling** through SDL3: windowed, borderless, desktop fullscreen and exclusive fullscreen, monitor selection with `r_screen`, and aspect ratio and FOV that follow the render size. Linux runs native Wayland or X11.
 - 🎨 **OpenGL or Vulkan.** OpenGL is the default and matches PREY's original interaction stages. The Vulkan renderer (`r_renderApi vulkan`) includes ARB-to-SPIR-V translation, experimental PBR, HDR output, and hardware ray tracing (`r_rayTracing 1|2`), though full campaign parity is still in progress.
 - 💡 **Baked light grids** add indirect light to portal areas: bake them, inspect them and switch them on. See [Light Grids](docs/user/light-grids.md).

@@ -1,7 +1,8 @@
 # Release status
 
-**The latest release is [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0)**,
-openPR06's first. Status checked on 14 December 2026.
+**The latest release is [0.16.0, the Talon Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.16.0)**,
+after openPR06's first, [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0).
+Status checked on 15 December 2026.
 
 The nightly builds from April 2026 further down the
 [Releases page](https://github.com/themuffinator/openPR06/releases) predate

@@ -24,7 +24,7 @@ For installation and a feature overview, see the [README](README.md). For buildi
 
 ## Compatibility
 
-openPR06 runs the official PREY (2006) game data from your own install with its own engine and its own build of the PREY SDK game code. Compatibility here means compatibility with the official assets, not binary interchangeability with the proprietary retail DLLs. Its first release is [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0); the April 2026 nightlies on the Releases page predate the move onto the current openQ4 engine.
+openPR06 runs the official PREY (2006) game data from your own install with its own engine and its own build of the PREY SDK game code. Compatibility here means compatibility with the official assets, not binary interchangeability with the proprietary retail DLLs. Its first release was [0.15.0, the First Contact Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.15.0) and the latest is [0.16.0, the Talon Edition](https://github.com/themuffinator/openPR06/releases/tag/v0.16.0); the April 2026 nightlies on the Releases page predate the move onto the current openQ4 engine.
 
 ### Landed
 
