@@ -580,6 +580,12 @@ jobs:
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
+          # The image pairs the MSVC 14.52 STL, which refuses Clang older than 22
+          # (STL1000), with LLVM 20, so the native tests' clang++ fixtures fail to
+          # compile. As openQ4's commit validation does, allow the mismatch on
+          # every clang invocation; the leading '#' keeps clang from echoing it.
+          # Remove it once the image ships Clang 22 or newer.
+          CCC_OVERRIDE_OPTIONS: "# +-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
         run: |
           $ErrorActionPreference = 'Stop'
           meson test -C builddir --no-rebuild --print-errorlogs

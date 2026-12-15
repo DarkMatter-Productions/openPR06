@@ -240,7 +240,7 @@ def validate_staged_symlink_guard() -> None:
     (game_dir_link_root / ".install").mkdir(parents=True, exist_ok=True)
     game_dir_target.mkdir(parents=True, exist_ok=True)
     try:
-        os.symlink(game_dir_target, game_dir_link_root / ".install" / "baseoq4", target_is_directory=True)
+        os.symlink(game_dir_target, game_dir_link_root / ".install" / VALIDATOR.GAME_DIR_NAME, target_is_directory=True)
     except (OSError, NotImplementedError):
         pass
     else:
