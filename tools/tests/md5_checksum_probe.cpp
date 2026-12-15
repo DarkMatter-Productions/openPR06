@@ -1,6 +1,7 @@
 // Preserved from openQ4-game; Quake 4 SDK EULA. See docs/dev/game-test-coverage.md.
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 // openQ4's supported Linux x64 and arm64 targets are little-endian.  Supply
