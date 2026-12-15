@@ -215,13 +215,19 @@ def vulkan() -> None:
     levelshot_depth = function_body(executor, "static void VK_Exec_CaptureLevelshotDepth( const viewDef_t *viewDef ) {")
     check("( sourceEntry == NULL && !vkCtx.depthTransferSrc )" in levelshot_depth,
           "the levelshot depth readback from the default target must need a transfer-source depth format")
-    check(executor.count("VK_Exec_NoteCinematicUpload( pStage->texture.cinematic, cin.frameSerial );") == 1
-          and "VK_Exec_CinematicResident( pStage->texture.cinematic, cin.frameSerial )" in executor,
-          "the executor's cinematic stages must go through the shared residency record")
+    # Both cinematic writers share one pool (VK_Exec_ResolveCinematicImage): it
+    # skips an upload only for the same frame in the same storage, and records
+    # every upload into globalImages->cinematicImage in the residency record.
+    resolve = function_body(executor, "idImage *VK_Exec_ResolveCinematicImage( const idCinematic *cinematic, const byte *image, int imageWidth, int imageHeight, int frameSerial ) {")
+    check(resolve.count("VK_Exec_NoteCinematicUpload( cinematic, frameSerial );") == 2
+          and "targetImage->GetStorageGeneration() == slot.storageGeneration" in resolve
+          and "slot.frameSerial == frameSerial" in resolve,
+          "the cinematic pool must reuse a frame only in the same storage and record cinematicImage uploads")
+    check("VK_Exec_ResolveCinematicImage( pStage->texture.cinematic, cin.image, cin.imageWidth, cin.imageHeight, cin.frameSerial )" in executor,
+          "the executor's cinematic stages must go through the shared cinematic pool")
     ray_tracing = read("src/renderer/Vulkan/vk_RayTracing.cpp")
-    check("if ( !VK_Exec_CinematicResident( st->texture.cinematic, cin.frameSerial ) ) {" in ray_tracing
-          and "VK_Exec_NoteCinematicUpload( st->texture.cinematic, cin.frameSerial );" in ray_tracing,
-          "the ray-tracing cinematic pre-pass must record its upload in the executor's residency record")
+    check("VK_Exec_ResolveCinematicImage( st->texture.cinematic, cin.image, cin.imageWidth, cin.imageHeight, cin.frameSerial )" in ray_tracing,
+          "the ray-tracing cinematic pre-pass must upload through the executor's cinematic pool")
 
     interactions = read("src/renderer/Vulkan/vk_Interactions.cpp")
     fog = function_body(interactions, "static void VK_FogPass(")

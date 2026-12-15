@@ -75,7 +75,7 @@ struct VmaAllocation_T{};using VmaAllocation=VmaAllocation_T*;
 struct VmaAllocationCreateInfo{int usage=0,flags=0;};
 struct VmaAllocationInfo{void* pMappedData=nullptr;};
 enum{VMA_MEMORY_USAGE_AUTO=1,VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT=1,VMA_ALLOCATION_CREATE_MAPPED_BIT=2};
-struct {bool initialized=true,presentationBlocked=false,debugUtilsEnabled=false;VkPhysicalDevice physicalDevice{};VkDevice device{};int allocator=0;VkSampleCountFlags sampleLocationCounts=0;struct{struct{float maxSamplerAnisotropy=16,maxSamplerLodBias=15;}limits;}deviceProperties;int driverID=0;
+struct {bool initialized=true,presentationBlocked=false,debugUtilsEnabled=false;VkPhysicalDevice physicalDevice{};VkDevice device{};int allocator=0;VkSampleCountFlags sampleLocationCounts=0;struct{struct{float maxSamplerAnisotropy=16,maxSamplerLodBias=15;VkDeviceSize optimalBufferCopyOffsetAlignment=1;}limits;}deviceProperties;int driverID=0;
  // a native driver: anisotropy supported, not a portability (MoltenVK) device
  bool samplerAnisotropySupported=true,portabilitySubset=false,portabilitySamplerMipLodBias=true;}vkCtx;
 struct{int GetInteger()const{return 1;}}image_anisotropy;
@@ -116,6 +116,9 @@ static vkImageEntry_t vkImages[4]{};static unsigned vkImageGenerationCounter=1;
 vkImageEntry_t* VK_Image_GetEntry(unsigned i){++native;return i<4&&vkImages[i].inUse?&vkImages[i]:nullptr;}
 void VK_Image_RecordUpload(VkCommandBuffer,void*){}
 bool VK_Device_BatchedUpload(void(*)(VkCommandBuffer,void*),void*,VkBuffer,VmaAllocation,VkDeviceSize,uint64_t* batch){++native;if(batchOK&&batch)*batch=1;return batchOK;}
+// no persistent upload ring: every upload takes the per-image staging buffer above
+bool VK_Device_AllocUploadStaging(VkDeviceSize,VkDeviceSize,VkBuffer&,VkDeviceSize&,void*&){return false;}
+bool VK_Device_RecordUpload(void(*)(VkCommandBuffer,void*),void*,uint64_t* batch){++native;if(batchOK&&batch)*batch=1;return batchOK;}
 '''
 
 VK_MAIN = r'''

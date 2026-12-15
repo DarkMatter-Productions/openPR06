@@ -23,6 +23,7 @@
         "generate_compressor_test",
         "generate_dict_identity_test",
         "generate_file_memory_test",
+        "generate_frustum_test",
         "png_codec",
         "renderer_hdr_output",
         "renderer_vulkan_ray_tracing",

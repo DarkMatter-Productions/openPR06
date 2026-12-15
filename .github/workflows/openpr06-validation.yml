@@ -529,6 +529,31 @@ jobs:
         shell: pwsh
         run: python -m pip install meson ninja numpy pillow scipy fonttools
 
+      # The build stages OpenAL32.dll beside the client (stage_windows_runtime.py),
+      # and the runner has no bundled runtime: prepare it as the GameLib lanes do.
+      - name: Restore prepared OpenAL Soft (Windows x64)
+        id: openal_cache
+        uses: actions/cache@v6
+        with:
+          path: .tmp/openal-soft-x64
+          key: openal-soft-windows-x64-${{ hashFiles('tools/build/prepare_windows_openal.ps1') }}
+
+      - name: Prepare OpenAL Soft (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outputRoot = Join-Path $env:GITHUB_WORKSPACE ".tmp/openal-soft-x64"
+          $cached = "${{ steps.openal_cache.outputs.cache-hit }}" -eq "true" -and
+            (Test-Path (Join-Path $outputRoot "bin/OpenAL32.dll")) -and (Test-Path (Join-Path $outputRoot "lib/OpenAL32.lib"))
+          if ($cached) {
+            Write-Host "Using the cached OpenAL Soft install: $outputRoot"
+          } else {
+            $env:OPENPR06_VS_TARGET_ARCH = "x64"
+            powershell -NoProfile -ExecutionPolicy Bypass -File tools/build/prepare_windows_openal.ps1 -Architecture "x64" -OutputRoot $outputRoot
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "OPENPR06_OPENAL_ROOT=$outputRoot" >> $env:GITHUB_ENV
+
       - name: Configure and build with the native tests (Windows x64)
         shell: pwsh
         run: |
@@ -542,7 +567,8 @@ jobs:
             "-Dbuild_games=true",
             "-Dbuild_renderer_gl=true",
             "-Dbuild_renderer_vk=true",
-            "-Dbuild_native_tests=true"
+            "-Dbuild_native_tests=true",
+            "-Dopenal_root_override=$env:OPENPR06_OPENAL_ROOT"
           )
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/build/meson_setup.ps1 @setupArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
