@@ -17351,6 +17351,22 @@ idImage *VK_Exec_ResolveCinematicImage( const idCinematic *cinematic, const byte
 	return targetImage;
 }
 
+// Readers that do not upload (the ray-tracing material table) find the image a
+// cinematic's frame went to: with more than one playing, each has its own slot,
+// and globalImages->cinematicImage holds only the first.
+idImage *VK_Exec_CinematicPoolImage( const idCinematic *cinematic ) {
+	if ( cinematic == NULL ) {
+		return NULL;
+	}
+	for ( int i = 0; i < VK_CINEMATIC_POOL_SIZE; ++i ) {
+		const vkCinematicSlot_t &slot = vkCinematicPool[ i ];
+		if ( slot.cinematic == cinematic && slot.image != NULL && slot.image->IsLoaded() ) {
+			return slot.image;
+		}
+	}
+	return NULL;
+}
+
 static bool VK_Exec_StageIsDstAlphaMaskWriter( const shaderStage_t *stage ) {
 	if ( stage == NULL || stage->lighting != SL_AMBIENT ) {
 		return false;

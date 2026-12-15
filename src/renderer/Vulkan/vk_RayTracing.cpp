@@ -2059,12 +2059,17 @@ static void VK_RT_TranslateMaterial( const idMaterial *material, const float *re
 
 		// RT-12: Live security cameras (DI_REMOTE_RENDER) and video maps (cinematic).
 		// R_RemoteRender already writes the captured subview into st->texture.image;
-		// cinematic stages upload frames into globalImages->cinematicImage.
+		// cinematic stages upload frames into the executor's cinematic pool
+		// (the pre-pass in VK_RayTracing_PrepareView runs before this); each
+		// playing cinematic has its own slot, so look its image up.
 		idImage *stageImg = st->texture.image;
 		bool isLiveScreen = false;
 		if ( st->texture.dynamic == DI_REMOTE_RENDER && stageImg != NULL ) {
 			isLiveScreen = true;
 		} else if ( st->texture.cinematic != NULL ) {
+			if ( stageImg == NULL ) {
+				stageImg = VK_Exec_CinematicPoolImage( st->texture.cinematic );
+			}
 			if ( stageImg == NULL ) {
 				stageImg = globalImages->cinematicImage;
 			}

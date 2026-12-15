@@ -159,6 +159,8 @@ class idCinematic;
 void				VK_Exec_NoteCinematicUpload( const idCinematic *cinematic, int frameSerial );
 bool				VK_Exec_CinematicResident( const idCinematic *cinematic, int frameSerial );
 idImage *			VK_Exec_ResolveCinematicImage( const idCinematic *cinematic, const byte *image, int imageWidth, int imageHeight, int frameSerial );
+// The pool image that holds this cinematic's last uploaded frame, or NULL.
+idImage *			VK_Exec_CinematicPoolImage( const idCinematic *cinematic );
 // Queue one compact luminance sample per slot. Completion is delivered only
 // after that slot's existing frame fence, without an extra GPU wait. The
 // diagnostic synchronous mode submits and resumes this frame without presenting.

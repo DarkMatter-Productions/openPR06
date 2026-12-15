@@ -228,6 +228,9 @@ def vulkan() -> None:
     ray_tracing = read("src/renderer/Vulkan/vk_RayTracing.cpp")
     check("VK_Exec_ResolveCinematicImage( st->texture.cinematic, cin.image, cin.imageWidth, cin.imageHeight, cin.frameSerial )" in ray_tracing,
           "the ray-tracing cinematic pre-pass must upload through the executor's cinematic pool")
+    translate = function_body(ray_tracing, "static void VK_RT_TranslateMaterial(")
+    check("stageImg = VK_Exec_CinematicPoolImage( st->texture.cinematic );" in translate,
+          "the ray-tracing material table must sample each cinematic's own pool image")
 
     interactions = read("src/renderer/Vulkan/vk_Interactions.cpp")
     fog = function_body(interactions, "static void VK_FogPass(")
