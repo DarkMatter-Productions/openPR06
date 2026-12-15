@@ -591,8 +591,12 @@ static void Posix_SplashRenderFallback( void ) {
 static const Uint64 POSIX_SPLASH_ACTIVITY_INTERVAL_MSEC = 16;
 
 static void Posix_SplashRenderActivity( void ) {
-	if ( s_splashWindow.renderer == NULL || s_splashWindow.activityStart == 0 ) {
+	if ( s_splashWindow.renderer == NULL ) {
 		return;
+	}
+	const Uint64 now = SDL_GetTicks();
+	if ( s_splashWindow.activityStart == 0 ) {
+		s_splashWindow.activityStart = now != 0 ? now : 1;
 	}
 	if ( s_splashWindow.stripTexture == NULL ) {
 		s_splashWindow.stripTexture = SDL_CreateTexture(
@@ -608,7 +612,7 @@ static void Posix_SplashRenderActivity( void ) {
 		(void)SDL_SetTextureBlendMode( s_splashWindow.stripTexture, SDL_BLENDMODE_BLEND );
 	}
 
-	const Uint64 elapsed = SDL_GetTicks() - s_splashWindow.activityStart;
+	const Uint64 elapsed = now - s_splashWindow.activityStart;
 	const float elapsedSec = static_cast<float>( elapsed ) * 0.001f;
 	Sys_SplashCompositeStrip(
 		NULL,
@@ -2154,9 +2158,6 @@ void Sys_ShowSplash( void ) {
 	}
 
 	(void)Posix_SplashLoadTexture();
-	const Uint64 now = SDL_GetTicks();
-	s_splashWindow.activityStart = now != 0 ? now : 1;
-	s_splashWindow.activityLast = 0;
 	(void)SDL_SetWindowPosition( s_splashWindow.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED );
 	(void)SDL_ShowWindow( s_splashWindow.window );
 	(void)SDL_RaiseWindow( s_splashWindow.window );
