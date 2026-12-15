@@ -1302,7 +1302,8 @@ void Interaction::PopupNavigate(MenuInput input) {
 		else if (input == MenuInput::Up) current = current >= spec.columns ? current-spec.columns : current;
 		else if (current/spec.columns < (eligible.size()-1)/spec.columns) current = std::min<size_t>(current+spec.columns,eligible.size()-1);
 	} else {
-		const size_t amount = input == MenuInput::PageUp || input == MenuInput::PageDown ? spec.visibleRows : 1;
+		const size_t pageRows = spec.visibleRows * std::max<size_t>(1, spec.columns);
+		const size_t amount = input == MenuInput::PageUp || input == MenuInput::PageDown ? pageRows : 1;
 		if (input == MenuInput::Up || input == MenuInput::PageUp) current = current > amount ? current-amount : 0;
 		else current = std::min(current+amount,eligible.size()-1);
 	}

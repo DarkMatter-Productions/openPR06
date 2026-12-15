@@ -2257,6 +2257,7 @@ struct Runtime::Impl {
 	std::string textDragControl;
 	std::size_t textDragAnchor = 0;
 	double lastTextClickTime = -10.0;
+	float lastTextClickX = 0.0f, lastTextClickY = 0.0f;
 	std::string lastTextClickControl;
 	int textClickCount = 0;
 	ColorEditorHit colorEditorPressed;
@@ -2792,7 +2793,9 @@ struct Runtime::Impl {
 		if (error.empty()) {
 			// A large document's state is costly to copy: copy it only when a
 			// source changed. Unchanged sources leave the state as it was.
-			if (!state.WouldChange(changes,true)) ValidModals(state,motion,error);
+			if (!state.WouldChange(changes,true)) {
+				if (interaction.HasAuthoredModals()) ValidModals(state,motion,error);
+			}
 			else if (!interaction.HasAuthoredModals()) state.Set(changes,error,true);
 			else {
 				State candidate = state;
@@ -2800,7 +2803,8 @@ struct Runtime::Impl {
 			}
 		}
 		if (!error.empty() && error != stateError) host.Log(true,error);
-		stateError = std::move(error); ApplyControlBindings();
+		stateError = std::move(error);
+		if (appliedStateRevision != state.Revision() || interaction.HasAuthoredModals()) ApplyControlBindings();
 	}
 	void Feedback(double seconds) {
 		if (std::isfinite(seconds)) time = std::max(time,seconds);
@@ -3446,7 +3450,7 @@ struct Runtime::Impl {
 			command.points[0] = point; path.commands.push_back(command);
 		}
 		PathCommand close; close.op = PathOperation::Close; path.commands.push_back(close);
-		const VectorColour lit{98/255.,105/255.,52/255.,.74}, dark{98/255.,105/255.,52/255.,0};
+		const VectorColour lit{84/255.,120/255.,168/255.,.74}, dark{84/255.,120/255.,168/255.,0};
 		path.fill.type = PaintType::Linear; path.fill.from = corner(0,0); path.fill.to = corner(0,1);
 		path.fill.stops = {{0,end ? dark : lit},{1,end ? lit : dark}};
 		node.paths.push_back(std::move(path));
@@ -5279,9 +5283,16 @@ void Runtime::PointerButton(bool down, double seconds) {
 		if (auto* hitEl = impl->HitElement()) {
 			if (const auto hit = impl->numberView.Hit(hitEl,impl->pointerX,impl->pointerY,impl->interaction)) {
 				impl->fling = {}; impl->detailPin.clear(); impl->tooltipPin.clear(); impl->QuietTooltip();
-				const bool multi = impl->lastTextClickControl == hit->control && (impl->time - impl->lastTextClickTime) <= 0.40;
+				const float clickMaxDist = 6.0f * impl->viewport.DpRatio();
+				const float clickDx = impl->pointerX - impl->lastTextClickX;
+				const float clickDy = impl->pointerY - impl->lastTextClickY;
+				const bool multi = impl->lastTextClickControl == hit->control &&
+					(impl->time - impl->lastTextClickTime) <= 0.40 &&
+					(clickDx * clickDx + clickDy * clickDy) <= clickMaxDist * clickMaxDist;
 				impl->textClickCount = multi ? ((impl->textClickCount % 3) + 1) : 1;
 				impl->lastTextClickTime = impl->time;
+				impl->lastTextClickX = impl->pointerX;
+				impl->lastTextClickY = impl->pointerY;
 				impl->lastTextClickControl = hit->control;
 				std::string error;
 				if (impl->textClickCount == 3) {
@@ -5471,6 +5482,7 @@ std::string Runtime::AcceptPrompt(const std::string& fallback, double seconds) {
 	return verb && verb->starts_with("#str_") ? *verb : fallback;
 }
 std::optional<ControlState> Runtime::GetControlState(const std::string& id) const { return impl->interaction.State(id); }
+bool Runtime::IsControlEligible(const std::string& id) const { return impl->interaction.ControlEligible(id); }
 std::optional<WidgetViewState> Runtime::GetWidgetState(const std::string& id) const {
     auto value=impl->interaction.Widget(id);
     if(value && value->scroll && (impl->viewport.width<=0 || impl->viewport.height<=0))value->scroll->available=false;

@@ -431,6 +431,7 @@ public:
 	// while nothing focused can be activated.
 	std::string AcceptPrompt(const std::string& fallback, double monotonicSeconds);
 	std::optional<ControlState> GetControlState(const std::string& id) const;
+	bool IsControlEligible(const std::string& id) const;
 	std::optional<WidgetViewState> GetWidgetState(const std::string& id) const;
     // Semantic popup presentation only. No device event, option acceptance or
     // application action is generated. The opening identity survives layout

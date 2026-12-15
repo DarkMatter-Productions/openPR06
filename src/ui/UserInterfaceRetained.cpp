@@ -1239,10 +1239,17 @@ struct idUserInterfaceRetained::Impl {
 		const auto& declarations = document.Model().state;
 		if (!declarations.contains(NumberDraftPending) && !declarations.contains(NumberDraftMessage)) return true;
 		NumberDraftSummary summary; if (!QueryNumberDrafts(summary)) return false;
+		bool hasVisibleBlocking = false;
+		for (const auto& draft : summary.blocking) {
+			if (RuntimeView()->IsControlEligible(draft.control)) {
+				hasVisibleBlocking = true;
+				break;
+			}
+		}
 		StateValues values;
-		if (declarations.contains(NumberDraftPending)) values.emplace(NumberDraftPending,!summary.blocking.empty());
+		if (declarations.contains(NumberDraftPending)) values.emplace(NumberDraftPending,hasVisibleBlocking);
 		if (declarations.contains(NumberDraftMessage)) values.emplace(NumberDraftMessage,
-			std::string(summary.blocking.empty() ? "" : "#str_230006"));
+			std::string(hasVisibleBlocking ? "#str_230006" : ""));
 		StateValues changes;
 		for (const auto& [key,value] : values) {
 			StateValue live;
@@ -1362,6 +1369,15 @@ struct idUserInterfaceRetained::Impl {
 					if (const auto catalog = invocation.arguments.find("catalog"); catalog != invocation.arguments.end())
 						request += " "+std::get<std::string>(catalog->second);
 					sessionRequests.push_back(std::move(request));
+				} else if (invocation.operation == "settings.player.set") {
+					const auto& cvar = std::get<std::string>(invocation.arguments.at("cvar"));
+					const auto& value = invocation.arguments.at("value");
+					const auto* setting = FindPlayerSetting(cvar);
+					if (!setting || !PlayerSettingValue(cvar,value)) continue;
+					if (std::holds_alternative<bool>(value)) cvarSystem->SetCVarBool(cvar.c_str(),std::get<bool>(value));
+					else if (std::holds_alternative<std::string>(value)) cvarSystem->SetCVarString(cvar.c_str(),std::get<std::string>(value).c_str());
+					else if (setting->integer) cvarSystem->SetCVarInteger(cvar.c_str(),static_cast<int>(std::get<double>(value)));
+					else cvarSystem->SetCVarFloat(cvar.c_str(),static_cast<float>(std::get<double>(value)));
 				} else if (invocation.operation == "ui.state.set") {
 					const auto& key = std::get<std::string>(invocation.arguments.at("key"));
 					const auto& value = invocation.arguments.at("value");
@@ -1384,6 +1400,17 @@ struct idUserInterfaceRetained::Impl {
 					}
 				} else continue;
 			} else {
+				// On focus-loss auto-flush, keep the typed value in state without
+				// triggering submit-on-Enter events (save profile, connect, search, send chat).
+				if (invocation.operation == "ui.state.set") {
+					if (const auto event = invocation.arguments.find("event"); event != invocation.arguments.end()) {
+						const auto& evName = std::get<std::string>(event->second);
+						if (evName == "profileNameEntered" || evName == "joinAddressEntered" ||
+							evName == "joinFindEntered" || evName == "chatEntered") {
+							invocation.arguments.erase(event);
+						}
+					}
+				}
 				if (actions.size() >= 256) break;
 				actions.push_back({std::move(invocation),false});
 			}
@@ -2432,19 +2459,25 @@ bool idUserInterfaceRetained::DispatchApplicationActions(const char* command, bo
 			// On touch, tapping Send/Tab beside a text_row flushes any uncommitted
 			// draft into its state key before dispatching the command to Session.
 			if (command == "mpSummaryChat" || command == "mpAdminConsole" || command == "mpPreyChat" || command == "mpPreyName") {
-				const char* fieldId = (command == "mpSummaryChat") ? "summary-chat-field"
-					: (command == "mpAdminConsole") ? "admin-command"
-					: (command == "mpPreyChat") ? "chat-field"
-					: "player-name";
+				const char* fieldIds[2] = {nullptr, nullptr};
+				if (command == "mpSummaryChat") fieldIds[0] = "summary-chat-field";
+				else if (command == "mpAdminConsole") fieldIds[0] = "admin-command";
+				else if (command == "mpPreyChat") fieldIds[0] = "chat-field";
+				else { fieldIds[0] = "player-name"; fieldIds[1] = "mp_name-field"; }
 				const char* stateKey = (command == "mpSummaryChat") ? "card.summary.chat_entry"
 					: (command == "mpAdminConsole") ? "card.admin.command"
 					: (command == "mpPreyChat") ? "mp.chat.text"
 					: "mp.name";
-				if (const auto widget = impl->RuntimeView()->GetWidgetState(fieldId);
-					widget && widget->role == ControlRole::Number && widget->number && widget->number->dirty && !widget->number->state.text.empty()) {
-					impl->state.Set(stateKey, widget->number->state.text.c_str());
-					impl->RuntimeView()->CancelNumberEdit(fieldId, widget->number->identity, RetainedUI_PresentationTime());
+				for (const char* fieldId : fieldIds) {
+					if (!fieldId) continue;
+					if (const auto widget = impl->RuntimeView()->GetWidgetState(fieldId);
+						widget && widget->role == ControlRole::Number && widget->number && widget->number->dirty && !widget->number->state.text.empty()) {
+						impl->state.Set(stateKey, widget->number->state.text.c_str());
+						impl->RuntimeView()->CancelNumberEdit(fieldId, widget->number->identity, RetainedUI_PresentationTime());
+					}
 				}
+			} else if (command == "joinSearchClear") {
+				impl->RuntimeView()->CancelNumberEdit("find-search", {}, RetainedUI_PresentationTime());
 			} else if (command == "mpCallVote") {
 				impl->FlushCreateServerDrafts(true, true);
 			} else if (command == "videoApply") {
@@ -3083,6 +3116,16 @@ void UI_RetainedReloadImage( const char *source ) {
 bool UI_RetainedViewFailed(idUserInterface* gui) {
 	const auto found = std::find(diagnosticViews.begin(),diagnosticViews.end(),gui);
 	return found == diagnosticViews.end() || RetainedUI_ViewFailed((*found)->impl->view);
+}
+
+bool UI_RetainedNamedEventExists(idUserInterface* gui, const char* eventName) {
+	if (eventName == nullptr || eventName[0] == '\0') return false;
+	const auto* model = UI_RetainedDocumentModel(gui);
+	if (model == nullptr) return false;
+	const std::string key(eventName);
+	if (model->events.contains(key)) return true;
+	return std::any_of(model->timelines.begin(), model->timelines.end(),
+		[&](const Timeline& timeline) { return timeline.id == key; });
 }
 
 const openq4::ui::DocumentModel* UI_RetainedDocumentModel(idUserInterface* gui) {

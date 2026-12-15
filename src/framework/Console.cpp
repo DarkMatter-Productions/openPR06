@@ -455,8 +455,35 @@ private:
 		float		dpX;
 		float		logAdvance;
 	};
+	struct retainedCompStamp_t {
+		bool		valid;
+		bool		popup;
+		uint64_t	completionSerial;
+		uint64_t	logWriteSerial;
+		int			first;
+		int			visibleCount;
+		int			completionCount;
+		int			completionSelection;
+		int			completionHover;
+		int			completionPopupChars;
+		int			completionReplaceOffset;
+		int			prestep;
+		int			drawLen;
+		float		completionScrollbarHover;
+		bool		completionFuzzyMode;
+		bool		layoutValid;
+		float		dpX;
+		float		dpY;
+		float		panelW;
+		float		panelH;
+		float		logAdvance;
+		float		inputAdvance;
+		float		height;
+	};
 	uint64_t			logWriteSerial;
+	uint64_t			completionSerial;
 	retainedLogStamp_t	retainedLogStamp;
+	retainedCompStamp_t	retainedCompStamp;
 	std::vector<size_t>	retainedRunOffsets;
 	std::string			retainedRunScratch;
 	std::unordered_map<std::string, std::string, RetainedStateHash, RetainedStateEqual>	retainedState;	// what was last published, by state name
@@ -1433,6 +1460,8 @@ void idConsoleLocal::Init( void ) {
 	memset( &retainedLayout, 0, sizeof( retainedLayout ) );
 	logWriteSerial = 0;
 	memset( &retainedLogStamp, 0, sizeof( retainedLogStamp ) );
+	memset( &retainedCompStamp, 0, sizeof( retainedCompStamp ) );
+	completionSerial = 0;
 	retainedState.clear();
 	keyboardPreference = 0;
 	keyboardShown = false;
@@ -1495,6 +1524,7 @@ void idConsoleLocal::LoadGraphics() {
 	retainedPending = false;
 	retainedState.clear();
 	retainedLogStamp.valid = false;
+	retainedCompStamp.valid = false;
 	if ( retainedLayout.valid ) {
 		retainedLayout.valid = false;
 	}
@@ -3134,6 +3164,7 @@ idConsoleLocal::InvalidateCompletionState
 ================
 */
 void idConsoleLocal::InvalidateCompletionState( void ) {
+	++completionSerial;
 	completionCount = 0;
 	completionSelection = 0;
 	completionHover = -1;
@@ -3955,6 +3986,7 @@ void idConsoleLocal::RefreshCompletionState( void ) {
 	}
 
 	completionFuzzyMode = usedFuzzyMatches;
+	++completionSerial;
 
 	if ( completionCount < 1 ) {
 		completionReplaceArgIndex = 0;
@@ -5338,6 +5370,13 @@ void idConsoleLocal::Print( const char *txt ) {
 		printHistory.ReAllocate( CON_HISTORY_RESERVE, true );
 	}
 	printHistory.Append( txt );
+	// Each Print() call starts PrintToBuffer() at C_COLOR_CONSOLE; append an
+	// explicit reset after strings containing color escapes so replaying
+	// printHistory in RebuildBufferFromHistory() never bleeds a warning's
+	// trailing color into subsequent lines.
+	if ( strchr( txt, C_COLOR_ESCAPE ) != NULL ) {
+		printHistory.Append( S_COLOR_DEFAULT );
+	}
 	if ( printHistory.Length() > CON_HISTORY_MAX_CHARS + CON_HISTORY_TRIM_SLACK ) {
 		const int drop = printHistory.Length() - CON_HISTORY_MAX_CHARS;
 		memmove( &printHistory[0], &printHistory[drop], CON_HISTORY_MAX_CHARS + 1 );
@@ -5378,7 +5417,7 @@ text; black, which cannot show on the panel, is a dark grey.
 */
 static int Con_RetainedColour( int index ) {
 	if ( index == idStr::ColorIndex( C_COLOR_CONSOLE ) ) {
-		return 0xDCD6C4;
+		return 0xDCE6F5;
 	}
 	if ( index == idStr::ColorIndex( C_COLOR_BLACK ) || index == 0 ) {
 		return 0x5C5C5C;
@@ -5507,6 +5546,7 @@ bool idConsoleLocal::RetainedPresentation( void ) {
 		retainedGui->SetInteractive( false );
 		retainedState.clear();
 		retainedLogStamp.valid = false;
+		retainedCompStamp.valid = false;
 		retainedPending = false;
 	}
 	return true;
@@ -5762,7 +5802,7 @@ void idConsoleLocal::PublishRetainedRuns( const char *prefix, const std::string 
 	retainedRunOffsets.push_back( utf8.size() );
 	for ( int j = 0; j < oq4console::RETAINED_SEGMENTS; ++j ) {
 		retainedRunScratch.clear();
-		int colour = 0xDCD6C4;
+		int colour = 0xDCE6F5;
 		if ( j < runs && static_cast<size_t>( starts[j] ) < retainedRunOffsets.size() ) {
 			const int end = j + 1 < runs ? starts[j + 1] : count;
 			const size_t from = retainedRunOffsets[starts[j]];
@@ -5960,128 +6000,184 @@ void idConsoleLocal::PublishRetained( float open, bool forced ) {
 	float popupX, popupY, popupW, popupH;
 	int first = 0, visibleCount = 0;
 	const bool popup = GetCompletionPopupGeometry( popupX, popupY, popupW, popupH, first, visibleCount );
-	PublishBool( "con.comp", popup );
-	if ( popup ) {
-		const float advance = retainedLayout.valid ? retainedLayout.logAdvance / retainedLayout.dpX : 1514.0f / 2048.0f * 13.0f;
-		const bool bar = completionCount > visibleCount;
-		const float panelW = ( retainedLayout.valid && retainedLayout.dpX > 0.0f ) ?
-			( retainedLayout.panel[2] / retainedLayout.dpX ) : 960.0f;
-		const float panelH = ( retainedLayout.valid && retainedLayout.dpY > 0.0f ) ?
-			( retainedLayout.panel[3] / retainedLayout.dpY ) : height;
-		const float availDp = panelH - 78.0f;
-		const int minFooterRows = ( completionCount == 1 ) ? 1 : 2;
-		const bool showFooter = availDp >= oq4console::CompletionCardHeight( minFooterRows, true );
+	const float panelW = ( retainedLayout.valid && retainedLayout.dpX > 0.0f ) ?
+		( retainedLayout.panel[2] / retainedLayout.dpX ) : 960.0f;
+	const float panelH = ( retainedLayout.valid && retainedLayout.dpY > 0.0f ) ?
+		( retainedLayout.panel[3] / retainedLayout.dpY ) : height;
+	const bool compUnchanged = retainedCompStamp.valid &&
+		retainedCompStamp.popup == popup &&
+		( !popup || (
+			retainedCompStamp.completionSerial == completionSerial &&
+			retainedCompStamp.logWriteSerial == logWriteSerial &&
+			retainedCompStamp.first == first &&
+			retainedCompStamp.visibleCount == visibleCount &&
+			retainedCompStamp.completionCount == completionCount &&
+			retainedCompStamp.completionSelection == completionSelection &&
+			retainedCompStamp.completionHover == completionHover &&
+			retainedCompStamp.completionPopupChars == completionPopupChars &&
+			retainedCompStamp.completionReplaceOffset == completionReplaceOffset &&
+			retainedCompStamp.prestep == prestep &&
+			retainedCompStamp.drawLen == drawLen &&
+			retainedCompStamp.completionScrollbarHover == completionScrollbarHover &&
+			retainedCompStamp.completionFuzzyMode == completionFuzzyMode &&
+			retainedCompStamp.layoutValid == retainedLayout.valid &&
+			retainedCompStamp.dpX == retainedLayout.dpX &&
+			retainedCompStamp.dpY == retainedLayout.dpY &&
+			retainedCompStamp.panelW == panelW &&
+			retainedCompStamp.panelH == panelH &&
+			retainedCompStamp.logAdvance == retainedLayout.logAdvance &&
+			retainedCompStamp.inputAdvance == retainedLayout.inputAdvance &&
+			retainedCompStamp.height == height ) );
+	if ( !compUnchanged ) {
+		PublishBool( "con.comp", popup );
+		if ( popup ) {
+			const float advance = retainedLayout.valid ? retainedLayout.logAdvance / retainedLayout.dpX : 1514.0f / 2048.0f * 13.0f;
+			const bool bar = completionCount > visibleCount;
+			const float availDp = panelH - 78.0f;
+			const int minFooterRows = ( completionCount == 1 ) ? 1 : 2;
+			const bool showFooter = availDp >= oq4console::CompletionCardHeight( minFooterRows, true );
 
-		const float metaAdvance = Max( 1.0f, advance * ( 11.5f / 13.0f ) );
-		float minCardW = 160.0f;
-		if ( showFooter ) {
+			const float metaAdvance = Max( 1.0f, advance * ( 11.5f / 13.0f ) );
+			float minCardW = 160.0f;
 			char probeMeta[MAX_EDIT_LINE];
 			char probeCount[64];
-			BuildCompletionMetadata( 72, probeMeta, sizeof( probeMeta ), probeCount, sizeof( probeCount ) );
-			if ( probeMeta[0] != '\0' ) {
-				const float metaNeededW = ( static_cast<float>( strlen( probeMeta ) ) + 2.0f ) * metaAdvance + 96.0f;
-				minCardW = idMath::ClampFloat( 280.0f, 460.0f, metaNeededW );
+			probeMeta[0] = '\0';
+			probeCount[0] = '\0';
+			if ( showFooter ) {
+				BuildCompletionMetadata( 72, probeMeta, sizeof( probeMeta ), probeCount, sizeof( probeCount ) );
+				if ( probeMeta[0] != '\0' ) {
+					const float metaNeededW = ( static_cast<float>( strlen( probeMeta ) ) + 2.0f ) * metaAdvance + 96.0f;
+					minCardW = idMath::ClampFloat( 280.0f, 460.0f, metaNeededW );
+				} else {
+					minCardW = 200.0f;
+				}
+			}
+			const float maxCardW = Max( 140.0f, panelW - 40.0f );
+			float cardW = ( Max( 16, completionPopupChars ) + 2 ) * advance + 28.0f + ( bar ? 10.0f : 0.0f );
+			cardW = idMath::ClampFloat( Min( minCardW, maxCardW ), maxCardW, cardW );
+
+			float compX = oq4console::RETAINED_COMPLETION_DEFAULT_X;
+			if ( retainedLayout.valid && retainedLayout.dpX > 0.0f ) {
+				const float inputOriginDp = ( retainedLayout.input[0] - retainedLayout.panel[0] ) / retainedLayout.dpX;
+				const int tokenCol = idMath::ClampInt( 0, drawLen, completionReplaceOffset - prestep );
+				float tokenOffsetDp = 0.0f;
+				if ( tokenCol > 0 ) {
+					std::string prefixMeasure;
+					for ( int k = 0; k < tokenCol; ++k ) {
+						Con_AppendCellUtf8( prefixMeasure, static_cast<unsigned char>( buffer[prestep + k] ) );
+					}
+					std::vector<float> inCarets;
+					if ( RetainedCarets( "con-in-measure", prefixMeasure, inCarets ) ) {
+						tokenOffsetDp = oq4console::CaretAt( inCarets.data(), static_cast<int>( inCarets.size() ), tokenCol, retainedLayout.inputAdvance ) / retainedLayout.dpX;
+					} else {
+						tokenOffsetDp = tokenCol * ( retainedLayout.inputAdvance / retainedLayout.dpX );
+					}
+				}
+				compX = inputOriginDp + tokenOffsetDp - 10.0f;
+				const float minX = 20.0f;
+				const float maxX = Max( minX, panelW - 20.0f - cardW );
+				compX = idMath::ClampFloat( minX, maxX, compX );
+			}
+
+			PublishNumber( "con.compX", compX );
+			PublishNumber( "con.compW", cardW );
+			PublishNumber( "con.compH", oq4console::CompletionCardHeight( visibleCount, showFooter ) );
+			PublishNumber( "con.compSel", static_cast<float>( completionSelection >= first && completionSelection < first + visibleCount ?
+				completionSelection - first : -1 ) );
+			PublishNumber( "con.compHover", static_cast<float>( completionHover >= 0 && completionHover < visibleCount ?
+				completionHover : -1 ) );
+
+			const int maxRowChars = Max( 8, static_cast<int>( std::floor( ( cardW - 24.0f - ( bar ? 10.0f : 0.0f ) ) / Max( 1.0f, advance ) ) ) );
+			for ( int i = 0; i < oq4console::RETAINED_COMPLETION_ROWS; ++i ) {
+				char value[MAX_EDIT_LINE];
+				char displayName[MAX_EDIT_LINE];
+				bool modified = false;
+				const char *name = i < visibleCount ? completionMatches[first + i] : "";
+				const bool hasValue = i < visibleCount && GetCompletionRowValue( name, value, sizeof( value ), &modified );
+				std::string preText, hitText, tailText, valueText;
+				if ( hasValue ) {
+					Con_AppendCleanUtf8( valueText, value );
+				}
+				if ( i < visibleCount && name[0] != '\0' ) {
+					const int valueCols = hasValue ? ( static_cast<int>( strlen( value ) ) + 2 ) : 0;
+					const int maxNameChars = Max( 4, maxRowChars - valueCols );
+					oq4completion::TruncateUtf8Ellipsis( name, maxNameChars, displayName, sizeof( displayName ) );
+					const int dispLen = static_cast<int>( strlen( displayName ) );
+					int hlStart = 0, hlLen = 0;
+					if ( oq4completion::FindMatchHighlightSpan( displayName, completionNeedle, completionFuzzyMode, hlStart, hlLen ) &&
+						hlStart >= 0 && hlLen > 0 && hlStart + hlLen <= dispLen ) {
+						Con_AppendCleanUtf8( preText, displayName, hlStart );
+						Con_AppendCleanUtf8( hitText, displayName + hlStart, hlLen );
+						Con_AppendCleanUtf8( tailText, displayName + hlStart + hlLen, dispLen - ( hlStart + hlLen ) );
+					} else {
+						Con_AppendCleanUtf8( preText, displayName, dispLen );
+					}
+				}
+				PublishString( va( "con.cm%dn", i ), preText.c_str() );
+				PublishString( va( "con.cm%dh", i ), hitText.c_str() );
+				PublishString( va( "con.cm%dt", i ), tailText.c_str() );
+				PublishString( va( "con.cm%dv", i ), valueText.c_str() );
+				PublishBool( va( "con.cm%dm", i ), modified );
+			}
+
+			PublishBool( "con.compFooter", showFooter );
+			if ( showFooter ) {
+				char metaBuf[MAX_EDIT_LINE];
+				char countBuf[64];
+				const int maxMetaChars = Max( 8, static_cast<int>( std::floor( ( cardW - 88.0f ) / metaAdvance ) ) );
+				if ( maxMetaChars == 72 ) {
+					idStr::Copynz( metaBuf, probeMeta, sizeof( metaBuf ) );
+					idStr::Copynz( countBuf, probeCount, sizeof( countBuf ) );
+				} else {
+					BuildCompletionMetadata( maxMetaChars, metaBuf, sizeof( metaBuf ), countBuf, sizeof( countBuf ) );
+				}
+				std::string metaText, countText;
+				Con_AppendCleanUtf8( metaText, metaBuf );
+				Con_AppendCleanUtf8( countText, countBuf );
+				PublishString( "con.compMeta", metaText.c_str() );
+				PublishString( "con.compCount", countText.c_str() );
 			} else {
-				minCardW = 200.0f;
+				PublishString( "con.compMeta", "" );
+				PublishString( "con.compCount", "" );
 			}
-		}
-		const float maxCardW = Max( 140.0f, panelW - 40.0f );
-		float cardW = ( Max( 16, completionPopupChars ) + 2 ) * advance + 28.0f + ( bar ? 10.0f : 0.0f );
-		cardW = idMath::ClampFloat( Min( minCardW, maxCardW ), maxCardW, cardW );
 
-		float compX = oq4console::RETAINED_COMPLETION_DEFAULT_X;
-		if ( retainedLayout.valid && retainedLayout.dpX > 0.0f ) {
-			const float inputOriginDp = ( retainedLayout.input[0] - retainedLayout.panel[0] ) / retainedLayout.dpX;
-			const int tokenCol = idMath::ClampInt( 0, drawLen, completionReplaceOffset - prestep );
-			float tokenOffsetDp = 0.0f;
-			if ( tokenCol > 0 ) {
-				std::string prefixMeasure;
-				for ( int k = 0; k < tokenCol; ++k ) {
-					Con_AppendCellUtf8( prefixMeasure, static_cast<unsigned char>( buffer[prestep + k] ) );
-				}
-				std::vector<float> inCarets;
-				if ( RetainedCarets( "con-in-measure", prefixMeasure, inCarets ) ) {
-					tokenOffsetDp = oq4console::CaretAt( inCarets.data(), static_cast<int>( inCarets.size() ), tokenCol, retainedLayout.inputAdvance ) / retainedLayout.dpX;
-				} else {
-					tokenOffsetDp = tokenCol * ( retainedLayout.inputAdvance / retainedLayout.dpX );
-				}
+			PublishBool( "con.csshown", bar );
+			if ( bar ) {
+				float top, size;
+				const int maxScroll = completionCount - visibleCount;
+				oq4console::ThumbPercent( visibleCount, completionCount, maxScroll > 0 ? static_cast<float>( first ) / maxScroll : 0.0f,
+					12.0f, top, size );
+				PublishNumber( "con.cstop", top );
+				PublishNumber( "con.cssize", size );
+				PublishNumber( "con.cshover", completionScrollbarHover );
 			}
-			compX = inputOriginDp + tokenOffsetDp - 10.0f;
-			const float minX = 20.0f;
-			const float maxX = Max( minX, panelW - 20.0f - cardW );
-			compX = idMath::ClampFloat( minX, maxX, compX );
-		}
-
-		PublishNumber( "con.compX", compX );
-		PublishNumber( "con.compW", cardW );
-		PublishNumber( "con.compH", oq4console::CompletionCardHeight( visibleCount, showFooter ) );
-		PublishNumber( "con.compSel", static_cast<float>( completionSelection >= first && completionSelection < first + visibleCount ?
-			completionSelection - first : -1 ) );
-		PublishNumber( "con.compHover", static_cast<float>( completionHover >= 0 && completionHover < visibleCount ?
-			completionHover : -1 ) );
-
-		const int maxRowChars = Max( 8, static_cast<int>( std::floor( ( cardW - 24.0f - ( bar ? 10.0f : 0.0f ) ) / Max( 1.0f, advance ) ) ) );
-		for ( int i = 0; i < oq4console::RETAINED_COMPLETION_ROWS; ++i ) {
-			char value[MAX_EDIT_LINE];
-			char displayName[MAX_EDIT_LINE];
-			bool modified = false;
-			const char *name = i < visibleCount ? completionMatches[first + i] : "";
-			const bool hasValue = i < visibleCount && GetCompletionRowValue( name, value, sizeof( value ), &modified );
-			std::string preText, hitText, tailText, valueText;
-			if ( hasValue ) {
-				Con_AppendCleanUtf8( valueText, value );
-			}
-			if ( i < visibleCount && name[0] != '\0' ) {
-				const int valueCols = hasValue ? ( static_cast<int>( strlen( value ) ) + 2 ) : 0;
-				const int maxNameChars = Max( 4, maxRowChars - valueCols );
-				oq4completion::TruncateUtf8Ellipsis( name, maxNameChars, displayName, sizeof( displayName ) );
-				const int dispLen = static_cast<int>( strlen( displayName ) );
-				int hlStart = 0, hlLen = 0;
-				if ( oq4completion::FindMatchHighlightSpan( displayName, completionNeedle, completionFuzzyMode, hlStart, hlLen ) &&
-					hlStart >= 0 && hlLen > 0 && hlStart + hlLen <= dispLen ) {
-					Con_AppendCleanUtf8( preText, displayName, hlStart );
-					Con_AppendCleanUtf8( hitText, displayName + hlStart, hlLen );
-					Con_AppendCleanUtf8( tailText, displayName + hlStart + hlLen, dispLen - ( hlStart + hlLen ) );
-				} else {
-					Con_AppendCleanUtf8( preText, displayName, dispLen );
-				}
-			}
-			PublishString( va( "con.cm%dn", i ), preText.c_str() );
-			PublishString( va( "con.cm%dh", i ), hitText.c_str() );
-			PublishString( va( "con.cm%dt", i ), tailText.c_str() );
-			PublishString( va( "con.cm%dv", i ), valueText.c_str() );
-			PublishBool( va( "con.cm%dm", i ), modified );
-		}
-
-		PublishBool( "con.compFooter", showFooter );
-		if ( showFooter ) {
-			char metaBuf[MAX_EDIT_LINE];
-			char countBuf[64];
-			const int maxMetaChars = Max( 8, static_cast<int>( std::floor( ( cardW - 88.0f ) / metaAdvance ) ) );
-			BuildCompletionMetadata( maxMetaChars, metaBuf, sizeof( metaBuf ), countBuf, sizeof( countBuf ) );
-			std::string metaText, countText;
-			Con_AppendCleanUtf8( metaText, metaBuf );
-			Con_AppendCleanUtf8( countText, countBuf );
-			PublishString( "con.compMeta", metaText.c_str() );
-			PublishString( "con.compCount", countText.c_str() );
 		} else {
-			PublishString( "con.compMeta", "" );
-			PublishString( "con.compCount", "" );
+			PublishBool( "con.compFooter", false );
+			PublishNumber( "con.compHover", -1.0f );
 		}
-
-		PublishBool( "con.csshown", bar );
-		if ( bar ) {
-			float top, size;
-			const int maxScroll = completionCount - visibleCount;
-			oq4console::ThumbPercent( visibleCount, completionCount, maxScroll > 0 ? static_cast<float>( first ) / maxScroll : 0.0f,
-				12.0f, top, size );
-			PublishNumber( "con.cstop", top );
-			PublishNumber( "con.cssize", size );
-			PublishNumber( "con.cshover", completionScrollbarHover );
-		}
-	} else {
-		PublishBool( "con.compFooter", false );
-		PublishNumber( "con.compHover", -1.0f );
+		retainedCompStamp.valid = true;
+		retainedCompStamp.popup = popup;
+		retainedCompStamp.completionSerial = completionSerial;
+		retainedCompStamp.logWriteSerial = logWriteSerial;
+		retainedCompStamp.first = first;
+		retainedCompStamp.visibleCount = visibleCount;
+		retainedCompStamp.completionCount = completionCount;
+		retainedCompStamp.completionSelection = completionSelection;
+		retainedCompStamp.completionHover = completionHover;
+		retainedCompStamp.completionPopupChars = completionPopupChars;
+		retainedCompStamp.completionReplaceOffset = completionReplaceOffset;
+		retainedCompStamp.prestep = prestep;
+		retainedCompStamp.drawLen = drawLen;
+		retainedCompStamp.completionScrollbarHover = completionScrollbarHover;
+		retainedCompStamp.completionFuzzyMode = completionFuzzyMode;
+		retainedCompStamp.layoutValid = retainedLayout.valid;
+		retainedCompStamp.dpX = retainedLayout.dpX;
+		retainedCompStamp.dpY = retainedLayout.dpY;
+		retainedCompStamp.panelW = panelW;
+		retainedCompStamp.panelH = panelH;
+		retainedCompStamp.logAdvance = retainedLayout.logAdvance;
+		retainedCompStamp.inputAdvance = retainedLayout.inputAdvance;
+		retainedCompStamp.height = height;
 	}
 #endif
 }

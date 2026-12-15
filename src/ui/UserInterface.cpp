@@ -986,18 +986,6 @@ void idUserInterfaceManagerLocal::SetAspectCorrection( bool enabled ) {
 	dc.SetAspectCorrection( enabled );
 }
 
-void idUserInterfaceManagerLocal::BeginLevelLoad() {
-	RetainedUI_PrecacheModelWorlds();
-	ClearHudPrimitives();
-	idRetainedHud::Precache();
-	int c = guis.Num();
-	for ( int i = 0; i < c; i++ ) {
-		if ( !guis[ i ]->IsMenuGui() ) {
-			guis[ i ]->ClearRefs();
-		}
-	}
-}
-
 static bool UI_IsGameplayScopedGuiPath( const char *path ) {
 	if ( path == NULL || path[ 0 ] == '\0' ) {
 		return false;
@@ -1035,6 +1023,18 @@ static bool UI_IsGameplayScopedGuiPath( const char *path ) {
 		}
 	}
 	return false;
+}
+
+void idUserInterfaceManagerLocal::BeginLevelLoad() {
+	RetainedUI_PrecacheModelWorlds();
+	ClearHudPrimitives();
+	idRetainedHud::Precache();
+	int c = guis.Num();
+	for ( int i = 0; i < c; i++ ) {
+		if ( !guis[ i ]->IsMenuGui() ) {
+			guis[ i ]->ClearRefs();
+		}
+	}
 }
 
 static void CollectMaterialGlobalGuis( idList<const idUserInterface *> &out ) {
@@ -1158,6 +1158,11 @@ void idUserInterfaceManagerLocal::ReloadGuis( bool all, bool levelLoad ) {
 	for ( int i = 0; i < reloadGuis.Num(); i++ ) {
 		idUserInterfaceManaged *gui = reloadGuis[ i ];
 		if ( guis.Find( gui ) == NULL || gui->allocationId != identities[ i ] ) {
+			continue;
+		}
+		if ( levelLoad && gui->GetRefs() == 0 && gui->IsUniqued() ) {
+			// Unreferenced unique entity GUIs from the outgoing level are never
+			// reused by FindGui and will be purged by EndLevelLoad.
 			continue;
 		}
 		if ( levelLoad && gui->KeepForLevelLoad() ) {

@@ -1334,7 +1334,6 @@ int idDeviceContext::FindFont( const char *requestedName ) {
 
 	for (int i = 0; i < c; i++) {
 		if (idStr::Icmp(name, fonts[i].name) == 0) {
-			openQ4_SetGuiSortForFont( fonts[i] );
 			return i;
 		}
 	}
@@ -1387,6 +1386,7 @@ int idDeviceContext::FindFont( const char *requestedName ) {
 
 	if ( openQ4_RegisterFontForLanguage( name, fontLang, fonts[index], fileName ) ) {
 		idStr::Copynz( fonts[index].name, name, sizeof( fonts[index].name ) );
+		openQ4_SetGuiSortForFont( fonts[index] );
 		return index;
 	} else {
 		common->Printf( "Could not register font %s [%s]\n", name, fileName.c_str() );
@@ -1477,6 +1477,7 @@ bool idDeviceContext::ReloadFonts() {
 		}
 
 		idStr::Copynz( replacement.name, logicalName, sizeof( replacement.name ) );
+		openQ4_SetGuiSortForFont( replacement );
 		fonts[i] = replacement;
 	}
 
@@ -2503,7 +2504,7 @@ void idDeviceContext::DrawMaterialUV( float x, float y, float w, float h, const 
 	if ( mat == NULL ) {
 		return;
 	}
-	SetDrawColor( color );
+	SetDrawColor( color, mat );
 	if ( w < 0.0f ) {
 		w = -w;
 		idSwap( s0, s1 );
@@ -3946,9 +3947,7 @@ bool UI_FontParity_RunSelfTest( void ) {
 
 #if defined(HUMANHEAD)
 	idStr fontAtlasLang = cvarSystem->GetCVarString( "sys_lang" );
-	if ( fontAtlasLang == "french" || fontAtlasLang == "german" || fontAtlasLang == "spanish" || fontAtlasLang == "italian" ) {
-		fontAtlasLang = "english";
-	}
+	openQ4_NormalizeFontLanguage( fontAtlasLang );
 	// These are the three bitmap families authored by retail Prey GUIs.  The
 	// exact page counts catch both a truncated .dat decode and loss of the
 	// per-glyph atlas material that Doom 3/Prey fonts require.

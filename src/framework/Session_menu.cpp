@@ -4592,10 +4592,15 @@ void idSessionLocal::SetMainMenuGuiVars( bool refreshCatalogs ) {
 	// loadable save exists; resumegame loads the newest.
 	bool hasRecentSave = false;
 	if ( !mapSpawned ) {
-		idStrList saves;
-		idList<fileTIME_T> times;
-		GetSaveGameList( saves, times );
-		hasRecentSave = saves.Num() > 0;
+		if ( refreshCatalogs ) {
+			// SetSaveGameGuiVars already refreshed loadGameList right before SetMainMenuGuiVars.
+			hasRecentSave = loadGameList.Num() > 0;
+		} else {
+			idStrList saves;
+			idList<fileTIME_T> times;
+			GetSaveGameList( saves, times );
+			hasRecentSave = saves.Num() > 0;
+		}
 	}
 	guiMainMenu->SetStateBool( "hasrecentsave", hasRecentSave );
 	// the in-game Difficulty page opens on the difficulty being played
@@ -4634,8 +4639,8 @@ void idSessionLocal::SetMainMenuGuiVars( bool refreshCatalogs ) {
 	guiMainMenu->SetStateString( "driver_prompt", "0" );
 #endif
 
-	RescanMaps();
 	if ( refreshCatalogs ) {
+		RescanMaps();
 		SetMainMenuMPModelVars( guiMainMenu );
 	}
 	// the Game Options preview shows the current custom crosshair
@@ -7402,8 +7407,8 @@ void idSessionLocal::GuiFrameEvents() {
 #ifndef ID_DEDICATED
 	if ( guiRetainedSettingsPage != NULL && guiActive == guiRetainedSettingsPage ) {
 		Session_SyncPreyOptionsVideoPreset( guiActive );
-		Session_TickPreyVideoConfirm( guiActive );
 	}
+	Session_TickPreyVideoConfirm( guiRetainedSettingsPage );
 #endif
 	PrefetchRetainedNextPages();
 	UpdateControllerNotices();
@@ -9438,8 +9443,13 @@ void idSessionLocal::BeginRetainedSubpage( idUserInterface *gui, bool deeper, re
 		PresentRetainedSubpage( deeper, subpage );
 		return;
 	}
-	gui->HandleNamedEvent( !deeper ? "subpageLeave" : settings != NULL ? settings->enter : create ? "subpageEnterCreate" :
-		join ? "subpageEnterJoin" : demos ? "subpageEnterDemos" : prefs ? "subpageEnterPreferences" : arena ? "subpageEnterArena" : "subpageEnter" );
+	const char *eventName = !deeper ? "subpageLeave" : settings != NULL ? settings->enter : create ? "subpageEnterCreate" :
+		join ? "subpageEnterJoin" : demos ? "subpageEnterDemos" : prefs ? "subpageEnterPreferences" : arena ? "subpageEnterArena" : "subpageEnter";
+	if ( !UI_RetainedNamedEventExists( gui, eventName ) ) {
+		PresentRetainedSubpage( deeper, subpage );
+		return;
+	}
+	gui->HandleNamedEvent( eventName );
 	PumpApplicationActions( gui );
 	retainedSubpageFrom = gui;
 	retainedSubpageDeeper = deeper;
@@ -9712,8 +9722,10 @@ void idSessionLocal::HandleRetainedSessionRequest( idUserInterface *gui, const c
 		return;
 	}
 	// VR SETUP's and the Virtual Reality tab's verbs (Session_vr.cpp), from
-	// whichever page carries them.
-	if ( request != NULL && gui != NULL && gui == guiActive && Session_VRRequest( gui, request ) ) {
+	// whichever page carries them (including retained home over guiMainMenu).
+	if ( request != NULL && gui != NULL &&
+			( gui == guiActive || ( gui == guiRetainedHome && guiActive == guiMainMenu ) ) &&
+			Session_VRRequest( gui, request ) ) {
 		if ( gui == guiRetainedGame ) {
 			PublishRetainedGame( gui );
 		} else if ( gui == guiRetainedSettingsPage ) {
@@ -11999,7 +12011,12 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 						cvarSystem->SetCVarString( "sys_lang", PREY_GAME_LANGUAGES[ value ] );
 						HandleMainMenuCommands( "reloadLanguage ; reloadGuis" );
 					}
+					Session_RefreshMainMenuAudioState( gui );
 					Session_PublishPreyOptionsAudio( gui );
+					Session_PublishPreyOptionsVideo( gui, false );
+					PublishRetainedControls( gui );
+					Session_PublishRetainedProfiles( gui );
+					Session_PublishRetainedStorage( gui, false );
 				}
 				return;
 			}
@@ -12057,6 +12074,7 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 					gui->State().GetInt( "applied.r_fullscreenDesktop" ) != cvarSystem->GetCVarInteger( "r_fullscreenDesktop" ) ||
 					gui->State().GetInt( "applied.r_borderless" ) != cvarSystem->GetCVarInteger( "r_borderless" ) ||
 					gui->State().GetInt( "applied.r_displayRefresh" ) != cvarSystem->GetCVarInteger( "r_displayRefresh" ) ||
+					gui->State().GetInt( "applied.r_multiScreen" ) != cvarSystem->GetCVarInteger( "r_multiScreen" ) ||
 					gui->State().GetInt( "applied.r_windowWidth" ) != cvarSystem->GetCVarInteger( "r_windowWidth" ) ||
 					gui->State().GetInt( "applied.r_windowHeight" ) != cvarSystem->GetCVarInteger( "r_windowHeight" );
 				if ( modeChanged ) {

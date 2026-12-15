@@ -272,6 +272,7 @@ public:
 	void CueFocus(const std::string& node) { if (cues.size() < 64) cues.push_back({ControlCue::Kind::Focus,node}); }
 	bool PointerHeld() const { return pointerHeld; }
 	bool CanActivate(const std::string& id) const { return !focusPending && Eligible(id); }
+	bool ControlEligible(const std::string& id) const { return Eligible(id); }
 	bool Overflowed() const { return overflowed; }
 	// Capture persistent semantics only. Restore cancels queued actions/arms and
 	// hover, preserves receiving-instance held latches, and awaits fresh bounds.

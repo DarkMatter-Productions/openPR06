@@ -184,6 +184,10 @@ struct NumberControlView::Impl {
 		Bounds localViewport,localCaret;
 		double blinkEpoch=0;
 		bool geometryReady=false,wasActive=false;
+		bool inactiveSettled=false,settledVisible=false;
+		std::string settledRawText;
+		float settledRatio=0,settledTextScale=0;
+		std::uintptr_t settledFont=0;
 	};
 	struct ColorEditorUi {
 		static constexpr int kActionCount = 5;
@@ -1161,9 +1165,30 @@ bool NumberControlView::Paint(const Interaction& interaction,float ratio,double 
 		if (edit) rawText=Presented(*edit);
 		else if (spec.textField) {
 			rawText=std::get<std::string>(view->accepted);
-			if (rawText.size()>spec.maxBytes) { fail(); continue; }
+			if (rawText.size()>spec.maxBytes) { entry.inactiveSettled=false; fail(); continue; }
 		}
-		else if (!FormatTextNumber(std::get<double>(view->accepted),{spec.minimum,spec.maximum,spec.exponent,spec.integer,spec.decimals},rawText,error)) { fail(); continue; }
+		else if (!FormatTextNumber(std::get<double>(view->accepted),{spec.minimum,spec.maximum,spec.exponent,spec.integer,spec.decimals},rawText,error)) { entry.inactiveSettled=false; fail(); continue; }
+		if (!active && !edit && !view->rejected) {
+			auto* vpEl = impl->Element(spec.viewport);
+			auto* textEl = impl->Element(spec.text);
+			const auto vpSize = vpEl ? vpEl->GetBox().GetSize(Rml::BoxArea::Content) : Rml::Vector2f{};
+			const bool visible = textEl && vpEl && textEl->IsVisible(true) &&
+				std::isfinite(vpSize.x) && std::isfinite(vpSize.y) && vpSize.x > 0 && vpSize.y > 0;
+			std::uintptr_t currentFont = 0;
+			if (visible && spec.colorEscapes && textEl->GetNumChildren() == 1 && textEl->GetChild(0)->GetTagName() == "#text") {
+				currentFont = static_cast<Rml::ElementText*>(textEl->GetChild(0))->GetFontFaceHandle();
+			}
+			if (entry.inactiveSettled && !entry.wasActive &&
+				entry.settledVisible == visible &&
+				entry.settledRawText == rawText &&
+				Same(entry.settledRatio, ratio) &&
+				Same(entry.settledTextScale, textScale) &&
+				(!spec.colorEscapes || entry.settledFont == currentFont)) {
+				continue;
+			}
+		} else {
+			entry.inactiveSettled = false;
+		}
 		// A masked field presents its mask; a colorEscapes field hides caret escapes
 		// and renders colored glyphs directly over the exact measured visible run.
 		const std::size_t plainSize=rawText.size();
@@ -1221,12 +1246,21 @@ bool NumberControlView::Paint(const Interaction& interaction,float ratio,double 
 		}
 		changed|=impl->Text(spec.validation,message); changed|=impl->Display(spec.validation,invalid);
 		const bool textChanged=impl->Text(spec.text,text); changed|=textChanged;
-		if (textChanged) { fail(); continue; } // Actual formatted line position follows layout.
+		if (textChanged) { entry.inactiveSettled=false; fail(); continue; } // Actual formatted line position follows layout.
 		auto* viewport=impl->Element(spec.viewport); auto* parent=impl->Element(spec.text);
 		const auto viewportSize=viewport->GetBox().GetSize(Rml::BoxArea::Content);
 		if (!parent->IsVisible(true) || !std::isfinite(viewportSize.x) || !std::isfinite(viewportSize.y) || viewportSize.x<=0 || viewportSize.y<=0) {
 			if (spec.colorEscapes) if (auto* vec = dynamic_cast<VectorElement*>(parent)) vec->ClearColoredTextRun();
-			fail(); continue;
+			fail();
+			if (!active && !edit && !view->rejected) {
+				entry.inactiveSettled = true;
+				entry.settledVisible = false;
+				entry.settledRawText = rawText;
+				entry.settledRatio = ratio;
+				entry.settledTextScale = textScale;
+				entry.settledFont = 0;
+			}
+			continue;
 		}
 		const float baseLeft=impl->Length(spec.text,"left",ratio,viewport->GetBox().GetSize(Rml::BoxArea::Padding).x,0);
 		Rml::ElementText* ink=nullptr;
@@ -1249,16 +1283,32 @@ bool NumberControlView::Paint(const Interaction& interaction,float ratio,double 
 		};
 		if (!active) {
 			entry.scroll=0; changed|=impl->Property(spec.text,"left",Pixels(baseLeft));
+			std::uintptr_t paintedFont = 0;
+			bool colorReady = !spec.colorEscapes;
 			if (spec.colorEscapes) {
 				if (!text.empty() && ink && ink->GetLines().size()==1 && ink->GetLines()[0].text==text) {
 					const auto font = ink->GetFontFaceHandle();
+					paintedFont = font;
 					const auto measured = font ? impl->query(font, text, ink->GetComputedValues().letter_spacing()) : nullptr;
 					updateColoredTextInk(measured);
+					colorReady = (measured != nullptr);
 				} else {
 					updateColoredTextInk(nullptr);
+					colorReady = text.empty();
 				}
 			}
-			fail(); continue;
+			fail();
+			if (!edit && !view->rejected && colorReady) {
+				entry.inactiveSettled = true;
+				entry.settledVisible = true;
+				entry.settledRawText = rawText;
+				entry.settledRatio = ratio;
+				entry.settledTextScale = textScale;
+				entry.settledFont = paintedFont;
+			} else {
+				entry.inactiveSettled = false;
+			}
+			continue;
 		}
 		if (!text.empty() && (!ink || ink->GetLines().size()!=1 || ink->GetLines()[0].text!=text)) { fail(); continue; }
 		auto* typography=ink ? static_cast<Rml::Element*>(ink) : parent;
