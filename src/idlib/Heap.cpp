@@ -101,10 +101,6 @@ void local_free(void *ptr)
 	#endif
 #endif
 
-// UINT_MAX for HeapSizeToDword: precompiled.h does not bring <climits> in on
-// every platform (GCC on Linux has no other path to it here).
-#include <climits>
-
 /*
 ==================
 local_msize
@@ -695,9 +691,12 @@ HeapSizeToDword
 ================
 */
 static dword HeapSizeToDword( size_t allocationSize ) {
-	if ( allocationSize > static_cast<size_t>( UINT_MAX ) ) {
+	// Not UINT_MAX: idlib/math/Math.h undefines INT_MAX for idMath::INT_MAX,
+	// and glibc's <limits.h> spells UINT_MAX as (INT_MAX * 2U + 1U).
+	const dword dwordMax = static_cast<dword>( ~static_cast<dword>( 0 ) );
+	if ( allocationSize > static_cast<size_t>( dwordMax ) ) {
 		idLib::Error( "idHeap::Msize: allocation exceeds the supported dword range" );
-		return UINT_MAX;
+		return dwordMax;
 	}
 
 	return static_cast<dword>( allocationSize );
