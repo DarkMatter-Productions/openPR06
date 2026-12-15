@@ -28,11 +28,11 @@ static const int SYS_SPLASH_STRIP_TOP = 364;
 static const int SYS_SPLASH_STRIP_HEIGHT = SYS_SPLASH_FRAME_REF_HEIGHT - SYS_SPLASH_STRIP_TOP;
 
 // Name and version label (ENGINE_VERSION) in the bottom-right corner, sitting
-// cleanly above the scroller strip in a cool slate matched to the stone hawk.
+// cleanly above the scroller strip in cool steel-cyan over the cosmic backdrop.
 static const int SYS_SPLASH_LABEL_RIGHT = 504;
 static const int SYS_SPLASH_LABEL_BOTTOM = 360;
 static const int SYS_SPLASH_LABEL_HEIGHT = 12;	// Windows font cell height
-static const unsigned char SYS_SPLASH_LABEL_RGB[3] = { 54, 72, 84 };
+static const unsigned char SYS_SPLASH_LABEL_RGB[3] = { 154, 198, 218 };
 
 static inline float Sys_SplashClamp01( float v ) {
 	return v < 0.0f ? 0.0f : ( v > 1.0f ? 1.0f : v );
@@ -248,22 +248,21 @@ static inline void Sys_SplashCompositeStrip(
 			float a = 0.0f;
 
 			if ( inSpill ) {
-				// Soft teal reflection glazed onto the bright stone above the rail
+				// Luminous teal aura blooming upward onto the dark cosmic backdrop
 				const float beamSpill =
-					Sys_SplashClamp01( mainEnergy * 0.85f + headSpark * 0.95f + echoEnergy * 0.45f + moteEnergy * 0.25f );
+					Sys_SplashClamp01( mainEnergy * 0.90f + headSpark * 1.00f + echoEnergy * 0.50f + moteEnergy * 0.30f );
 				const float halo = beamSpill * spillFalloff;
 				if ( halo > 0.002f ) {
-					// Rich saturated Prey teal glaze so it reads crisply on bright parchment
-					const float hot = Sys_SplashClamp01( headSpark * 0.75f + superpose );
-					r = 12.0f + 56.0f * hot;
-					g = 172.0f + 64.0f * hot;
-					b = 186.0f + 62.0f * hot;
-					a = ( 0.03f * spillFalloff * ambientBreath + 0.34f * halo ) * fadeIn;
+					const float hot = Sys_SplashClamp01( headSpark * 0.78f + superpose );
+					r = 22.0f + 98.0f * hot;
+					g = 192.0f + 58.0f * hot;
+					b = 208.0f + 46.0f * hot;
+					a = ( 0.03f * spillFalloff * ambientBreath + 0.42f * halo ) * fadeIn;
 				} else {
-					a = 0.025f * spillFalloff * ambientBreath * fadeIn;
-					r = 16.0f;
-					g = 110.0f;
-					b = 124.0f;
+					a = 0.03f * spillFalloff * ambientBreath * fadeIn;
+					r = 14.0f;
+					g = 124.0f;
+					b = 140.0f;
 				}
 			} else if ( inRail ) {
 				// Crisp 1 px top steel-teal conduit rail that lights up over the beam
