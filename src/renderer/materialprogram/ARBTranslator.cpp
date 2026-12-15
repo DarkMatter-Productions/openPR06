@@ -1323,6 +1323,7 @@ bool TranslateARB(const ARBTranslateRequest &request, ARBTranslation &result) {
     result.cubeTextureMask = hasFragment ? fragment.cubeMask : 0;
 
     CompileRequest &compile = result.request;
+    compile.translatedFromARB = true;
     compile.vertexName = hasVertex ? request.vertexName : request.fragmentName + " (fixed-function vertex)";
     compile.fragmentName = hasFragment ? request.fragmentName : request.vertexName + " (fixed-function fragment)";
     compile.vertexSource = VertexShader(hasVertex ? &vertex : nullptr, result.parameters,

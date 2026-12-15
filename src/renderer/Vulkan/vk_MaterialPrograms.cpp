@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 extern idCVar r_shadowMapProgramReceivers;
@@ -67,6 +68,9 @@ std::vector<std::unique_ptr<Program>> programs;
 // re-read on every draw.
 std::unordered_map<std::string, int> currentPrograms;
 std::unordered_map<std::string, uint64_t> rejectedKeys;
+// Keys that failed during precacheOnly; remembered until reload/shutdown so
+// level precache does not re-read and re-compile failing shaders per material.
+std::unordered_set<std::string> failedPrecacheKeys;
 // Fast 1-entry last-hit cache for back-to-back ARBParameters() + BindARB() pairs.
 struct LastARBHit {
     const char *vertexFile = NULL;
@@ -323,6 +327,7 @@ Program *Find( const newShaderStage_t *stage, bool precacheOnly = false ) {
     }
     auto found = currentPrograms.find( key );
     if ( found != currentPrograms.end() ) { return programs[found->second].get(); }
+    if ( precacheOnly && failedPrecacheKeys.count( key ) != 0 ) { return NULL; }
     if ( RecentlyRejected( key ) ) { return NULL; }
     oq4material::CompileRequest request;
     std::string vertex, fragment;
@@ -331,6 +336,7 @@ Program *Find( const newShaderStage_t *stage, bool precacheOnly = false ) {
     const bool sourcePairFound = R_FindGLSLSourcePair( stage->glslProgramName, vertexPath, fragmentPath,
         vertex, fragment, &vertexBytes, &fragmentBytes );
     if ( precacheOnly && !sourcePairFound ) {
+        if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
         return NULL;
     }
     if ( sourcePairFound ) {
@@ -349,7 +355,10 @@ Program *Find( const newShaderStage_t *stage, bool precacheOnly = false ) {
         Program &old = *programs[i];
         if ( old.key == key && old.sourcePairFound == sourcePairFound
             && old.vertexSource == request.vertexSource && old.fragmentSource == request.fragmentSource ) {
-            if ( precacheOnly && !old.valid ) { return NULL; }
+            if ( precacheOnly && !old.valid ) {
+                if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
+                return NULL;
+            }
             currentPrograms[key] = static_cast<int>( i );
             if ( !old.valid ) { common->Warning( "Vulkan authored GLSL '%s': %s", old.name.c_str(), old.compiled.diagnostic.c_str() ); }
             return &old;
@@ -378,6 +387,7 @@ Program *Find( const newShaderStage_t *stage, bool precacheOnly = false ) {
         } else { program->compiled.diagnostic = "material compiler storage exhausted"; }
     } else { program->compiled.diagnostic = "could not find a complete vertex/fragment source pair"; }
     if ( precacheOnly && !program->valid ) {
+        if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
         return NULL;
     }
     program->bytes = StorageBytes( *program );
@@ -436,6 +446,7 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
         }
         return hit;
     }
+    if ( precacheOnly && failedPrecacheKeys.count( key ) != 0 ) { return NULL; }
     if ( RecentlyRejected( key ) ) { return NULL; }
     const std::string vertexName( vertexCStr );
     const std::string fragmentName( fragmentCStr );
@@ -447,6 +458,7 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
     const bool fragmentRead = ReadARBSource( fragmentFile, request.fragmentSource );
     const bool sourcesFound = vertexRead && fragmentRead;
     if ( precacheOnly && !sourcesFound ) {
+        if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
         return NULL;
     }
     // Reuse precedes the capacity check, as for authored GLSL.
@@ -455,7 +467,10 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
         Program &old = *programs[i];
         if ( old.key == key && old.sourcePairFound == sourcesFound
             && old.vertexSource == request.vertexSource && old.fragmentSource == request.fragmentSource ) {
-            if ( precacheOnly && !old.valid ) { return NULL; }
+            if ( precacheOnly && !old.valid ) {
+                if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
+                return NULL;
+            }
             currentPrograms[key] = static_cast<int>( i );
             if ( !old.valid ) { common->Warning( "Vulkan authored ARB '%s': %s", old.name.c_str(), old.compiled.diagnostic.c_str() ); }
             return &old;
@@ -488,6 +503,7 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
         }
     }
     if ( precacheOnly && !program->valid ) {
+        if ( failedPrecacheKeys.size() < MaxProgramNames ) { failedPrecacheKeys.insert( key ); }
         return NULL;
     }
     program->bytes = StorageBytes( *program );
@@ -775,6 +791,7 @@ void VK_MaterialPrograms_Reload() {
     R_RenderThread_Sync( "material program reload" );
     currentPrograms.clear();
     rejectedKeys.clear();
+    failedPrecacheKeys.clear();
     lastARBHit = {};
     {
         std::lock_guard<std::mutex> lock( arbTranslatableMutex );
@@ -1190,7 +1207,7 @@ void VK_MaterialPrograms_Shutdown() {
     if ( uniformLayout != VK_NULL_HANDLE ) { vkDestroyDescriptorSetLayout( vkCtx.device, uniformLayout, NULL ); }
     if ( textureLayout != VK_NULL_HANDLE ) { vkDestroyDescriptorSetLayout( vkCtx.device, textureLayout, NULL ); }
     pipelineLayout = VK_NULL_HANDLE; uniformLayout = textureLayout = VK_NULL_HANDLE;
-    programs.clear(); currentPrograms.clear(); rejectedKeys.clear(); lastARBHit = {};
+    programs.clear(); currentPrograms.clear(); rejectedKeys.clear(); failedPrecacheKeys.clear(); lastARBHit = {};
     {
         std::lock_guard<std::mutex> lock( arbTranslatableMutex );
         arbTranslatable.clear();

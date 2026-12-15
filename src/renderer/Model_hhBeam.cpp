@@ -83,6 +83,7 @@ idRenderModel *hhRenderModelBeam::InstantiateDynamicModel( const renderEntity_s 
 		}
 	}
 
+	const bool reusedSnapshot = ( staticModel != NULL );
 	if ( staticModel == NULL ) {
 		delete cachedModel;
 		staticModel = new idRenderModelStatic;
@@ -150,15 +151,29 @@ idRenderModel *hhRenderModelBeam::InstantiateDynamicModel( const renderEntity_s 
 	int surfaceIndex = 0;
 	for ( int beamIndex = 0; beamIndex < declBeam->numBeams; ++beamIndex ) {
 		modelSurface_t *surf = const_cast<modelSurface_t *>( staticModel->Surface( surfaceIndex++ ) );
+		if ( reusedSnapshot ) {
+			R_TemporalPresentation_CapturePreviousPositions( surf->geometry );
+		}
 		UpdateSurface( renderEntity, view, beamIndex, &renderEntity->beamNodes[beamIndex], surf );
 		R_FreeStaticTriSurfVertexCaches( surf->geometry );
+		surf->geometry->deformedFrame = tr.frameCount;
+		surf->geometry->tangentsCalculated = false;
+		surf->geometry->facePlanesCalculated = false;
+		R_TemporalPresentation_MarkPositionsDrawn( surf->geometry );
 	}
 	for ( int beamIndex = 0; beamIndex < declBeam->numBeams; ++beamIndex ) {
 		for ( int endpoint = 0; endpoint < 2; ++endpoint ) {
 			if ( declBeam->quadShader[beamIndex][endpoint] != NULL ) {
 				modelSurface_t *surf = const_cast<modelSurface_t *>( staticModel->Surface( surfaceIndex++ ) );
+				if ( reusedSnapshot ) {
+					R_TemporalPresentation_CapturePreviousPositions( surf->geometry );
+				}
 				UpdateQuadSurface( renderEntity, view, beamIndex, endpoint, &renderEntity->beamNodes[beamIndex], surf );
 				R_FreeStaticTriSurfVertexCaches( surf->geometry );
+				surf->geometry->deformedFrame = tr.frameCount;
+				surf->geometry->tangentsCalculated = false;
+				surf->geometry->facePlanesCalculated = false;
+				R_TemporalPresentation_MarkPositionsDrawn( surf->geometry );
 			}
 		}
 	}

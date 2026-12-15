@@ -301,7 +301,7 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	}
 
 	if ( r_deformedFrameTempCache.GetBool()
-		&& tri->deformedSurface
+		&& tri->deformedFrame > 0
 		&& tri->deformedFrame == tr.frameCount
 		&& !tri->gpuSkinningDeferred
 		&& !R_RenderThread_FrontEndMayOverlap()

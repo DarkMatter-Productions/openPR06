@@ -9590,6 +9590,51 @@ static void RB_FreeBuiltinMaterialGLSLPrograms() {
 	for ( newShaderStage_t *stage : stages ) { RB_FreeGLSLProgram( stage ); }
 }
 
+void RB_PrecachePostProcessPrograms( void ) {
+	if ( !glConfig.isInitialized || !glConfig.GLSLProgramAvailable || r_skipPostProcess.GetBool() ) {
+		return;
+	}
+	if ( r_ssao.GetBool() ) {
+		RB_InitSSAOStage();
+		R_ValidateGLSLProgram( &rbSSAOStage );
+		common->LoadingCheckpoint();
+	}
+	const bool bloomActive = r_bloom.GetBool() && r_bloomIntensity.GetFloat() > 0.0001f;
+	if ( r_hdrToneMap.GetBool() || bloomActive ) {
+		RB_InitBloomStages();
+		R_ValidateGLSLProgram( &rbBloomCompositeStage );
+		common->LoadingCheckpoint();
+		if ( bloomActive ) {
+			R_ValidateGLSLProgram( &rbBloomExtractStage );
+			R_ValidateGLSLProgram( &rbBloomDownsampleStage );
+			R_ValidateGLSLProgram( &rbBloomBlurStage );
+			common->LoadingCheckpoint();
+		}
+		if ( r_hdrAutoExposure.GetBool() && r_hdrToneMap.GetBool() ) {
+			R_ValidateGLSLProgram( &rbHDRLuminanceStage );
+			common->LoadingCheckpoint();
+		}
+	}
+	if ( r_postAA.GetInteger() >= 1 && r_postAA.GetInteger() <= 4 ) {
+		static const char *const smaaMaterials[3] = {
+			"postprocess/smaa_edge", "postprocess/smaa_weights", "postprocess/smaa_blend"
+		};
+		for ( int i = 0; i < 3; ++i ) {
+			const idMaterial *mat = declManager->FindMaterial( smaaMaterials[i], false );
+			if ( mat == NULL ) {
+				continue;
+			}
+			for ( int s = 0; s < mat->GetNumStages(); ++s ) {
+				newShaderStage_t *newStage = mat->GetStage( s )->newStage;
+				if ( newStage != NULL && newStage->glslProgram ) {
+					R_ValidateGLSLProgram( newStage );
+				}
+			}
+		}
+		common->LoadingCheckpoint();
+	}
+}
+
 void R_ReloadGLSLPrograms_f( const idCmdArgs &args ) {
 	(void)args;
 	int count = 0;
@@ -13935,9 +13980,12 @@ static void RB_GlowReduceImage( idImage *&image, int width, int height, int targ
 		height = height > targetHeight * 2 ? ( height + 1 ) / 2 : targetHeight;
 		idImage *stepImage = image;
 		if ( step < 8 ) {
+			const bool hdrSceneTarget = backEnd.renderTexture != NULL
+				&& backEnd.renderTexture->GetColorImage( 0 ) != NULL
+				&& backEnd.renderTexture->GetColorImage( 0 )->GetOpts().format == FMT_RGBA16F;
 			idImageOpts opts;
 			opts.textureType = TT_2D;
-			opts.format = FMT_RGBA8;
+			opts.format = hdrSceneTarget ? FMT_RGBA16F : FMT_RGBA8;
 			opts.width = width;
 			opts.height = height;
 			opts.numLevels = 1;

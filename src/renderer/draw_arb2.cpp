@@ -20802,6 +20802,8 @@ void R_PrecacheLevelMaterialPrograms( void ) {
 			}
 		}
 	}
+	extern void RB_PrecachePostProcessPrograms( void );
+	RB_PrecachePostProcessPrograms();
 	R_GLProgramAsyncCompile_End();
 }
 

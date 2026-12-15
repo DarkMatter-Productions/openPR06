@@ -2222,7 +2222,10 @@ static void VK_RT_ExtractGBufMaterial( const drawSurf_t *ds, const idMaterial *m
 			isLiveScreen = true;
 		} else if ( st->texture.cinematic != NULL ) {
 			if ( stageImg == NULL ) {
-				stageImg = globalImages->cinematicImage;
+				stageImg = VK_Exec_CinematicPoolImage( st->texture.cinematic );
+				if ( stageImg == NULL ) {
+					stageImg = globalImages->cinematicImage;
+				}
 			}
 			isLiveScreen = ( stageImg != NULL );
 		}

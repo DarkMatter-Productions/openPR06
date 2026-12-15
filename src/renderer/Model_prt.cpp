@@ -148,7 +148,6 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			surf->geometry = R_AllocStaticTriSurf();
 			R_AllocStaticTriSurfVerts( surf->geometry, geometryCounts.numVerts );
 			R_AllocStaticTriSurfIndexes( surf->geometry, geometryCounts.numIndexes );
-			R_AllocStaticTriSurfPlanes( surf->geometry, geometryCounts.numIndexes );
 		}
 		// A declaration reload can change a stage's material without changing its
 		// geometry requirements, so cached surfaces must refresh the shader too.
@@ -195,6 +194,7 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			indexes[ numIndexes + 5 ] = i + 1;
 			numIndexes += 6;
 		}
+		surf->geometry->deformedFrame = tr.frameCount;
 		surf->geometry->tangentsCalculated = false;
 		surf->geometry->facePlanesCalculated = false;
 		surf->geometry->numVerts = numVerts;
@@ -245,7 +245,7 @@ int idRenderModelPrt::Memory() const {
 	if ( particleSystem != NULL ) {
 		total += sizeof( *particleSystem );
 		for ( int i = 0; i < particleSystem->stages.Num(); ++i ) {
-			total += sizeof( particleSystem->stages[i] );
+			total += sizeof( *particleSystem->stages[i] );
 		}
 	}
 	return total;

@@ -87,6 +87,11 @@ struct Process {
     ~Process() { if (initialized) { glslang::FinalizeProcess(); } }
 };
 
+Process &CompilerProcess() {
+    static Process process;
+    return process;
+}
+
 struct Token {
     std::string text;
     size_t begin;
@@ -778,6 +783,10 @@ bool CompilePair(const std::string &vertex, const std::string &fragment, const C
 
 } // namespace
 
+bool WarmupGLSLCompiler() {
+    return CompilerProcess().initialized;
+}
+
 bool CompileGLSL(const CompileRequest &request, CompileResult &result) {
     result = {};
     for (const std::string *source : {&request.vertexSource, &request.fragmentSource}) {
@@ -802,15 +811,23 @@ bool CompileGLSL(const CompileRequest &request, CompileResult &result) {
             return false;
         }
     }
-    static Process process;
+    Process &process = CompilerProcess();
     std::lock_guard<std::mutex> lock(process.mutex);
     if (!process.initialized) { result.diagnostic = "glslang process initialization failed"; return false; }
-    // Validate the original language before making uniforms writable globals.
-    // Otherwise, illegal writes to an authored uniform could become valid code.
-    if (!CompilePair(request.vertexSource, request.fragmentSource, request, false, result)) { return false; }
     std::string vertex, fragment;
-    if (!Preprocess(EShLangVertex, request.vertexSource, request.vertexName, vertex, result.diagnostic) ||
-        !Preprocess(EShLangFragment, request.fragmentSource, request.fragmentName, fragment, result.diagnostic)) { return false; }
+    if (request.translatedFromARB) {
+        // ARBTranslator emits clean, comment-free, macro-free GLSL 1.20 with
+        // read-only vec4 uniforms, so skip the redundant GLSL 1.10 pre-compile
+        // and preprocessing passes and validate once on the Vulkan 450 pair.
+        vertex = request.vertexSource;
+        fragment = request.fragmentSource;
+    } else {
+        // Validate the original language before making uniforms writable globals.
+        // Otherwise, illegal writes to an authored uniform could become valid code.
+        if (!CompilePair(request.vertexSource, request.fragmentSource, request, false, result)) { return false; }
+        if (!Preprocess(EShLangVertex, request.vertexSource, request.vertexName, vertex, result.diagnostic) ||
+            !Preprocess(EShLangFragment, request.fragmentSource, request.fragmentName, fragment, result.diagnostic)) { return false; }
+    }
     std::set<std::string> builtins;
     for (const auto *source : {&vertex, &fragment}) {
         for (const Token &token : Tokens(*source)) { builtins.insert(token.text); }

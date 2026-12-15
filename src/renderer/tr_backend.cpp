@@ -1376,13 +1376,14 @@ static void RB_ResolveMSAA(const void* data) {
 	}
 
 	// Reading the error flag is a state query: a driver that queues its commands
-	// for a worker thread has to draw the whole scene before it can answer. It
-	// is read here where the answer is used: before a depth resolve, whose own
-	// check must not find an older error, and while errors are being reported.
-	// Otherwise whatever is pending is found at the end of the frame
-	// (idRenderSystemLocal::EndFrame).
+	// for a worker thread has to draw the whole scene before it can answer. Probe
+	// depth-resolve support once per GL context generation when r_ignoreGLErrors
+	// is enabled instead of flushing the GL pipeline twice every frame.
+	static int probedDepthResolveGeneration = -1;
+	static bool probedDepthResolveSupported = true;
+	const bool probeDepthResolve = cmd->resolveDepth && ( probedDepthResolveGeneration != tr.glContextGeneration );
 #if defined( OPENQ4_RENDERER_GL_MODULE )
-	const bool readErrorFlag = cmd->resolveDepth || !r_ignoreGLErrors.GetBool() || r_glStateQueries.GetInteger() == 0;
+	const bool readErrorFlag = probeDepthResolve || !r_ignoreGLErrors.GetBool() || r_glStateQueries.GetInteger() == 0;
 #else
 	const bool readErrorFlag = true;
 #endif
@@ -1392,23 +1393,32 @@ static void RB_ResolveMSAA(const void* data) {
 
 	// Resolve the depth buffer only when explicitly requested.
 	if ( cmd->resolveDepth ) {
-		glReadBuffer( GL_NONE );
-		glDrawBuffer( GL_NONE );
-		glBlitFramebuffer( 0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST );
+		if ( probeDepthResolve || probedDepthResolveSupported || !r_ignoreGLErrors.GetBool() ) {
+			glReadBuffer( GL_NONE );
+			glDrawBuffer( GL_NONE );
+			glBlitFramebuffer( 0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST );
 
-		const GLenum depthResolveError = glGetError();
-		if ( depthResolveError == GL_NO_ERROR ) {
-			RB_StampTemporalDepthResolved( cmd->destRenderTexture,
-				cmd->frameNumber, cmd->historyGeneration );
-		} else {
-			static int lastDepthResolveWarningGeneration = -1;
-			if ( lastDepthResolveWarningGeneration != tr.glContextGeneration ) {
-				common->Warning(
-					"RB_ResolveMSAA: depth resolve failed with GL error 0x%04x; temporal presentation will use spatial reconstruction",
-					static_cast<unsigned int>( depthResolveError ) );
-				lastDepthResolveWarningGeneration = tr.glContextGeneration;
+			if ( readErrorFlag ) {
+				const GLenum depthResolveError = glGetError();
+				probedDepthResolveGeneration = tr.glContextGeneration;
+				probedDepthResolveSupported = ( depthResolveError == GL_NO_ERROR );
+				if ( probedDepthResolveSupported ) {
+					RB_StampTemporalDepthResolved( cmd->destRenderTexture,
+						cmd->frameNumber, cmd->historyGeneration );
+				} else {
+					static int lastDepthResolveWarningGeneration = -1;
+					if ( lastDepthResolveWarningGeneration != tr.glContextGeneration ) {
+						common->Warning(
+							"RB_ResolveMSAA: depth resolve failed with GL error 0x%04x; temporal presentation will use spatial reconstruction",
+							static_cast<unsigned int>( depthResolveError ) );
+						lastDepthResolveWarningGeneration = tr.glContextGeneration;
+					}
+					GL_CheckErrors();
+				}
+			} else {
+				RB_StampTemporalDepthResolved( cmd->destRenderTexture,
+					cmd->frameNumber, cmd->historyGeneration );
 			}
-			GL_CheckErrors();
 		}
 	}
 

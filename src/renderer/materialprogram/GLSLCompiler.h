@@ -77,6 +77,9 @@ struct CompileRequest {
     std::vector<Binding> parameters;
     std::vector<Binding> arrayParameters;
     std::vector<Binding> textures;
+    // Set by TranslateARB when the GLSL 1.20 input was synthesized by the
+    // trusted ARB translator (no comments, macros, or authored uniform writes).
+    bool translatedFromARB = false;
 };
 
 struct CompileResult {
@@ -92,6 +95,10 @@ struct CompileResult {
     uint32_t arrayParameterMask = 0;   // vec4[<=16] shaderParm slots
     uint32_t vertexInputMask = 0;
 };
+
+// Performs the one-time glslang process initialization. Thread-safe; may be
+// called from a background startup worker to hide initialization latency.
+bool WarmupGLSLCompiler();
 
 // Compiles a compatibility GLSL 1.10/1.20 pair with named scalar/vector
 // parameters and 2D, cube, 3D and 2D array textures. Does not read files, invoke an SDK, create

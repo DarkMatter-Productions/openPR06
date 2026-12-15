@@ -2470,6 +2470,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 				continue;
 			}
 			// Profile graphs use the same dynamic sound-window path as sound maps.
+			delete ts->cinematic;
 			ts->cinematic = new idSndWindow();
 			ts->cinematic->InitFromFile( token.c_str(), true );
 			continue;

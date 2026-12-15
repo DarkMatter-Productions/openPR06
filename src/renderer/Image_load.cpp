@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "tr_local.h"
+#include "GLStateCache.h"
 #include "RendererResourceSettings.h"
 #include "../imagetools/LegacyScopeMask.h"
 #include "OpenGL/FramebufferSamples.h"
@@ -3080,6 +3081,9 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 					srcColor->GetDeviceHandle(),
 					srcColor->GetOpts().numMSAASamples,
 					x, y, sourceWidth, sourceHeight, imageWidth, imageHeight );
+				if ( resolvedHDR ) {
+					R_GLStateCache_InvalidateAll( "HDR MSAA copy resolve" );
+				}
 			}
 		}
 #endif

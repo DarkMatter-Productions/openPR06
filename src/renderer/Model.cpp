@@ -1980,6 +1980,9 @@ idRenderModel *idRenderModelStatic::InstantiateDynamicModel( const struct render
 		srfTriangles_t *tri = surf->geometry;
 		if ( tri != NULL && tri->numVerts == sourceTri->numVerts && tri->numIndexes == sourceTri->numIndexes ) {
 			R_FreeStaticTriSurfVertexCaches( tri );
+			if ( tri->verts != NULL ) {
+				R_TemporalPresentation_CapturePreviousPositions( tri );
+			}
 		} else {
 			R_FreeStaticTriSurf( tri );
 			tri = R_AllocStaticTriSurf();
@@ -2013,6 +2016,7 @@ idRenderModel *idRenderModelStatic::InstantiateDynamicModel( const struct render
 		}
 
 		R_BoundTriSurf( tri );
+		R_TemporalPresentation_MarkPositionsDrawn( tri );
 		if ( !r_useDeferredTangents.GetBool() ) {
 			R_DeriveTangents( tri );
 		}

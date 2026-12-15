@@ -6083,6 +6083,9 @@ static void VK_GuiExecutor_StartAsyncPipelineWarmup( void ) {
 	vkAsyncPipelineWarmup.ready.store( false );
 	vkAsyncPipelineWarmup.running.store( true );
 	vkAsyncPipelineWarmup.worker = std::thread( [snap]() {
+		// Initialize glslang on this startup worker thread so its ~650-840 ms
+		// one-time process setup finishes in the background before level load.
+		oq4material::WarmupGLSLCompiler();
 		const auto t0 = std::chrono::steady_clock::now();
 		VkPipelineCacheCreateInfo pcci = {};
 		pcci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
@@ -11046,19 +11049,18 @@ bool VK_GuiExecutor_ReadPixels( int x, int y, int width, int height, void *pixel
 		if ( vkCtx.presentationBlocked ) {
 			return false;
 		}
-		VK_Device_FlushDeferredDestroys( submittedSlot );
-		VK_ShadowMap_BeginFrame();
-		// Compacted/evicted static BLASes in deferredAS[submittedSlot] or deferred pass
-		// images/buffers may still be referenced by the peer in-flight slot even after
-		// r_rayTracing was toggled back to 0; drain the queue before flushing them.
-		if ( ( VK_RayTracing_ActiveMode() > 0 || VK_RayTracing_HasPendingRetirements() )
-				&& vkCtx.graphicsQueue != VK_NULL_HANDLE ) {
+		// Drain the graphics queue before flushing deferred destroys, resetting
+		// shadow-map pools, retiring RT resources, or freeing descriptor sets:
+		// the peer in-flight slot may still reference resources queued here.
+		if ( vkCtx.graphicsQueue != VK_NULL_HANDLE ) {
 			const VkResult drained = vkQueueWaitIdle( vkCtx.graphicsQueue );
 			if ( drained != VK_SUCCESS ) {
-				VK_Device_BlockPresentation( RDP_WAIT_FAILED, drained, "readback ray tracing retirement wait" );
+				VK_Device_BlockPresentation( RDP_WAIT_FAILED, drained, "readback resume queue wait" );
 				return false;
 			}
 		}
+		VK_Device_FlushDeferredDestroys( submittedSlot );
+		VK_ShadowMap_BeginFrame();
 		VK_RayTracing_BeginFrame( submittedSlot );
 		VK_Ring_MaybeGrowVertexRing( submittedSlot );
 		VK_Ring_MaybeGrowIndexRing( submittedSlot );
@@ -17312,14 +17314,16 @@ idImage *VK_Exec_ResolveCinematicImage( const idCinematic *cinematic, const byte
 	const int chosen = ( matchSlot >= 0 ) ? matchSlot : ( emptySlot >= 0 ? emptySlot : lruSlot );
 	vkCinematicSlot_t &slot = vkCinematicPool[ chosen ];
 	idImage *targetImage = ( chosen == 0 ) ? globalImages->cinematicImage : slot.image;
-	if ( chosen > 0 ) {
+	if ( chosen > 0 && targetImage == NULL ) {
 		idImageOpts opts;
 		opts.textureType = TT_2D;
 		opts.format = FMT_RGBA8;
 		opts.width = imageWidth;
 		opts.height = imageHeight;
 		opts.numLevels = 1;
-		idImage *poolImage = globalImages->ScratchImage( va( "_cinematicPool%d", chosen ), &opts, TF_LINEAR, TR_CLAMP, TD_DEFAULT );
+		char poolName[ 32 ];
+		idStr::snPrintf( poolName, sizeof( poolName ), "_cinematicPool%d", chosen );
+		idImage *poolImage = globalImages->ScratchImage( poolName, &opts, TF_LINEAR, TR_REPEAT, TD_LOOKUP_TABLE_RGBA );
 		if ( poolImage != NULL ) {
 			targetImage = poolImage;
 		} else {
@@ -20944,7 +20948,7 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 	// indirect light reads is drawn now, from the complete prepass depth.
 	if ( worldDepthCaptures != 0 && VK_PostProcess_PrepareSSAOField( viewDef ) ) {
 		currentSpace = NULL;
-		vkCmdSetViewport( cmd, 0, 1, &viewport );
+		VK_Exec_CmdSetViewport( cmd, viewport );
 	}
 
 	depthTiming.End();
@@ -20969,7 +20973,7 @@ void VK_GuiExecutor_Draw3DView( const viewDef_t *viewDef ) {
 			currentSpace = NULL;
 			weaponDepthRange = false;
 			viewport.maxDepth = 1.0f;
-			vkCmdSetViewport( cmd, 0, 1, &viewport );
+			VK_Exec_CmdSetViewport( cmd, viewport );
 		}
 	}
 

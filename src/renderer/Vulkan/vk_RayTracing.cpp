@@ -1558,7 +1558,10 @@ static uint32_t VK_RT_RegisterBindlessImage( idImage *img, bool elideWhite = fal
 		return RT_TEX_INVALID;
 	}
 	vkImageEntry_t *entry = VK_Image_GetEntry( texnum );
-	if ( entry == NULL || !entry->inUse || entry->view == VK_NULL_HANDLE || entry->viewType != VK_IMAGE_VIEW_TYPE_2D ) {
+	if ( entry == NULL || !entry->inUse || entry->view == VK_NULL_HANDLE
+			|| entry->viewType != VK_IMAGE_VIEW_TYPE_2D
+			|| entry->samples != VK_SAMPLE_COUNT_1_BIT
+			|| ( entry->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ) == 0 ) {
 		return RT_TEX_INVALID;
 	}
 	if ( entry->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ) {
@@ -3163,13 +3166,12 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	// BEFORE Step 2 registers bindless textures so bindless descriptors observe fresh views/generations
 	// (including under r_rtPrimaryRays 1 where the G-buffer pass is skipped).
 	if ( !snap.skipDynamicTextures ) {
-		for ( int i = 0; i < viewDef->numDrawSurfs; ++i ) {
-			const drawSurf_t *ds = viewDef->drawSurfs[ i ];
-			if ( ds == NULL || ds->material == NULL || !ds->material->IsDrawn() ) continue;
-			if ( ( VK_RT_ClassifyMaterial( ds->material ) & RT_CLASS_LIVE_SCREEN ) == 0u ) continue;
-			const int ns = ds->material->GetNumStages();
+		auto preUpdateLiveMaterial = [&]( const idMaterial *mat ) {
+			if ( mat == NULL || !mat->IsDrawn() ) return;
+			if ( ( VK_RT_ClassifyMaterial( mat ) & RT_CLASS_LIVE_SCREEN ) == 0u ) return;
+			const int ns = mat->GetNumStages();
 			for ( int s = 0; s < ns; ++s ) {
-				const shaderStage_t *st = ds->material->GetStage( s );
+				const shaderStage_t *st = mat->GetStage( s );
 				if ( st == NULL ) continue;
 				if ( st->texture.dynamic == DI_REMOTE_RENDER && st->texture.image != NULL && st->texture.image->IsLoaded() ) {
 					VK_Exec_TransitionImageForSampling( st->texture.image );
@@ -3184,6 +3186,17 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 						}
 					}
 				}
+			}
+		};
+		for ( int i = 0; i < viewDef->numDrawSurfs; ++i ) {
+			const drawSurf_t *ds = viewDef->drawSurfs[ i ];
+			if ( ds != NULL ) {
+				preUpdateLiveMaterial( ds->material );
+			}
+		}
+		if ( viewDef->rtSceneSet != NULL ) {
+			for ( int i = 0; i < viewDef->rtSceneSet->numExtraSurfs; ++i ) {
+				preUpdateLiveMaterial( viewDef->rtSceneSet->extraSurfs[ i ].material );
 			}
 		}
 	}

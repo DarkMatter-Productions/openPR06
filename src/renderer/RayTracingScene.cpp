@@ -70,9 +70,10 @@ static ID_INLINE idSoundEmitter *R_RT_GetSoundEmitter( idSoundEmitter *directEmi
 	return soundSystem->EmitterForIndex( SOUNDWORLD_GAME, soundEmitterHandle );
 }
 
-static const float *R_RT_EvalMaterialRegs( const viewDef_t *viewDef, const idMaterial *material,
+static const float *R_RT_EvalMaterialRegs( viewDef_t *viewDef, const idMaterial *material,
 		const float shaderParms[ MAX_ENTITY_SHADER_PARMS ], idSoundEmitter *directEmitter,
-		int soundEmitterHandle, float distanceToView ) {
+		int soundEmitterHandle, float distanceToView,
+		int timeGroup = 0, const idMaterial *referenceShader = NULL ) {
 	if ( material == NULL ) {
 		return NULL;
 	}
@@ -91,7 +92,32 @@ static const float *R_RT_EvalMaterialRegs( const viewDef_t *viewDef, const idMat
 	if ( SHADERPARM_DISTANCE < MAX_ENTITY_SHADER_PARMS ) {
 		localParms[ SHADERPARM_DISTANCE ] = distanceToView;
 	}
-	material->EvaluateRegisters( regs, localParms, viewDef, R_RT_GetSoundEmitter( directEmitter, soundEmitterHandle ) );
+	idSoundEmitter *soundEmitter = R_RT_GetSoundEmitter( directEmitter, soundEmitterHandle );
+	const float oldFloatTime = viewDef->floatTime;
+	const int oldRenderTime = viewDef->renderView.time;
+	const bool swappedTimeGroup = timeGroup != 0;
+	if ( swappedTimeGroup ) {
+#ifdef OPENQ4_RENDERER_MODULE
+		const int groupTime = R_RendererGetTimeGroupTime( timeGroup, oldRenderTime );
+#else
+		const int groupTime = game != NULL ? game->GetTimeGroupTime( timeGroup ) : oldRenderTime;
+#endif
+		viewDef->floatTime = groupTime * 0.001f;
+		viewDef->renderView.time = groupTime;
+	}
+	if ( referenceShader != NULL && referenceShader->GetNumStages() > 0 ) {
+		float refRegs[ MAX_EXPRESSION_REGISTERS ];
+		referenceShader->EvaluateRegisters( refRegs, localParms, viewDef, soundEmitter );
+		const shaderStage_t *pStage = referenceShader->GetStage( 0 );
+		localParms[ 0 ] = refRegs[ pStage->color.registers[ 0 ] ];
+		localParms[ 1 ] = refRegs[ pStage->color.registers[ 1 ] ];
+		localParms[ 2 ] = refRegs[ pStage->color.registers[ 2 ] ];
+	}
+	material->EvaluateRegisters( regs, localParms, viewDef, soundEmitter );
+	if ( swappedTimeGroup ) {
+		viewDef->floatTime = oldFloatTime;
+		viewDef->renderView.time = oldRenderTime;
+	}
 	return regs;
 }
 
@@ -138,7 +164,7 @@ surfaces the view already draws; those reach the ray-tracing scene from the
 view's draw list, and only the rest are added here.
 =================
 */
-static void R_RT_AppendEntitySurfaces( const viewDef_t *viewDef, rtSceneSet_t *set, const idRenderEntityLocal *def,
+static void R_RT_AppendEntitySurfaces( viewDef_t *viewDef, rtSceneSet_t *set, const idRenderEntityLocal *def,
 		idRenderModel *model, bool isDynamic, const std::vector<rtDrawnSurfKey_t> *drawnKeys ) {
 	const bool isWorldStatic = !isDynamic && def->parms.hModel != NULL
 		&& idStr::Icmpn( def->parms.hModel->Name(), "_area", 5 ) == 0;
@@ -228,7 +254,7 @@ static void R_RT_AppendEntitySurfaces( const viewDef_t *viewDef, rtSceneSet_t *s
 		rec.tri = tri;
 		rec.material = shader;
 		const float entDist = ( def->parms.origin - viewDef->renderView.vieworg ).Length();
-		rec.shaderRegisters = isShadowOnly ? NULL : R_RT_EvalMaterialRegs( viewDef, shader, def->parms.shaderParms, def->parms.referenceSound, def->parms.referenceSoundHandle, entDist );
+		rec.shaderRegisters = isShadowOnly ? NULL : R_RT_EvalMaterialRegs( viewDef, shader, def->parms.shaderParms, def->parms.referenceSound, def->parms.referenceSoundHandle, entDist, def->parms.timeGroup, def->parms.referenceShader );
 		memcpy( rec.modelMatrix, def->modelMatrix, sizeof( rec.modelMatrix ) );
 		rec.entityIndex = def->index;
 		rec.suppressSurfaceInViewID = def->parms.suppressSurfaceInViewID;

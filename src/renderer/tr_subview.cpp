@@ -536,6 +536,7 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage ) {
 	stage->dynamicFrameCount = tr.frameCount;
 	tr.pc.c_remoteSubviews++;
 	if (!stage->image) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->scratchImage;
 	}
 
@@ -569,6 +570,7 @@ static void R_PortalRender( drawSurf_t *surf, textureStage_t *stage ) {
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->ImageFromFile( "_portalRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	tr.CaptureRenderToImage( stage->image->GetName() );
@@ -601,6 +603,7 @@ static void R_SkyboxRender( drawSurf_t *surf, textureStage_t *stage ) {
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->ImageFromFile( "_skyboxRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	tr.CaptureRenderToImage( stage->image->GetName() );
@@ -707,9 +710,11 @@ void R_ReflectionRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect s
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL || idStr::Icmp( stage->image->GetName(), "_reflectionRender" ) != 0 ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->ImageFromFile( "_reflectionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	if ( stage->image == NULL ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->scratchImage;
 	}
 	if ( stage->image != NULL ) {
@@ -765,9 +770,11 @@ static void R_RefractionRender( drawSurf_t *surf, textureStage_t *stage, idScree
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
 	if ( stage->image == NULL || idStr::Icmp( stage->image->GetName(), "_refractionRender" ) != 0 ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->ImageFromFile( "_refractionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
 	}
 	if ( stage->image == NULL ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
 		stage->image = globalImages->scratchImage;
 	}
 	if ( stage->image != NULL ) {
@@ -822,7 +829,10 @@ void R_XrayRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect scissor
 	// copy this rendering to the image
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
-	stage->image = globalImages->scratchImage2;
+	if ( stage->image != globalImages->scratchImage2 ) {
+		R_RenderThread_Sync( "subview stage image mutation" );
+		stage->image = globalImages->scratchImage2;
+	}
 
 	tr.CaptureRenderToImage( stage->image->GetName());
 	tr.UnCrop();
@@ -1011,7 +1021,7 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 	parms->scissor = skyboxPortal ? tr.viewDef->scissor : scissor;
 	parms->superView = tr.viewDef;
 	parms->subviewSurface = drawSurf;
-	if ( shader->GetSubviewClass() == SC_MIRROR ) {
+	if ( shader->GetSubviewClass() != SC_PORTAL && shader->GetSubviewClass() != SC_PORTAL_SKYBOX ) {
 		parms->isMirror = ( ( (int)parms->isMirror ^ (int)tr.viewDef->isMirror ) != 0 );
 	}
 	R_RenderView( parms );

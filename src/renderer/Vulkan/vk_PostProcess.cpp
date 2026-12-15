@@ -4489,10 +4489,10 @@ static bool VK_Post_DrawGlowCorner( const viewDef_t *viewDef, int width, int hei
 	vkCmdSetViewport( cmd, 0, 1, &viewport );
 	VkRect2D scissor;
 	scissor.offset.x = x;
-	scissor.offset.y = Max( 0, lowerOrigin ? y : fbHeight - y - height );
+	scissor.offset.y = lowerOrigin ? y : fbHeight - y - height;
 	scissor.extent.width = (uint32_t)width;
 	scissor.extent.height = (uint32_t)height;
-	vkCmdSetScissor( cmd, 0, 1, &scissor );
+	vkCmdSetScissorClamped( cmd, 0, 1, &scissor );
 	VK_Post_ResetDrawState( cmd );
 	VK_Post_BindAndDraw( cmd, pipeline, imageSets, numSets, uniformOffset );
 	VK_Exec_MarkCanonicalWrites();
@@ -4543,22 +4543,30 @@ bool VK_PostProcess_BeginGlow( const viewDef_t *viewDef ) {
 	if ( cmd == VK_NULL_HANDLE || !VK_Exec_MainRenderingScopeOpen() ) {
 		return false;
 	}
+	const int fbWidth = VK_Exec_ActiveFramebufferWidth();
 	const int fbHeight = VK_Exec_ActiveFramebufferHeight();
 	const bool lowerOrigin = VK_Exec_ActiveLowerOrigin();
-	VkClearAttachment clear;
-	memset( &clear, 0, sizeof( clear ) );
-	clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	clear.colorAttachment = 0;
-	clear.clearValue.color.float32[ 3 ] = 1.0f;		// glClearColor( 0, 0, 0, 1 )
-	VkClearRect rect;
-	memset( &rect, 0, sizeof( rect ) );
-	const int y = lowerOrigin ? viewDef->viewport.y1 : fbHeight - viewDef->viewport.y1 - height;
-	rect.rect.offset.x = Max( 0, (int)viewDef->viewport.x1 );
-	rect.rect.offset.y = Max( 0, y );
-	rect.rect.extent.width = (uint32_t)width;
-	rect.rect.extent.height = (uint32_t)Min( height, fbHeight - rect.rect.offset.y );
-	rect.layerCount = 1;
-	vkCmdClearAttachments( cmd, 1, &clear, 1, &rect );
+	const int rawX0 = (int)viewDef->viewport.x1;
+	const int rawY0 = lowerOrigin ? (int)viewDef->viewport.y1 : fbHeight - (int)viewDef->viewport.y1 - height;
+	const int x0 = Max( 0, rawX0 );
+	const int y0 = Max( 0, rawY0 );
+	const int x1 = Min( fbWidth, rawX0 + width );
+	const int y1 = Min( fbHeight, rawY0 + height );
+	if ( x1 > x0 && y1 > y0 ) {
+		VkClearAttachment clear;
+		memset( &clear, 0, sizeof( clear ) );
+		clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		clear.colorAttachment = 0;
+		clear.clearValue.color.float32[ 3 ] = 1.0f;		// glClearColor( 0, 0, 0, 1 )
+		VkClearRect rect;
+		memset( &rect, 0, sizeof( rect ) );
+		rect.rect.offset.x = x0;
+		rect.rect.offset.y = y0;
+		rect.rect.extent.width = (uint32_t)( x1 - x0 );
+		rect.rect.extent.height = (uint32_t)( y1 - y0 );
+		rect.layerCount = 1;
+		vkCmdClearAttachments( cmd, 1, &clear, 1, &rect );
+	}
 	VK_Exec_MarkCanonicalWrites();
 	return true;
 }
