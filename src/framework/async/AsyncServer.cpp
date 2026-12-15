@@ -1923,6 +1923,10 @@ void idAsyncServer::FlushVoiceMessages() {
 		msg.WriteByte( SERVER_UNRELIABLE_MESSAGE_VOICE );
 		msg.WriteData( frames, length );
 		client.channel.SendMessage( serverPort, serverTime, msg );
+		int voiceFragments = 0;
+		while ( client.channel.UnsentFragmentsLeft() && voiceFragments++ < 8 ) {
+			client.channel.SendNextFragment( serverPort, serverTime );
+		}
 	}
 }
 
@@ -3119,6 +3123,7 @@ void idAsyncServer::ProcessConnectMessage( const netadr_t from, const idBitMsg &
 		common->DPrintf( "connect from %s rejected: truncated GUID\n", Sys_NetAdrToString( from ) );
 		return;
 	}
+	idStr::Copynz( challenges[ ichallenge ].guid, guid, sizeof( challenges[ ichallenge ].guid ) );
 	challenges[ ichallenge ].OS = OS;
 
 	switch ( challenges[ ichallenge ].authState ) {
@@ -3767,10 +3772,10 @@ void idAsyncServer::ProcessRemoteConsole2Message( const netadr_t from, const idB
 		RecordRconFailure( from );
 		PrintOOB( from, SERVER_PRINT_MISC, "#str_04847" );
 	} else {
-		const int slot = RconRateSlot( from, false );
-		if ( slot >= 0 ) {
-			rconRateLimits[ slot ].failureCount = 0;
-			rconRateLimits[ slot ].failureWindowStart = serverTime;
+		const int rateSlot = RconRateSlot( from, false );
+		if ( rateSlot >= 0 ) {
+			rconRateLimits[ rateSlot ].failureCount = 0;
+			rconRateLimits[ rateSlot ].failureWindowStart = nowTime;
 		}
 		ExecuteRemoteConsoleCommand( from, command, true );
 	}
@@ -3971,6 +3976,7 @@ bool idAsyncServer::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 		}
 		if ( idAsyncNetwork::LANServer.GetBool() ) {
 			common->DPrintf( "auth message from master. net_LANServer is enabled, ignored.\n" );
+			return false;
 		}
 		ProcessAuthMessage( msg );
 		return false;

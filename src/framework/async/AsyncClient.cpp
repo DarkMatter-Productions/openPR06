@@ -413,6 +413,7 @@ void idAsyncClient::Clear( void ) {
 	connectProtocolKnown = false;
 	connectChallengeDeferred = false;
 	deferredServerInfo = false;
+	pureWaitActive = false;
 	serverId = 0;
 	serverChallenge = 0;
 	serverMessageSequence = 0;
@@ -737,6 +738,7 @@ void idAsyncClient::DisconnectFromServer( void ) {
 	connectProtocolKnown = false;
 	connectChallengeDeferred = false;
 	deferredServerInfo = false;
+	pureWaitActive = false;
 	serverId = 0;
 	serverChallenge = 0;
 	serverMessageSequence = 0;
@@ -1656,10 +1658,12 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 			//cvarSystem->SetCVarBool( "ui_chat", false );
 
 			if ( pureWait ) {
+				pureWaitActive = true;
 				guiNetMenu = sessLocal.ConnectingScreen( uiManager->FindGui( "guis/netmenu.gui", true, false, true ) );
 				session->SetGUI( guiNetMenu, HandleGuiCommand );
 				session->MessageBox( MSG_ABORT, common->GetLanguageDict()->GetString ( "#str_04317" ), common->GetLanguageDict()->GetString ( "#str_04318" ), false, "pure_abort" );
 			} else {
+				pureWaitActive = false;
 				// load map
 				session->SetGUI( NULL, NULL );
 				sessLocal.ExecuteMapChange();
@@ -1672,7 +1676,7 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 			// openQ4: or this client has no game yet. After a deferred connect reply it
 			// reports no game, by the same id a server could put on a snapshot, and the
 			// game then read that snapshot with no map loaded.
-			if ( serverGameInitId != gameInitId || gameInitId == GAME_INIT_ID_INVALID ) {
+			if ( serverGameInitId != gameInitId || gameInitId == GAME_INIT_ID_INVALID || pureWaitActive ) {
 				if ( idAsyncNetwork::verbose.GetInteger() ) {
 					common->Printf( "ignoring snapshot with != gameInitId\n" );
 				}
@@ -1892,6 +1896,7 @@ void idAsyncClient::ProcessReliableMessagePure( const idBitMsg &msg ) {
 	}
 
 	// it is now ok to load the next map with updated pure checksums
+	pureWaitActive = false;
 	sessLocal.ExecuteMapChange( true );
 
 	// upon receiving our pure list, the server will send us SCS_INGAME and we'll start getting snapshots
@@ -2074,7 +2079,7 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 					return;
 				}
 				sequence = msg.ReadLong();
-				if ( gameInitId == GAME_INIT_ID_INVALID ) {
+				if ( gameInitId == GAME_INIT_ID_INVALID || pureWaitActive ) {
 					// no game to apply it to (see the snapshot case)
 					break;
 				}
@@ -2098,7 +2103,7 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 				break;
 			}
 			case SERVER_RELIABLE_MESSAGE_ENTERGAME: {
-				if ( gameInitId == GAME_INIT_ID_INVALID ) {
+				if ( gameInitId == GAME_INIT_ID_INVALID || pureWaitActive ) {
 					break;
 				}
 				SendUserInfoToServer();
@@ -2109,7 +2114,7 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 			}
 			default: {
 				// pass reliable message on to game code
-				if ( gameInitId != GAME_INIT_ID_INVALID ) {
+				if ( gameInitId != GAME_INIT_ID_INVALID && !pureWaitActive ) {
 					idAsyncNetwork::multiViewDemo.CaptureClientReliable( msg );
 					game->ClientProcessReliableMessage( clientNum, msg );
 				}
@@ -2476,7 +2481,7 @@ bool idAsyncClient::CheckConnectServerProtocol( const netadr_t from, int challen
 idAsyncClient::ProcessPrintMessage
 ==================
 */
-void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &msg ) {
+void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &msg, bool fromCurrentServer ) {
 	char		raw[ MAX_STRING_CHARS ];
 	char		string[ MAX_STRING_CHARS ];
 	int			opcode;
@@ -2485,6 +2490,10 @@ void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &ms
 
 	opcode = msg.ReadLong();
 	if ( opcode == SERVER_PRINT_GAMEDENY ) {
+		if ( msg.GetRemainingReadBits() < 32 ) {
+			common->DPrintf( "got truncated gamedeny print from %s\n", Sys_NetAdrToString( from ) );
+			return;
+		}
 		game_opcode = msg.ReadLong();
 	}
 	msg.ReadString( raw, sizeof( raw ) );
@@ -2522,6 +2531,9 @@ void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &ms
 			}
 #endif
 		}
+	}
+	if ( !fromCurrentServer ) {
+		return;
 	}
 	if ( guiNetMenu != NULL ) {
 		guiNetMenu->SetStateString( "status", string );
@@ -2945,7 +2957,7 @@ void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 			common->DPrintf( "got truncated print from %s\n", Sys_NetAdrToString( from ) );
 			return;
 		}
-		ProcessPrintMessage( from, msg );
+		ProcessPrintMessage( from, msg, fromCurrentServer );
 		return;
 	}
 

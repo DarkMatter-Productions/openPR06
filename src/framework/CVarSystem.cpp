@@ -448,6 +448,10 @@ void idInternalCVar::UpdateValue( void ) {
 		floatValue = (float)integerValue;
 	} else if ( flags & CVAR_FLOAT ) {
 		floatValue = (float)atof( value );
+		if ( !( floatValue == floatValue ) || floatValue > 3.402823466e+38f || floatValue < -3.402823466e+38f ) {
+			floatValue = ( valueMin < valueMax ) ? valueMin : 0.0f;
+			clamped = true;
+		}
 		if ( valueMin < valueMax ) {
 			if ( floatValue < valueMin ) {
 				floatValue = valueMin;
@@ -461,7 +465,13 @@ void idInternalCVar::UpdateValue( void ) {
 			valueString = idStr( floatValue );
 			value = valueString.c_str();
 		}
-		integerValue = (int)floatValue;
+		if ( floatValue >= 2147483648.0f ) {
+			integerValue = 2147483647;
+		} else if ( floatValue <= -2147483648.0f ) {
+			integerValue = ( -2147483647 - 1 );
+		} else {
+			integerValue = (int)floatValue;
+		}
 	} else {
 		if ( valueStrings && valueStrings[0] ) {
 			integerValue = 0;

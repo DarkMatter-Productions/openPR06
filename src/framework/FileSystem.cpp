@@ -4141,19 +4141,24 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 			pack->addon = true;			
 			idFile_InZip *file = ReadFileFromZip( pack, pakFile, ADDON_CONFIG );
 			// may be just an empty file if you don't bother about the mapDef
-			if ( file && file->Length() ) {
-				char *buf;
-				buf = new char[ file->Length() + 1 ];
-				// openQ4: a damaged entry reads short; parse only a whole read,
-				// never the uninitialised rest of the buffer
-				const int read = file->Read( (void *)buf, file->Length() );
-				if ( read == file->Length() ) {
-					buf[ file->Length() ] = '\0';
-					pack->addon_info = ParseAddonDef( buf, file->Length() );
+			if ( file && file->Length() > 0 ) {
+				static const int MAX_ADDON_CONF_BYTES = 1 * 1024 * 1024;
+				const int confLength = file->Length();
+				if ( confLength <= MAX_ADDON_CONF_BYTES ) {
+					char *buf = new char[ static_cast<size_t>( confLength ) + 1 ];
+					// openQ4: a damaged entry reads short; parse only a whole read,
+					// never the uninitialised rest of the buffer
+					const int read = file->Read( (void *)buf, confLength );
+					if ( read == confLength ) {
+						buf[ confLength ] = '\0';
+						pack->addon_info = ParseAddonDef( buf, confLength );
+					} else {
+						common->Warning( "%s: could not read %s; its map definitions are ignored", pack->pakFilename.c_str(), ADDON_CONFIG );
+					}
+					delete[] buf;
 				} else {
-					common->Warning( "%s: could not read %s; its map definitions are ignored", pack->pakFilename.c_str(), ADDON_CONFIG );
+					common->Warning( "%s: %s exceeds maximum size (%d bytes); its map definitions are ignored", pack->pakFilename.c_str(), ADDON_CONFIG, MAX_ADDON_CONF_BYTES );
 				}
-				delete[] buf;
 			}
 			if ( file ) {
 				CloseFile( file );

@@ -654,6 +654,9 @@ idHeap::Free16
 ================
 */
 void idHeap::Free16( void *p ) {
+	if ( !p ) {
+		return;
+	}
 //RAVEN BEGIN
 //amccarthy: allocation tag
 #ifdef _DEBUG
@@ -681,7 +684,7 @@ dword idHeap::Msize16( void *p ) {
 #endif
 }
 
-#if USE_LIBC_MALLOC && defined( _WINDOWS )
+#if USE_LIBC_MALLOC
 /*
 ================
 HeapSizeToDword
@@ -722,7 +725,7 @@ dword idHeap::Msize( void *p ) {
 			return HeapSizeToDword( _msize( p ) );
 		#endif  // RV_UNIFIED_ALLOCATOR
 	#else
-		return 0;
+		return HeapSizeToDword( local_msize( p ) );
 	#endif
 #else
 	switch( ((byte *)(p))[-1] ) {
@@ -1505,12 +1508,15 @@ static void Mem_ReadCounters( const memoryStatsCounters_t &counters, memoryStats
 	stats.totalSize = counters.totalSize.load( std::memory_order_relaxed );
 }
 
+static std::atomic<bool>	mem_trackFrameStats{ false };
+
 /*
 ==================
 Mem_ClearFrameStats
 ==================
 */
 void Mem_ClearFrameStats( void ) {
+	mem_trackFrameStats.store( true, std::memory_order_relaxed );
 	Mem_ResetCounters( mem_frame_allocs );
 	Mem_ResetCounters( mem_frame_frees );
 }
@@ -1521,6 +1527,7 @@ Mem_GetFrameStats
 ==================
 */
 void Mem_GetFrameStats( memoryStats_t &allocs, memoryStats_t &frees ) {
+	mem_trackFrameStats.store( true, std::memory_order_relaxed );
 	Mem_ReadCounters( mem_frame_allocs, allocs );
 	Mem_ReadCounters( mem_frame_frees, frees );
 }
@@ -1673,7 +1680,9 @@ Mem_UpdateAllocStats
 ==================
 */
 void Mem_UpdateAllocStats( int size ) {
-	Mem_UpdateStats( mem_frame_allocs, size );
+	if ( mem_trackFrameStats.load( std::memory_order_relaxed ) ) {
+		Mem_UpdateStats( mem_frame_allocs, size );
+	}
 	Mem_UpdateStats( mem_total_allocs, size );
 }
 
@@ -1683,7 +1692,9 @@ Mem_UpdateFreeStats
 ==================
 */
 void Mem_UpdateFreeStats( int size ) {
-	Mem_UpdateStats( mem_frame_frees, size );
+	if ( mem_trackFrameStats.load( std::memory_order_relaxed ) ) {
+		Mem_UpdateStats( mem_frame_frees, size );
+	}
 	mem_total_allocs.num.fetch_sub( 1, std::memory_order_relaxed );
 	mem_total_allocs.totalSize.fetch_sub( size, std::memory_order_relaxed );
 }
@@ -1732,6 +1743,9 @@ void *Mem_Alloc( const size_t size, byte tag ) {
 #endif
 // jnewquist: send all allocations through one place on the Xenon
 		void *mem = local_malloc( size );
+		if ( !mem ) {
+			return NULL;
+		}
 		Mem_UpdateAllocStats( static_cast<int>( local_msize( mem ) ) );
 		return mem;
 	}
@@ -1859,7 +1873,9 @@ Mem_ClearedAlloc
 ==================
 */
 void Mem_AllocDefragBlock( void ) {
-	mem_heap->AllocDefragBlock();
+	if ( mem_heap ) {
+		mem_heap->AllocDefragBlock();
+	}
 }
 
 /*

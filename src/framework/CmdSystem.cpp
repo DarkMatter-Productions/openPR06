@@ -287,7 +287,31 @@ void idCmdSystemLocal::ExecSavePath_f( const idCmdArgs &args ) {
 	}
 
 	filename = args.Argv( 1 );
+	filename.BackSlashesToSlashes();
 	filename.DefaultFileExtension( ".cfg" );
+
+	// Reject absolute paths, drive prefixes, and parent-directory traversal so
+	// exec_savepath stays strictly inside fs_savepath.
+	const char *p = filename.c_str();
+	bool validRelativePath = ( filename.Length() > 0 && p[0] != '/' && filename.Find( ':' ) < 0 );
+	if ( validRelativePath ) {
+		for ( int i = 0; i < filename.Length(); ) {
+			int segEnd = filename.Find( '/', i );
+			if ( segEnd < 0 ) {
+				segEnd = filename.Length();
+			}
+			const int segLen = segEnd - i;
+			if ( segLen == 0 || ( segLen == 2 && p[i] == '.' && p[i + 1] == '.' ) ) {
+				validRelativePath = false;
+				break;
+			}
+			i = segEnd + 1;
+		}
+	}
+	if ( !validRelativePath ) {
+		common->Warning( "exec_savepath: rejected unsafe path '%s'", args.Argv( 1 ) );
+		return;
+	}
 
 	const idStr osPath = fileSystem->RelativePathToOSPath( filename, "fs_savepath" );
 	idFile *file = fileSystem->OpenExplicitFileRead( osPath.c_str() );
@@ -296,8 +320,19 @@ void idCmdSystemLocal::ExecSavePath_f( const idCmdArgs &args ) {
 		return;
 	}
 
-	const int length = Max( file->Length(), 0 );
-	char *buffer = reinterpret_cast<char *>( Mem_Alloc( length + 1 ) );
+	static const int MAX_EXEC_SAVEPATH_BYTES = 4 * 1024 * 1024;
+	const int rawLength = file->Length();
+	if ( rawLength < 0 || rawLength > MAX_EXEC_SAVEPATH_BYTES ) {
+		fileSystem->CloseFile( file );
+		common->Warning( "exec_savepath: '%s' exceeds maximum config size (%d bytes)", args.Argv( 1 ), MAX_EXEC_SAVEPATH_BYTES );
+		return;
+	}
+	const int length = rawLength;
+	char *buffer = reinterpret_cast<char *>( Mem_Alloc( static_cast<size_t>( length ) + 1 ) );
+	if ( buffer == NULL ) {
+		fileSystem->CloseFile( file );
+		return;
+	}
 	const int readLength = Max( file->Read( buffer, length ), 0 );
 	fileSystem->CloseFile( file );
 	buffer[ Min( readLength, length ) ] = '\0';
@@ -549,7 +584,7 @@ void idCmdSystemLocal::AddCommand( const char *cmdName, cmdFunction_t function, 
 	// fail if the command already exists
 	const int bucket = CommandHashKey( cmdName );
 	for ( cmd = commandHash[bucket]; cmd; cmd = cmd->hashNext ) {
-		if ( idStr::Cmp( cmdName, cmd->name ) == 0 ) {
+		if ( idStr::Icmp( cmdName, cmd->name ) == 0 ) {
 			if ( function != cmd->function ) {
 				common->Printf( "idCmdSystemLocal::AddCommand: %s already defined\n", cmdName );
 			}
@@ -582,7 +617,7 @@ void idCmdSystemLocal::RemoveCommand( const char *cmdName ) {
 	}
 
 	for ( last = &commands, cmd = *last; cmd; cmd = *last ) {
-		if ( idStr::Cmp( cmdName, cmd->name ) == 0 ) {
+		if ( idStr::Icmp( cmdName, cmd->name ) == 0 ) {
 			*last = cmd->next;
 			UnlinkCommandFromHash( cmd );
 			Mem_Free( cmd->name );

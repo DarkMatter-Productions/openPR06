@@ -491,8 +491,10 @@ void idSoundFade::FadeFrom( float to, int delay, int length, int soundTime )
 	to = SoundSanitizeFadeScale( to, 0.0f );
 	delay = SoundSanitizeFadeMsec( delay );
 	length = SoundSanitizeFadeMsec( length );
-	const int startTime = soundTime + delay;
-	const int endTime = startTime + length;
+	const int64 startTime64 = Min<int64>( static_cast<int64>( soundTime ) + static_cast<int64>( delay ), static_cast<int64>( idMath::INT_MAX ) );
+	const int64 endTime64 = Min<int64>( startTime64 + static_cast<int64>( length ), static_cast<int64>( idMath::INT_MAX ) );
+	const int startTime = static_cast<int>( startTime64 );
+	const int endTime = static_cast<int>( endTime64 );
 	if( fadeHold && fadeStartTime == startTime && fadeEndTime == endTime && fadeEndVolume == to )
 	{
 		return;

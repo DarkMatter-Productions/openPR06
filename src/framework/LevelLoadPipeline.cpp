@@ -467,6 +467,14 @@ bool idLevelLoadPipeline::Begin( const std::uint64_t newGeneration,
 		const idLevelLoadCloseFunction newCloseFunction,
 		void *newCloseUserData ) {
 	if ( active.load( std::memory_order_acquire ) || jobList != nullptr ) {
+		if ( newCloseFunction != nullptr ) {
+			for ( std::size_t i = 0; i < sources.size(); ++i ) {
+				if ( sources[i].file != nullptr ) {
+					newCloseFunction( sources[i].file, newCloseUserData );
+					sources[i].file = nullptr;
+				}
+			}
+		}
 		return false;
 	}
 

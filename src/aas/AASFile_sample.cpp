@@ -378,18 +378,35 @@ int idAASFileLocal::PointReachableAreaNum( const idVec3 &origin, const idBounds 
 idAASFileLocal::BoundsReachableAreaNum_r
 ============
 */
-int idAASFileLocal::BoundsReachableAreaNum_r( int nodeNum, const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const {
+static int AAS_BoundsReachableAreaNum_r( const idList<aasNode_t> &nodes, const idList<aasArea_t> &areas, const idPlaneSet &planeList, int nodeNum, const idBounds &bounds, const int areaFlags, const int excludeTravelFlags, int depth ) {
+	static const int MAX_AAS_TRAVERSAL_DEPTH = 1024;
 	int res;
 	const aasNode_t *node;
+	int steps = 0;
+	const int maxSteps = nodes.Num() + 1;
 
-	while( nodeNum ) {
+	if ( depth > MAX_AAS_TRAVERSAL_DEPTH ) {
+		return 0;
+	}
+
+	while( nodeNum && steps++ < maxSteps ) {
 		if ( nodeNum < 0 ) {
-			if ( ( areas[-nodeNum].flags & areaFlags ) && ( ( areas[-nodeNum].travelFlags & excludeTravelFlags ) == 0 ) ) {
-				return -nodeNum;
+			const int areaNum = -nodeNum;
+			if ( areaNum >= areas.Num() ) {
+				return 0;
+			}
+			if ( ( areas[areaNum].flags & areaFlags ) && ( ( areas[areaNum].travelFlags & excludeTravelFlags ) == 0 ) ) {
+				return areaNum;
 			}
 			return 0;
 		}
+		if ( nodeNum >= nodes.Num() ) {
+			return 0;
+		}
 		node = &nodes[nodeNum];
+		if ( node->planeNum < 0 || node->planeNum >= planeList.Num() ) {
+			return 0;
+		}
 		res = bounds.PlaneSide( planeList[node->planeNum] );
 		if ( res == PLANESIDE_BACK ) {
 			nodeNum = node->children[1];
@@ -398,15 +415,19 @@ int idAASFileLocal::BoundsReachableAreaNum_r( int nodeNum, const idBounds &bound
 			nodeNum = node->children[0];
 		}
 		else {
-			nodeNum = BoundsReachableAreaNum_r( node->children[1], bounds, areaFlags, excludeTravelFlags );
-			if ( nodeNum ) {
-				return nodeNum;
+			const int hit = AAS_BoundsReachableAreaNum_r( nodes, areas, planeList, node->children[1], bounds, areaFlags, excludeTravelFlags, depth + 1 );
+			if ( hit ) {
+				return hit;
 			}
 			nodeNum = node->children[0];
 		}
 	}
 
 	return 0;
+}
+
+int idAASFileLocal::BoundsReachableAreaNum_r( int nodeNum, const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const {
+	return AAS_BoundsReachableAreaNum_r( nodes, areas, planeList, nodeNum, bounds, areaFlags, excludeTravelFlags, 0 );
 }
 
 /*

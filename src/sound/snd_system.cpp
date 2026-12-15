@@ -1164,7 +1164,7 @@ bool idSoundSystemLocal::StartLoadingMusic( const char* shaderName )
 	}
 	if( !sample->IsLoaded() )
 	{
-		sample->LoadResource();
+		sample->LoadResourceDeferringEnvelope();
 	}
 	if( !sample->IsLoaded() || sample->IsDefault() || !sample->IsStreamed() )
 	{

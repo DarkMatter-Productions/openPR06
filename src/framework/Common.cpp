@@ -10273,6 +10273,7 @@ idCommonLocal::ShutdownGame
 =================
 */
 void idCommonLocal::ShutdownGame( bool reloading ) {
+	Updater_Shutdown();
 	UI_SettingsShutdown();
 	languageDictHashed = false;
 	// Stop advertising a ready single-player module before any shutdown work can
