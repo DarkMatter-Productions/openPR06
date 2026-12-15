@@ -291,6 +291,7 @@ public:
 //RAVEN END
 	void			Free16( void *p );				// free 16 byte aligned memory
 	dword			Msize( void *p );				// return size of data block
+	dword			Msize16( void *p );				// return size of 16 byte aligned data block
 	void			Dump( void  );
 
 	void 			AllocDefragBlock( void );		// hack for huge renderbumps
@@ -666,6 +667,20 @@ void idHeap::Free16( void *p ) {
 //RAVEN END
 }
 
+dword idHeap::Msize16( void *p ) {
+	if ( !p ) {
+		return 0;
+	}
+#ifdef _DEBUG
+	byte *ptr = (byte *)p;
+	const int padSize = *( ptr - 1 );
+	return Msize( ptr - padSize );
+#else
+	void *raw = (void *)( *( (uintptr_t *)( ( (byte *)p ) - sizeof( uintptr_t ) ) ) );
+	return static_cast<dword>( local_msize( raw ) );
+#endif
+}
+
 #if USE_LIBC_MALLOC && defined( _WINDOWS )
 /*
 ================
@@ -700,24 +715,12 @@ dword idHeap::Msize( void *p ) {
 
 #if USE_LIBC_MALLOC
 	#ifdef _WINDOWS
-//RAVEN BEGIN
-//amccarthy:  allocation tracking
-		#ifdef _DEBUG
-			byte *ptr = ((byte *)p) - MALLOC_HEADER_SIZE;
-// jsinger: attempt to eliminate cross-DLL allocation issues
-			#ifdef RV_UNIFIED_ALLOCATOR
-						return HeapSizeToDword( Memory::MSize( ptr ) );
-			#else
-						return HeapSizeToDword( _msize( ptr ) );
-			#endif  // RV_UNIFIED_ALLOCATOR
+		// idHeap::Allocate returns local_malloc(bytes) directly without a prefix header.
+		#ifdef RV_UNIFIED_ALLOCATOR
+			return HeapSizeToDword( Memory::MSize( p ) );
 		#else
-			#ifdef RV_UNIFIED_ALLOCATOR
-						return HeapSizeToDword( Memory::MSize( p ) );
-			#else
-						return HeapSizeToDword( _msize( p ) );
-			#endif  // RV_UNIFIED_ALLOCATOR
-		#endif
-//RAVEN END
+			return HeapSizeToDword( _msize( p ) );
+		#endif  // RV_UNIFIED_ALLOCATOR
 	#else
 		return 0;
 	#endif
@@ -1784,16 +1787,21 @@ void *Mem_Alloc16( const size_t size, byte tag ) {
 		*((int*)0x0) = 1;
 #endif
 // jnewquist: send all allocations through one place on the Xenon
-		void *mem = local_malloc( size );
-		Mem_UpdateAllocStats( static_cast<int>( local_msize( mem ) ) );
-		return mem;
+		byte *raw = (byte *) local_malloc( size + 16 + sizeof( uintptr_t ) );
+		if ( !raw ) {
+			return NULL;
+		}
+		byte *aligned = (byte *)( ( (uintptr_t)raw + sizeof( uintptr_t ) + 15 ) & ~(uintptr_t)15 );
+		*( (uintptr_t *)( aligned - sizeof( uintptr_t ) ) ) = (uintptr_t)raw;
+		Mem_UpdateAllocStats( static_cast<int>( local_msize( raw ) ) );
+		return aligned;
 	}
 
 // amccarthy: Added allocation tag
 	void *mem = mem_heap->Allocate16( static_cast<dword>( heapSize ), tag );
 	// make sure the memory is 16 byte aligned
 	assert( ( ((uintptr_t)mem) & 15 ) == 0 );
-	Mem_UpdateAllocStats( mem_heap->Msize( mem ) );
+	Mem_UpdateAllocStats( mem_heap->Msize16( mem ) );
 	return mem;
 }
 // RAVEN END
@@ -1807,6 +1815,8 @@ void Mem_Free16( void *ptr ) {
 	if ( !ptr ) {
 		return;
 	}
+	// make sure the memory is 16 byte aligned
+	assert( ( ((uintptr_t)ptr) & 15 ) == 0 );
 	if ( !mem_heap ) {
 #ifdef CRASH_ON_STATIC_ALLOCATION
 		*((int*)0x0) = 1;
@@ -1814,14 +1824,13 @@ void Mem_Free16( void *ptr ) {
 // RAVEN BEGIN
 // jnewquist: send all allocations through one place on the Xenon
 		// measure before the free: the pointer is not queryable afterwards
-		Mem_UpdateFreeStats( static_cast<int>( local_msize( ptr ) ) );
-		local_free( ptr );
+		void *raw = (void *)( *( (uintptr_t *)( (byte *)ptr - sizeof( uintptr_t ) ) ) );
+		Mem_UpdateFreeStats( static_cast<int>( local_msize( raw ) ) );
+		local_free( raw );
 // RAVEN END
 		return;
 	}
-	// make sure the memory is 16 byte aligned
-	assert( ( ((uintptr_t)ptr) & 15 ) == 0 );
-	Mem_UpdateFreeStats( mem_heap->Msize( ptr ) );
+	Mem_UpdateFreeStats( mem_heap->Msize16( ptr ) );
  	mem_heap->Free16( ptr );
 }
 

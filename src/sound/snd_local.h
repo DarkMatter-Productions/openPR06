@@ -467,6 +467,7 @@ public:
 	bool					enviroSuitActive;
 	bool					underwaterActive;
 	bool					spiritWalkActive;	// Prey: the game re-applies it after a load, so it is not saved
+	bool					hasOpenSoundGamePortals;	// refreshed each Update() when any game portal allows sound
 	liquidTest_t			liquidTest;
 
 public:
@@ -852,17 +853,30 @@ public:
 	void						TrimMemory( const char* reason, int idleSeconds, int osLevel = SOUND_TRIM_LEVEL_UNKNOWN );
 
 	//-------------------------
+	struct subtitleHandle_t
+	{
+		int						subIndex;
+		int						subNum;
+		bool					operator==( const subtitleHandle_t& other ) const
+		{
+			return subIndex == other.subIndex && subNum == other.subNum;
+		}
+		bool					operator!=( const subtitleHandle_t& other ) const
+		{
+			return !( *this == other );
+		}
+	};
+
 	struct queuedSubtitle_t
 	{
 		int						subIndex;
 		int						subNum;
 		const idSoundChannel*	channel;
 		int						channelStartTime;
-		const soundSub_t*		subtitle;
 		int						endTime;
 	};
 
-	bool					SubtitleQueueContains( const soundSub_t* subtitle ) const;
+	bool					SubtitleQueueContains( int subIndex, int subNum ) const;
 	int						FindSubtitleQueueIndexForChannel( const idSoundChannel* channel ) const;
 	bool					AppendSubtitleForChannel( const idSoundChannel* channel, bool markQueueChanged = true );
 	void					CollectActiveSubtitles();
@@ -872,13 +886,15 @@ public:
 	void					ClearSubtitleRuntimeQueue();
 
 	idList<queuedSubtitle_t>	sb_subtitleQueue;
+	idList<subtitleHandle_t>	prevSubtitleQueueScratch;
 	bool						subtitleQueueChanged;
-	idList<const soundSub_t*>	sf_subtitleQueue;
+	idList<subtitleHandle_t>	sf_subtitleQueue;
 
 public:
 	void					RemoveSubtitlesForChannel( const idSoundChannel* channel );
 
 	idList<soundSubtitleList_t> soundSubtitleList;
+	idHashIndex					soundSubtitleHash;
 
 	//-------------------------
 

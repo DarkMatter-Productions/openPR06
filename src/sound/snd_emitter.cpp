@@ -1599,7 +1599,8 @@ void idSoundEmitterLocal::Update( int currentTime )
 			}
 		}
 	}
-	if( maxDistanceValid && directDistance >= maxDistance )
+	const bool mayShortCircuitViaGamePortal = soundWorld->hasOpenSoundGamePortals && useOcclusion && s_useOcclusion.GetBool() && FlowsThroughGamePortals();
+	if( maxDistanceValid && directDistance >= maxDistance && !mayShortCircuitViaGamePortal )
 	{
 		// Too far away to hear any positional channel. maxDistance only counts those, and
 		// a global channel on the same emitter plays at any distance, so it still updates.

@@ -557,12 +557,14 @@ private:
 	std::atomic<bool>	pendingRadialCancel{ false };
 	std::atomic<int>	pendingScoreboardScrollRows{ 0 };
 	std::atomic<bool>	cachedJoystickInvertLook{ false };
+	std::atomic<int>	cachedZoomedSlowPercent{ 0 };
 
 	bool			IsMainThread( void ) const {
 		const std::thread::id owner = mainThreadId.load( std::memory_order_acquire );
 		return owner == std::thread::id() || std::this_thread::get_id() == owner;
 	}
 	void			FlushMainThreadEffects( void );
+	void			RefreshMainThreadLookCVars( void );
 
 	static idCVar	in_yawSpeed;
 	static idCVar	in_pitchSpeed;
@@ -932,13 +934,16 @@ idUsercmdGenLocal::GetZoomLookSensitivityScale
 =================
 */
 float idUsercmdGenLocal::GetZoomLookSensitivityScale( void ) const {
-	// openQ4: the game module registers this cvar; find it once it exists
-	// rather than by name for every usercmd and every late-look sample
-	static idCVar *zoomedCVar = NULL;
-	if ( zoomedCVar == NULL ) {
-		zoomedCVar = cvarSystem->Find( "pm_isZoomed" );
+	int zoomedSlowPercent = cachedZoomedSlowPercent.load( std::memory_order_relaxed );
+	if ( IsMainThread() && cvarSystem != NULL ) {
+		static idCVar *zoomedCVar = NULL;
+		if ( zoomedCVar == NULL ) {
+			zoomedCVar = cvarSystem->Find( "pm_isZoomed" );
+		}
+		if ( zoomedCVar != NULL ) {
+			zoomedSlowPercent = zoomedCVar->GetInteger();
+		}
 	}
-	const int zoomedSlowPercent = zoomedCVar != NULL ? zoomedCVar->GetInteger() : 0;
 	if ( zoomedSlowPercent <= 0 ) {
 		return gameSensitivityFactor;
 	}
@@ -952,11 +957,7 @@ idUsercmdGenLocal::GetMouseFilterSamples
 =================
 */
 int idUsercmdGenLocal::GetMouseFilterSamples( void ) {
-	const int samples = idMath::ClampInt( 0, MOUSE_FILTER_SAMPLES - 1, m_filter.GetInteger() );
-	if ( samples != m_filter.GetInteger() ) {
-		m_filter.SetInteger( samples );
-	}
-	return samples;
+	return idMath::ClampInt( 0, MOUSE_FILTER_SAMPLES - 1, m_filter.GetInteger() );
 }
 
 /*
@@ -1703,6 +1704,7 @@ void idUsercmdGenLocal::Init( void ) {
 	if ( cvarSystem != NULL ) {
 		cachedJoystickInvertLook.store( cvarSystem->GetCVarBool( "in_joystickInvertLook" ), std::memory_order_relaxed );
 	}
+	RefreshMainThreadLookCVars();
 	cmdSystem->AddCommand( "touchTap", Usercmd_TouchTap_f, CMD_FL_SYSTEM,
 		"publishes a screen tap at -1..1 coordinates, as a finger on the free area does: touchTap <x> <y>" );
 	initialized = true;
@@ -1725,6 +1727,23 @@ void idUsercmdGenLocal::FlushMainThreadEffects( void ) {
 	const int scrollRows = pendingScoreboardScrollRows.exchange( 0, std::memory_order_relaxed );
 	if ( scrollRows != 0 && cmdSystem != NULL ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "scoreboardScroll %d\n", scrollRows ) );
+	}
+}
+
+void idUsercmdGenLocal::RefreshMainThreadLookCVars( void ) {
+	if ( !IsMainThread() ) {
+		return;
+	}
+	if ( cvarSystem != NULL ) {
+		static idCVar *zoomedCVar = NULL;
+		if ( zoomedCVar == NULL ) {
+			zoomedCVar = cvarSystem->Find( "pm_isZoomed" );
+		}
+		cachedZoomedSlowPercent.store( zoomedCVar != NULL ? zoomedCVar->GetInteger() : 0, std::memory_order_relaxed );
+	}
+	const int clampedFilter = idMath::ClampInt( 0, MOUSE_FILTER_SAMPLES - 1, m_filter.GetInteger() );
+	if ( clampedFilter != m_filter.GetInteger() ) {
+		m_filter.SetInteger( clampedFilter );
 	}
 }
 
@@ -1807,6 +1826,7 @@ Returns a buffered usercmd
 */
 usercmd_t idUsercmdGenLocal::TicCmd( int ticNumber ) {
 	FlushMainThreadEffects();
+	RefreshMainThreadLookCVars();
 
 	// the packetClient code can legally ask for com_ticNumber+1, because
 	// it is in the async code and com_ticNumber hasn't been updated yet,
@@ -2226,8 +2246,8 @@ the first frame drawn after the attack button went down, the frame whose
 late-look view already reflects input sampled that late.
 ===================
 */
-static bool usercmdLatencyFlashPending = false;
-static double usercmdLatencyFlashArmedClock = 0.0;
+static std::atomic<bool> usercmdLatencyFlashPending{ false };
+static std::atomic<double> usercmdLatencyFlashArmedClock{ 0.0 };
 
 // The input the current frame's draw took, on the high-resolution clock, so the
 // frame can be timed to its swap (Common_RecordFrameInputToSwap, HF-08): the
@@ -2236,19 +2256,17 @@ static double usercmdFrameLookSampleClock = 0.0;
 static double usercmdFrameFlashPressClock = 0.0;
 
 bool Usercmd_ConsumeLatencyFlash( void ) {
-	const bool pending = usercmdLatencyFlashPending;
-	usercmdLatencyFlashPending = false;
-	return pending;
+	return usercmdLatencyFlashPending.exchange( false, std::memory_order_acq_rel );
 }
 
 void Usercmd_ArmLatencyFlash( void ) {
-	usercmdLatencyFlashPending = true;
-	usercmdLatencyFlashArmedClock = Sys_GetClockTicks();
+	usercmdLatencyFlashArmedClock.store( Sys_GetClockTicks(), std::memory_order_relaxed );
+	usercmdLatencyFlashPending.store( true, std::memory_order_release );
 }
 
 // the console drew the flash for the press it just consumed
 void Usercmd_NoteLatencyFlashDrawn( void ) {
-	usercmdFrameFlashPressClock = usercmdLatencyFlashArmedClock;
+	usercmdFrameFlashPressClock = usercmdLatencyFlashArmedClock.load( std::memory_order_acquire );
 }
 
 void Usercmd_TakeFrameInputClocks( double &lookSampleClock, double &flashPressClock ) {

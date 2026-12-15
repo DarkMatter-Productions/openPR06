@@ -459,6 +459,7 @@ private:
 	idList<idDeclFolder *>		declFolders;
 
 	idList<idDeclFile *>		loadedFiles;
+	idHashIndex					loadedFilesHash;
 	idHashIndex					hashTables[DECL_MAX_TYPES];
 	idList<idDeclLocal *>		linearLists[DECL_MAX_TYPES];
 	idDeclFile					implicitDecls;	// this holds all the decls that were created because explicit
@@ -2135,6 +2136,7 @@ void idDeclManagerLocal::Shutdown( void ) {
 
 	// free decl files
 	loadedFiles.DeleteContents( true );
+	loadedFilesHash.Free();
 
 	// free the decl types and folders
 	declTypes.DeleteContents( true );
@@ -2594,6 +2596,7 @@ void idDeclManagerLocal::BeginRemount( void ) {
 	}
 
 	loadedFiles.DeleteContents( true );
+	loadedFilesHash.Clear();
 	declFolders.DeleteContents( true );
 	checksum = 0;
 
@@ -3186,12 +3189,15 @@ idDeclManagerLocal::RegisterDeclFolderWrapper
 void idDeclManagerLocal::RegisterDeclFolderWrapper( const char *folder, const char *extension, declType_t defaultType, bool unique, bool norecurse ) {
 	const int start = Sys_Milliseconds();
 
-	if ( modeSwitchReuseLoadedFolders && !remounting && FindExistingDeclFolder( folder, extension ) != NULL ) {
-		common->Printf( "%dms to load %dk of %s\n",
-			Sys_Milliseconds() - start,
-			( GetTotalTextMemory( defaultType ) + 1023 ) / 1024,
-			GetDeclTypeName( defaultType ) );
-		return;
+	if ( !remounting ) {
+		const idDeclFolder *existingFolder = FindExistingDeclFolder( folder, extension );
+		if ( existingFolder != NULL && ( modeSwitchReuseLoadedFolders || existingFolder->defaultType == defaultType ) ) {
+			common->Printf( "%dms to load %dk of %s\n",
+				Sys_Milliseconds() - start,
+				( GetTotalTextMemory( defaultType ) + 1023 ) / 1024,
+				GetDeclTypeName( defaultType ) );
+			return;
+		}
 	}
 
 	if ( common->GetParallelWorkerCount() <= 0 || DeclManager_WriteProgramImagesEnabled() ) {
@@ -3293,7 +3299,8 @@ idDeclManagerLocal::FindLoadedDeclFile
 ===================
 */
 idDeclFile *idDeclManagerLocal::FindLoadedDeclFile( const char *fileName, const char *layerGameDir ) {
-	for ( int i = 0; i < loadedFiles.Num(); i++ ) {
+	const int hashKey = idStr::IHash( fileName );
+	for ( int i = loadedFilesHash.First( hashKey ); i != -1; i = loadedFilesHash.Next( i ) ) {
 		if ( loadedFiles[i]->fileName.Icmp( fileName ) == 0 && loadedFiles[i]->layerGameDir.Icmp( layerGameDir ) == 0 ) {
 			return loadedFiles[i];
 		}
@@ -3314,7 +3321,8 @@ idDeclFile *idDeclManagerLocal::FindOrCreateLoadedDeclFile( const char *fileName
 
 	declFile = new idDeclFile( fileName, defaultType );
 	declFile->layerGameDir = layerGameDir;
-	loadedFiles.Append( declFile );
+	const int index = loadedFiles.Append( declFile );
+	loadedFilesHash.Add( idStr::IHash( fileName ), index );
 	return declFile;
 }
 
@@ -3892,16 +3900,18 @@ idDecl *idDeclManagerLocal::CreateNewDecl( declType_t type, const char *name, co
 	idDeclFile *sourceFile;
 
 	// find existing source file or create a new one
-	for ( i = 0; i < loadedFiles.Num(); i++ ) {
+	sourceFile = NULL;
+	const int fileHashKey = idStr::IHash( fileName );
+	for ( i = loadedFilesHash.First( fileHashKey ); i != -1; i = loadedFilesHash.Next( i ) ) {
 		if ( loadedFiles[i]->fileName.Icmp( fileName ) == 0 ) {
+			sourceFile = loadedFiles[i];
 			break;
 		}
 	}
-	if ( i < loadedFiles.Num() ) {
-		sourceFile = loadedFiles[i];
-	} else {
+	if ( sourceFile == NULL ) {
 		sourceFile = new idDeclFile( fileName, type );
-		loadedFiles.Append( sourceFile );
+		const int fileIndex = loadedFiles.Append( sourceFile );
+		loadedFilesHash.Add( fileHashKey, fileIndex );
 	}
 
 	idDeclLocal *decl = new idDeclLocal;
@@ -4216,10 +4226,12 @@ idDeclManagerLocal::RemoveDeclFile
 ===================
 */
 void idDeclManagerLocal::RemoveDeclFile( const char *file ) {
-	for ( int i = 0; i < loadedFiles.Num(); i++ ) {
+	const int fileHashKey = idStr::IHash( file );
+	for ( int i = loadedFilesHash.First( fileHashKey ); i != -1; i = loadedFilesHash.Next( i ) ) {
 		if ( loadedFiles[i]->fileName.Icmp( file ) != 0 ) {
 			continue;
 		}
+		loadedFilesHash.RemoveIndex( fileHashKey, i );
 		loadedFiles.RemoveIndex( i );
 		return;
 	}

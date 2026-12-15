@@ -8845,7 +8845,9 @@ void Sys_EndMouseInputEvents(void) {
 
 int Sys_PollJoystickInputEvents(void) {
 	if (!in_joystick.GetBool()) {
+		Sys_EnterCriticalSection(CRITICAL_SECTION_ONE);
 		s_polledJoystickCount = 0;
+		Sys_LeaveCriticalSection(CRITICAL_SECTION_ONE);
 		return 0;
 	}
 
@@ -8856,13 +8858,16 @@ int Sys_PollJoystickInputEvents(void) {
 		s_polledJoystick[s_polledJoystickCount].value = SDL3_ReadJoystickAxis(axis);
 		s_polledJoystickCount++;
 	}
+	const int count = s_polledJoystickCount;
 	Sys_LeaveCriticalSection(CRITICAL_SECTION_ONE);
 
-	return s_polledJoystickCount;
+	return count;
 }
 
 int Sys_ReturnJoystickInputEvent(const int n, int &axis, int &value) {
+	Sys_EnterCriticalSection(CRITICAL_SECTION_ONE);
 	if (n < 0 || n >= s_polledJoystickCount) {
+		Sys_LeaveCriticalSection(CRITICAL_SECTION_ONE);
 		axis = 0;
 		value = 0;
 		return 0;
@@ -8870,6 +8875,7 @@ int Sys_ReturnJoystickInputEvent(const int n, int &axis, int &value) {
 
 	axis = s_polledJoystick[n].axis;
 	value = s_polledJoystick[n].value;
+	Sys_LeaveCriticalSection(CRITICAL_SECTION_ONE);
 	return 1;
 }
 

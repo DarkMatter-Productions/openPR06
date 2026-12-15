@@ -992,7 +992,7 @@ idCollisionModelManagerLocal::AllocPolygonBlock
 ================
 */
 void idCollisionModelManagerLocal::AllocPolygonBlock( idCollisionModelLocal *model, int totalBytes ) {
-	if ( model == NULL || totalBytes <= 0 ) {
+	if ( model == NULL || totalBytes <= 0 || model->polygonBlock != NULL ) {
 		return;
 	}
 	const size_t align = alignof( cm_polygon_t );
@@ -1011,7 +1011,7 @@ idCollisionModelManagerLocal::AllocBrushBlock
 ================
 */
 void idCollisionModelManagerLocal::AllocBrushBlock( idCollisionModelLocal *model, int totalBytes ) {
-	if ( model == NULL || totalBytes <= 0 ) {
+	if ( model == NULL || totalBytes <= 0 || model->brushBlock != NULL ) {
 		return;
 	}
 	const size_t align = alignof( cm_brush_t );

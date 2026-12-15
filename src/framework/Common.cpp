@@ -9932,9 +9932,10 @@ void idCommonLocal::InitGame( void ) {
 	const idStr startupLanguageBeforeAutoSelect = cvarSystem->GetCVarString( "sys_lang" );
 	const bool allowStartupLanguageAutoSelect = sysDetect && !Common_HasStartupVariable( "sys_lang" );
 	InitLanguageDict( true, allowStartupLanguageAutoSelect );
+	const idStr startupLanguageAfterEarlyInit = cvarSystem->GetCVarString( "sys_lang" );
 	const bool startupLanguageAutoSelected =
 		allowStartupLanguageAutoSelect &&
-		idStr::Icmp( startupLanguageBeforeAutoSelect.c_str(), cvarSystem->GetCVarString( "sys_lang" ) ) != 0;
+		idStr::Icmp( startupLanguageBeforeAutoSelect.c_str(), startupLanguageAfterEarlyInit.c_str() ) != 0;
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04343" ) );
 
@@ -10063,11 +10064,13 @@ void idCommonLocal::InitGame( void ) {
 	}
 
 	// Reload the language dictionary after cfg/autoexec and command-line cvars
-	// have settled, so +set sys_lang wins over archived startup scripts.
-	const bool wasFileLoadingAllowed = fileSystem->GetIsFileLoadingAllowed();
-	fileSystem->SetIsFileLoadingAllowed( true );
-	InitLanguageDict( false, false );
-	fileSystem->SetIsFileLoadingAllowed( wasFileLoadingAllowed );
+	// have settled, if sys_lang changed from the early startup load.
+	if ( idStr::Icmp( startupLanguageAfterEarlyInit.c_str(), cvarSystem->GetCVarString( "sys_lang" ) ) != 0 ) {
+		const bool wasFileLoadingAllowed = fileSystem->GetIsFileLoadingAllowed();
+		fileSystem->SetIsFileLoadingAllowed( true );
+		InitLanguageDict( false, false );
+		fileSystem->SetIsFileLoadingAllowed( wasFileLoadingAllowed );
+	}
 
 	// A missing or mismatched light-grid or loadscreen pack is reported here,
 	// in the player's language, rather than in English at filesystem startup.
@@ -10145,6 +10148,14 @@ void idCommonLocal::InitGame( void ) {
 	usercmdGen->Init();
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04346" ) );
+
+#ifdef ID_DEDICATED
+	cvarSystem->SetCVarBool( "s_noSound", true );
+#else
+	if ( idAsyncNetwork::serverDedicated.GetInteger() == 1 ) {
+		cvarSystem->SetCVarBool( "s_noSound", true );
+	}
+#endif
 
 	// start the sound system, but don't do any hardware operations yet
 	soundSystem->Init();
@@ -10237,7 +10248,7 @@ void idCommonLocal::InitGame( void ) {
 			shown.StripTrailingWhitespace();
 			common->Printf( "First-launch performance preset: restarting for settings the running devices cannot take (%s)\n",
 				shown.c_str() );
-			cmdSystem->BufferCommandText( CMD_EXEC_NOW, startupPresetRestart.c_str() );
+			cmdSystem->BufferCommandText( CMD_EXEC_INSERT, startupPresetRestart.c_str() );
 			cmdSystem->ExecuteCommandBuffer();
 			// A rebuilt device has presented nothing yet: show the start-up
 			// screen again at once, not a blank window until the menu draws.

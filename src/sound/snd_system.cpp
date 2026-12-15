@@ -718,8 +718,10 @@ void idSoundSystemLocal::Init()
 	soundTime = Sys_Milliseconds();
 	random.SetSeed( soundTime );
 	sb_subtitleQueue.Clear();
+	prevSubtitleQueueScratch.Clear();
 	sf_subtitleQueue.Clear();
 	soundSubtitleList.Clear();
+	soundSubtitleHash.Clear();
 	subtitleQueueChanged = false;
 	SyncVolumeCompatibilityCVars();
 
@@ -808,7 +810,9 @@ idSoundSystemLocal::Shutdown
 void idSoundSystemLocal::Shutdown()
 {
 	ClearSubtitleRuntimeQueue();
+	prevSubtitleQueueScratch.Clear();
 	soundSubtitleList.Clear();
+	soundSubtitleHash.Free();
 	// Session teardown has already detached the playing sound world and hidden
 	// subtitles while the UI manager is still alive.  Sound shutdown runs after
 	// UI shutdown, so it must not call back into session-owned GUI objects here.
@@ -2095,16 +2099,20 @@ void idSoundSystemLocal::GetResidencyStats( int64 *residentBytes, int64 *staticB
 // first parsed shader's transcript.
 int idSoundSystemLocal::GetSubtitleIndex( const char* soundName )
 {
-	for( int i = 0; i < soundSubtitleList.Num(); i++ )
+	const char* safeName = soundName != NULL ? soundName : "";
+	const int hashKey = idStr::IHash( safeName );
+	for( int i = soundSubtitleHash.First( hashKey ); i != -1; i = soundSubtitleHash.Next( i ) )
 	{
-		if( idStr::Icmp( soundName, soundSubtitleList[i].soundName ) == 0 )
+		if( idStr::Icmp( safeName, soundSubtitleList[i].soundName ) == 0 )
 		{
 			return i + 1;
 		}
 	}
 	soundSubtitleList_t list;
-	list.soundName = soundName != NULL ? soundName : "";
-	return soundSubtitleList.Append( list ) + 1;
+	list.soundName = safeName;
+	const int index = soundSubtitleList.Append( list );
+	soundSubtitleHash.Add( hashKey, index );
+	return index + 1;
 }
 
 void idSoundSystemLocal::SetSubtitleData( int subIndex, int subNum, const char* subText, float subTime, int subChannel )
@@ -2118,10 +2126,8 @@ void idSoundSystemLocal::SetSubtitleData( int subIndex, int subNum, const char* 
 	{
 		if( list->subList[i].subNum == subNum )
 		{
-			list->subList[i].subText = subText != NULL ? subText : "";
-			list->subList[i].subTime = subTime;
-			list->subList[i].subChannel = subChannel;
-			return;
+			list->subList.RemoveIndex( i );
+			break;
 		}
 	}
 	soundSub_t subtitle;
@@ -2129,7 +2135,17 @@ void idSoundSystemLocal::SetSubtitleData( int subIndex, int subNum, const char* 
 	subtitle.subTime = subTime;
 	subtitle.subNum = subNum;
 	subtitle.subChannel = subChannel;
-	list->subList.Append( subtitle );
+	int insertAt = list->subList.Num();
+	while( insertAt > 0 )
+	{
+		const soundSub_t& prev = list->subList[insertAt - 1];
+		if( prev.subTime < subTime || ( prev.subTime == subTime && prev.subNum <= subNum ) )
+		{
+			break;
+		}
+		--insertAt;
+	}
+	list->subList.Insert( subtitle, insertAt );
 }
 
 soundSub_t* idSoundSystemLocal::GetSubtitle( int subIndex, int subNum )
@@ -2153,11 +2169,11 @@ soundSubtitleList_t* idSoundSystemLocal::GetSubtitleList( int subIndex )
 	return subIndex > 0 && subIndex <= soundSubtitleList.Num() ? &soundSubtitleList[subIndex - 1] : NULL;
 }
 
-bool idSoundSystemLocal::SubtitleQueueContains( const soundSub_t* subtitle ) const
+bool idSoundSystemLocal::SubtitleQueueContains( int subIndex, int subNum ) const
 {
 	for( int i = 0; i < sb_subtitleQueue.Num(); i++ )
 	{
-		if( sb_subtitleQueue[i].subtitle == subtitle )
+		if( sb_subtitleQueue[i].subIndex == subIndex && sb_subtitleQueue[i].subNum == subNum )
 		{
 			return true;
 		}
@@ -2258,13 +2274,12 @@ bool idSoundSystemLocal::AppendSubtitleForChannel( const idSoundChannel* channel
 	if( existingIndex >= 0 )
 	{
 		queuedSubtitle_t& queued = sb_subtitleQueue[existingIndex];
-		if( queued.subtitle == active && queued.endTime == endTime )
+		if( queued.subIndex == channel->parms.subIndex && queued.subNum == active->subNum && queued.endTime == endTime )
 		{
 			return false;
 		}
 		queued.subIndex = channel->parms.subIndex;
 		queued.subNum = active->subNum;
-		queued.subtitle = active;
 		queued.endTime = endTime;
 		if( markQueueChanged )
 		{
@@ -2273,7 +2288,7 @@ bool idSoundSystemLocal::AppendSubtitleForChannel( const idSoundChannel* channel
 		return true;
 	}
 
-	if( SubtitleQueueContains( active ) )
+	if( SubtitleQueueContains( channel->parms.subIndex, active->subNum ) )
 	{
 		return false;
 	}
@@ -2283,7 +2298,6 @@ bool idSoundSystemLocal::AppendSubtitleForChannel( const idSoundChannel* channel
 	queued.subNum = active->subNum;
 	queued.channel = channel;
 	queued.channelStartTime = channel->startTime;
-	queued.subtitle = active;
 	queued.endTime = endTime;
 	sb_subtitleQueue.Append( queued );
 	if( markQueueChanged )
@@ -2300,14 +2314,15 @@ void idSoundSystemLocal::CollectActiveSubtitles()
 		return;
 	}
 
-	idList<const soundSub_t*> previousQueue;
+	prevSubtitleQueueScratch.SetNum( 0, false );
 	for( int i = 0; i < sb_subtitleQueue.Num(); i++ )
 	{
-		previousQueue.Append( sb_subtitleQueue[i].subtitle );
+		prevSubtitleQueueScratch.Append( subtitleHandle_t{ sb_subtitleQueue[i].subIndex, sb_subtitleQueue[i].subNum } );
 	}
 
-	sb_subtitleQueue.Clear();
-	for( int e = 1; e < currentSoundWorld->emitters.Num(); e++ )
+	sb_subtitleQueue.SetNum( 0, false );
+	// Start at 0 so PlayShaderDirectly() channels on localSound (emitters[0]) are included.
+	for( int e = 0; e < currentSoundWorld->emitters.Num(); e++ )
 	{
 		idSoundEmitterLocal* emitter = currentSoundWorld->emitters[e];
 		if( emitter == NULL )
@@ -2320,12 +2335,13 @@ void idSoundSystemLocal::CollectActiveSubtitles()
 		}
 	}
 
-	bool changed = previousQueue.Num() != sb_subtitleQueue.Num();
+	bool changed = prevSubtitleQueueScratch.Num() != sb_subtitleQueue.Num();
 	if( !changed )
 	{
-		for( int i = 0; i < previousQueue.Num(); i++ )
+		for( int i = 0; i < prevSubtitleQueueScratch.Num(); i++ )
 		{
-			if( previousQueue[i] != sb_subtitleQueue[i].subtitle )
+			const subtitleHandle_t currentHandle{ sb_subtitleQueue[i].subIndex, sb_subtitleQueue[i].subNum };
+			if( prevSubtitleQueueScratch[i] != currentHandle )
 			{
 				changed = true;
 				break;
@@ -2361,7 +2377,7 @@ bool idSoundSystemLocal::SyncSubtitleQueues()
 	{
 		return false;
 	}
-	sf_subtitleQueue.Clear();
+	sf_subtitleQueue.SetNum( 0, false );
 	const int logTime = currentSoundWorld != NULL ? currentSoundWorld->GetSoundTime() : soundTime;
 	if( s_logSubtitles.GetBool() && sb_subtitleQueue.Num() == 0 )
 	{
@@ -2370,13 +2386,14 @@ bool idSoundSystemLocal::SyncSubtitleQueues()
 	for( int i = 0; i < sb_subtitleQueue.Num(); i++ )
 	{
 		const queuedSubtitle_t& queued = sb_subtitleQueue[i];
-		sf_subtitleQueue.Append( queued.subtitle );
-		if( s_logSubtitles.GetBool() && queued.channel != NULL && queued.subtitle != NULL )
+		sf_subtitleQueue.Append( subtitleHandle_t{ queued.subIndex, queued.subNum } );
+		const soundSub_t* subtitle = GetSubtitle( queued.subIndex, queued.subNum );
+		if( s_logSubtitles.GetBool() && queued.channel != NULL && subtitle != NULL )
 		{
 			const idSoundChannel* channel = queued.channel;
 			idLib::Printf( "SOUND_SUBTITLE time=%d shader=%s sub=%d at=%.2f key=%s start=%d end=%d voice=%d volumeDB=%.1f\n",
 				logTime, channel->soundShader != NULL ? channel->soundShader->GetName() : "<none>", queued.subNum,
-				queued.subtitle->subTime, queued.subtitle->subText.c_str(), channel->startTime, queued.endTime,
+				subtitle->subTime, subtitle->subText.c_str(), channel->startTime, queued.endTime,
 				channel->hardwareVoice != NULL ? 1 : 0, channel->volumeDB );
 		}
 	}
@@ -2402,7 +2419,7 @@ void idSoundSystemLocal::PresentSubtitles()
 	}
 	for( int i = 0; i < sf_subtitleQueue.Num(); i++ )
 	{
-		const soundSub_t* subtitle = sf_subtitleQueue[i];
+		const soundSub_t* subtitle = GetSubtitle( sf_subtitleQueue[i].subIndex, sf_subtitleQueue[i].subNum );
 		if( subtitle != NULL && subtitle->subChannel >= 0 && subtitle->subChannel < SOUND_SUBTITLE_DISPLAY_CHANNELS )
 		{
 			lines[subtitle->subChannel] = subtitle->subText;

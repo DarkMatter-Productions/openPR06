@@ -715,8 +715,23 @@ int idKeyInput::GetUsercmdAction( int keynum ) {
 }
 
 static bool Key_IsControllerKey( int keynum ) {
-	const char *keyCode = idKeyInput::KeyNumToString( keynum, false );
-	return idStr::Icmpn( keyCode, "JOY", 3 ) == 0 || idStr::Icmpn( keyCode, "AUX", 3 ) == 0;
+	if ( keynum >= K_JOY1 && keynum <= K_JOY32 ) {
+		return keynum != K_GRAVE_A;
+	}
+	if ( keynum >= K_AUX1 && keynum <= K_AUX16 ) {
+		switch ( keynum ) {
+			case K_CEDILLA_C:
+			case K_GRAVE_E:
+			case K_GRAVE_I:
+			case K_TILDE_N:
+			case K_GRAVE_O:
+			case K_GRAVE_U:
+				return false;
+			default:
+				return true;
+		}
+	}
+	return false;
 }
 
 static bool Key_IsMouseKey( int keynum ) {
