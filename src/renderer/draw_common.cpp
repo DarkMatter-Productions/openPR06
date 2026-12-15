@@ -13895,15 +13895,32 @@ static void RB_GlowDrawImage( idImage *image, int stateBits, float colorScale ) 
 // Reduces image (width x height, the glow-only view) to targetWidth x
 // targetHeight in the view's corner by repeated bilinear halving, each step a
 // 2x2 box filter, so every source pixel contributes as it would to the mip
-// level a 256x256 render samples.
-static void RB_GlowReduceImage( idImage *image, int width, int height, int targetWidth, int targetHeight ) {
+// level a 256x256 render samples. Each step targets its own steady-state
+// scratch image so glowScreenImage is not reallocated four times per frame.
+static void RB_GlowReduceImage( idImage *&image, int width, int height, int targetWidth, int targetHeight ) {
+	int step = 0;
 	while ( width > targetWidth || height > targetHeight ) {
 		width = width > targetWidth * 2 ? ( width + 1 ) / 2 : targetWidth;
 		height = height > targetHeight * 2 ? ( height + 1 ) / 2 : targetHeight;
+		idImage *stepImage = image;
+		if ( step < 8 ) {
+			idImageOpts opts;
+			opts.textureType = TT_2D;
+			opts.format = FMT_RGBA8;
+			opts.width = width;
+			opts.height = height;
+			opts.numLevels = 1;
+			idImage *allocated = globalImages->ScratchImage( va( "_glowReduce%d", step ), &opts, TF_LINEAR, TR_CLAMP, TD_DEFAULT );
+			if ( allocated != NULL ) {
+				stepImage = allocated;
+			}
+		}
 		RB_GlowBeginScreenPass( width, height );
 		RB_GlowDrawImage( image, GLS_DEPTHFUNC_ALWAYS | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO, 1.0f );
-		RB_GlowCopyViewToImage( image, width, height );
+		RB_GlowCopyViewToImage( stepImage, width, height );
 		RB_GlowEndScreenPass();
+		image = stepImage;
+		step++;
 	}
 }
 
@@ -14087,8 +14104,9 @@ static void RB_STD_GlowOverlay( void ) {
 	const int glowWidth = idMath::ClampInt( 1, GLOW_IMAGE_SIZE, viewWidth );
 	const int glowHeight = idMath::ClampInt( 1, GLOW_IMAGE_SIZE, viewHeight );
 	RB_GlowCopyViewToImage( globalImages->glowScreenImage );
-	RB_GlowReduceImage( globalImages->glowScreenImage, viewWidth, viewHeight, glowWidth, glowHeight );
-	RB_GlowBlurPass( globalImages->glowScreenImage, globalImages->glowCompositeImage, true, glowWidth, glowHeight );
+	idImage *reducedGlowImage = globalImages->glowScreenImage;
+	RB_GlowReduceImage( reducedGlowImage, viewWidth, viewHeight, glowWidth, glowHeight );
+	RB_GlowBlurPass( reducedGlowImage, globalImages->glowCompositeImage, true, glowWidth, glowHeight );
 	RB_GlowBlurPass( globalImages->glowCompositeImage, globalImages->glowCompositeImage, false, glowWidth, glowHeight );
 	RB_GlowBeginScreenPass();
 	RB_GlowDrawImage( globalImages->accumImage, GLS_DEPTHFUNC_ALWAYS | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO, 1.0f );

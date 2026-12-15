@@ -3158,7 +3158,6 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 	// BEFORE Step 2 registers bindless textures so bindless descriptors observe fresh views/generations
 	// (including under r_rtPrimaryRays 1 where the G-buffer pass is skipped).
 	if ( !snap.skipDynamicTextures ) {
-		bool updatedCin = ( vkRT.lastCinFrameCount == backEnd.frameCount );
 		for ( int i = 0; i < viewDef->numDrawSurfs; ++i ) {
 			const drawSurf_t *ds = viewDef->drawSurfs[ i ];
 			if ( ds == NULL || ds->material == NULL || !ds->material->IsDrawn() ) continue;
@@ -3169,19 +3168,15 @@ bool VK_RayTracing_PrepareView( const viewDef_t *viewDef ) {
 				if ( st == NULL ) continue;
 				if ( st->texture.dynamic == DI_REMOTE_RENDER && st->texture.image != NULL && st->texture.image->IsLoaded() ) {
 					VK_Exec_TransitionImageForSampling( st->texture.image );
-				} else if ( !updatedCin && st->texture.cinematic != NULL && globalImages->cinematicImage != NULL ) {
+				} else if ( st->texture.cinematic != NULL ) {
 					cinData_t cin = st->texture.cinematic->ImageForTime(
 						static_cast<int>( 1000.0f * ( viewDef->floatTime + viewDef->renderView.shaderParms[ 11 ] ) ) );
 					if ( cin.image != NULL && cin.imageHeight != cin.imageWidth * 6 ) {
-						// Shares the executor's residency record, so neither side uploads
-						// an unchanged decode again or trusts a frame the other replaced.
-						if ( !VK_Exec_CinematicResident( st->texture.cinematic, cin.frameSerial ) ) {
-							globalImages->cinematicImage->UploadScratch( cin.image, cin.imageWidth, cin.imageHeight );
-							VK_Exec_NoteCinematicUpload( st->texture.cinematic, cin.frameSerial );
+						idImage *cinImage = VK_Exec_ResolveCinematicImage( st->texture.cinematic, cin.image, cin.imageWidth, cin.imageHeight, cin.frameSerial );
+						if ( cinImage != NULL ) {
+							VK_Exec_TransitionImageForSampling( cinImage );
+							vkRT.lastCinFrameCount = backEnd.frameCount;
 						}
-						VK_Exec_TransitionImageForSampling( globalImages->cinematicImage );
-						vkRT.lastCinFrameCount = backEnd.frameCount;
-						updatedCin = true;
 					}
 				}
 			}
@@ -4658,6 +4653,14 @@ void VK_RayTracing_PrebuildWorldBLAS( const idRenderWorldLocal *world ) {
 			copyDep.pMemoryBarriers = &copyBar;
 			vkCmdPipelineBarrier2( cmd, &copyDep );
 
+			for ( uint32_t pi = 0; pi < vkRT.compactPendingCount[ s ]; ++pi ) {
+				if ( vkRT.compactPendingEntries[ s ][ pi ] != NULL ) {
+					vkRT.compactPendingEntries[ s ][ pi ]->compactPending = false;
+					vkRT.compactPendingEntries[ s ][ pi ] = NULL;
+				}
+			}
+			vkRT.compactPendingCount[ s ] = 0;
+
 			const uint32_t resetCount = static_cast<uint32_t>( Min<size_t>( c.newBuilds->size(), RT_MAX_COMPACT_QUERIES ) );
 			if ( resetCount > 0 ) {
 				vkCmdResetQueryPool( cmd, vkRT.compactQueryPools[ s ], 0, resetCount );
@@ -4902,6 +4905,11 @@ void VK_RayTracing_PrebuildWorldBLAS( const idRenderWorldLocal *world ) {
 								vkRT.lastCompactedBlasCount++;
 								totalCompacted++;
 							}
+						} else {
+							for ( compactJob_t &j : jobs ) {
+								vkDestroyAccelerationStructureKHR( vkCtx.device, j.newAs, NULL );
+								VK_RT_DestroyBuffer( j.newBuf );
+							}
 						}
 					} else {
 						for ( compactJob_t &j : jobs ) {
@@ -4944,6 +4952,12 @@ void VK_RayTracing_PrebuildWorldBLAS( const idRenderWorldLocal *world ) {
 		executeBatch();
 	}
 	vkRT.stagingCursor[ slot ] = 0;
+	for ( uint32_t pi = 0; pi < vkRT.compactPendingCount[ slot ]; ++pi ) {
+		if ( vkRT.compactPendingEntries[ slot ][ pi ] != NULL ) {
+			vkRT.compactPendingEntries[ slot ][ pi ]->compactPending = false;
+			vkRT.compactPendingEntries[ slot ][ pi ] = NULL;
+		}
+	}
 	vkRT.compactPendingCount[ slot ] = 0;
 
 	if ( totalBuilt > 0 ) {

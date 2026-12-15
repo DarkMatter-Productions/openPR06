@@ -2514,8 +2514,11 @@ void R_ShadowMapNoteEntityModel( idRenderEntityLocal *def, const idRenderModel *
 #ifdef OPENQ4_RENDERER_VK_MODULE
 	// nothing asks while no light can shed its volumes; an entity first seen
 	// then is unknown for the one view after they can
+	const int rtMode = r_rayTracing.GetInteger();
+	const bool rtReplacesStencil = ( rtMode == 2 || ( rtMode == 1 && r_rtShadows.GetBool() ) )
+		&& r_rayTracingAvailable.GetBool() && !r_rtForceFallback.GetBool();
 	if ( def == NULL || model == NULL || !r_shadowMapSkipStencilShadows.GetBool()
-			|| !r_useShadowMap.GetBool() || !r_shadows.GetBool() ) {
+			|| ( !r_useShadowMap.GetBool() && !rtReplacesStencil ) || !r_shadows.GetBool() ) {
 		return;
 	}
 	const int generation = VK_MaterialPrograms_NeedsStencilGeneration();
@@ -3529,6 +3532,22 @@ const float *R_SetupDrawSurfShaderRegisters( const viewEntity_t *space, const re
 		shaderParms = generatedShaderParms;
 	}
 
+	// Prey can place an entity in an independently scaled time group; apply that
+	// alternate clock here so main drawSurfs, shadow-map casters, and R_LinkLightSurf
+	// all evaluate registers identically.
+	const float oldFloatTime = tr.viewDef->floatTime;
+	const int oldRenderTime = tr.viewDef->renderView.time;
+	const bool swappedTimeGroup = distanceEntity != NULL && distanceEntity->timeGroup != 0;
+	if ( swappedTimeGroup ) {
+#ifdef OPENQ4_RENDERER_MODULE
+		const int groupTime = R_RendererGetTimeGroupTime( distanceEntity->timeGroup, oldRenderTime );
+#else
+		const int groupTime = game != NULL ? game->GetTimeGroupTime( distanceEntity->timeGroup ) : oldRenderTime;
+#endif
+		tr.viewDef->floatTime = groupTime * 0.001f;
+		tr.viewDef->renderView.time = groupTime;
+	}
+
 	// GetStage(0) below returns &stages[0], which is NULL-based when the material
 	// has no stages (idMaterial only allocates the stage array when numStages>0),
 	// so require at least one stage before reading pStage->color.registers.
@@ -3546,6 +3565,11 @@ const float *R_SetupDrawSurfShaderRegisters( const viewEntity_t *space, const re
 	}
 
 	shader->EvaluateRegisters( regs, shaderParms, tr.viewDef, soundEmitter );
+
+	if ( swappedTimeGroup ) {
+		tr.viewDef->floatTime = oldFloatTime;
+		tr.viewDef->renderView.time = oldRenderTime;
+	}
 
 	if ( memoSpace != NULL
 			&& memoSpace->numShaderRegisterMemos < (int)( sizeof( memoSpace->shaderRegisterMemoMaterials ) / sizeof( memoSpace->shaderRegisterMemoMaterials[0] ) ) ) {
@@ -3652,22 +3676,7 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 	}
 
 	// Keep shadow-caster and main draw-surf material evaluation on the same code path.
-	// Prey can place an entity in an independently scaled time group; only material
-	// register evaluation observes that alternate clock.
-	const float oldFloatTime = tr.viewDef->floatTime;
-	const int oldRenderTime = tr.viewDef->renderView.time;
-	if ( renderEntity != NULL && renderEntity->timeGroup != 0 ) {
-#ifdef OPENQ4_RENDERER_MODULE
-		const int groupTime = R_RendererGetTimeGroupTime( renderEntity->timeGroup, oldRenderTime );
-#else
-		const int groupTime = game != NULL ? game->GetTimeGroupTime( renderEntity->timeGroup ) : oldRenderTime;
-#endif
-		tr.viewDef->floatTime = groupTime * 0.001f;
-		tr.viewDef->renderView.time = groupTime;
-	}
 	drawSurf->shaderRegisters = R_SetupDrawSurfShaderRegisters( space, renderEntity, shader );
-	tr.viewDef->floatTime = oldFloatTime;
-	tr.viewDef->renderView.time = oldRenderTime;
 	drawSurf->area = tr.viewDef->skipDrawSurfAreaResolve ? R_FallbackDrawSurfArea( space ) : R_ResolveDrawSurfArea( tri, space );
 
 	R_FinalizeDrawSurf( drawSurf );

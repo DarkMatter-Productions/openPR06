@@ -655,9 +655,15 @@ void R_MirrorRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect sciss
 	tr.pc.c_eyeSubviews++;
 	// its own image: OpenGL's post passes resize _scratch every frame, which
 	// reallocated it and reset the wrap the mirror's screen texgen needs
-	stage->image = globalImages->ImageFromFile( "_mirrorRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
-
-	tr.CaptureRenderToImage( stage->image->GetName() );
+	if ( stage->image == NULL || idStr::Icmp( stage->image->GetName(), "_mirrorRender" ) != 0 ) {
+		stage->image = globalImages->ImageFromFile( "_mirrorRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
+	}
+	if ( stage->image == NULL ) {
+		stage->image = globalImages->scratchImage;
+	}
+	if ( stage->image != NULL ) {
+		tr.CaptureRenderToImage( stage->image->GetName() );
+	}
 	tr.UnCrop();
 }
 
@@ -700,9 +706,15 @@ void R_ReflectionRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect s
 
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
-	stage->image = globalImages->ImageFromFile( "_reflectionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
-
-	tr.CaptureRenderToImage( stage->image->GetName() );
+	if ( stage->image == NULL || idStr::Icmp( stage->image->GetName(), "_reflectionRender" ) != 0 ) {
+		stage->image = globalImages->ImageFromFile( "_reflectionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
+	}
+	if ( stage->image == NULL ) {
+		stage->image = globalImages->scratchImage;
+	}
+	if ( stage->image != NULL ) {
+		tr.CaptureRenderToImage( stage->image->GetName() );
+	}
 	tr.UnCrop();
 }
 
@@ -752,9 +764,15 @@ static void R_RefractionRender( drawSurf_t *surf, textureStage_t *stage, idScree
 
 	stage->dynamicFrameCount = R_VR_EyeSubviewFrameKey();
 	tr.pc.c_eyeSubviews++;
-	stage->image = globalImages->ImageFromFile( "_refractionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
-
-	tr.CaptureRenderToImage( stage->image->GetName() );
+	if ( stage->image == NULL || idStr::Icmp( stage->image->GetName(), "_refractionRender" ) != 0 ) {
+		stage->image = globalImages->ImageFromFile( "_refractionRender", TF_DEFAULT, TR_REPEAT, TD_DEFAULT );
+	}
+	if ( stage->image == NULL ) {
+		stage->image = globalImages->scratchImage;
+	}
+	if ( stage->image != NULL ) {
+		tr.CaptureRenderToImage( stage->image->GetName() );
+	}
 	tr.UnCrop();
 }
 

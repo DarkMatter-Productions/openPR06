@@ -1766,7 +1766,7 @@ static bool RB_DetectInteractionColorMode( const char *programSource, interactio
 	return false;
 }
 
-static void RB_UpdateInteractionColorMode( bool forcePrint ) {
+static void RB_UpdateInteractionColorMode( bool forcePrint, bool standalone = false ) {
 	const int modeOverride = idMath::ClampInt( 0, 2, r_interactionColorMode.GetInteger() );
 	interactionColorMode_t requestedMode = g_interactionVertexProgramAutoColorMode;
 	interactionColorMode_t effectiveMode = g_interactionVertexProgramAutoColorMode;
@@ -1798,7 +1798,8 @@ static void RB_UpdateInteractionColorMode( bool forcePrint ) {
 	g_interactionVertexProgramOverride = modeOverride;
 
 	if ( forcePrint || changed ) {
-		common->Printf( ": interaction color mode = %s (auto=%s, override=%s)\n",
+		common->Printf( "%s: interaction color mode = %s (auto=%s, override=%s)\n",
+			standalone ? "glprogs/interaction.vfp" : "",
 			RB_InteractionColorModeName( g_interactionVertexProgramColorMode ),
 			RB_InteractionColorModeName( g_interactionVertexProgramAutoColorMode ),
 			RB_InteractionColorOverrideName( g_interactionVertexProgramOverride ) );
@@ -14061,6 +14062,30 @@ static void RB_ShadowMapDrawReceiverFallbacks( const viewLight_t *vLight, const 
 	RB_ShadowMapEndTimedPhase( timedPhase );
 }
 
+static int RB_ShadowMapActiveReceiverAlphaBits( void ) {
+	if ( g_shadowMapReceiverOverrideFbo != 0 ) {
+		return 8;
+	}
+	if ( backEnd.renderTexture != NULL ) {
+		const idImage *colorImage = backEnd.renderTexture->GetColorImage( 0 );
+		if ( colorImage == NULL ) {
+			return 0;
+		}
+		switch ( colorImage->GetOpts().format ) {
+			case FMT_RGBA16F:
+				return 16;
+			case FMT_RGBA8:
+			case FMT_SRGBA8:
+			case FMT_L8A8:
+			case FMT_ALPHA:
+				return 8;
+			default:
+				return 0;
+		}
+	}
+	return glConfig.alphaBits;
+}
+
 // OPENPR06: whether this pass's Prey program receivers can take the light's
 // map. The pass must draw into a target with real destination alpha.
 static bool RB_ShadowMapProgramReceiversMaskable( const drawSurf_t *interactions ) {
@@ -14068,8 +14093,7 @@ static bool RB_ShadowMapProgramReceiversMaskable( const drawSurf_t *interactions
 		|| !RB_DrawSurfChainHasFilteredSurface( interactions, RB_SurfaceShadowMapMaskableProgramReceiver ) ) {
 		return false;
 	}
-	GLint alphaBits = 0;
-	glGetIntegerv( GL_ALPHA_BITS, &alphaBits );
+	const int alphaBits = RB_ShadowMapActiveReceiverAlphaBits();
 	if ( alphaBits < 8 && RB_ShadowMapVerboseReport() ) {
 		common->Printf( "SM program-receivers light=%d alphaBits=%d path=stencil-volumes\n",
 			RB_ShadowMapLightIndex( backEnd.vLight ), alphaBits );
@@ -14862,9 +14886,12 @@ void RB_ARB2_DrawShaderInteraction( const drawInteraction_t *din, const shaderSt
 	// the modern receiver FBO's depth is not bit-identical to the GL_EQUAL
 	// pass's, so interactions there test GL_LESS, as the stock ones and this
 	// stage's visibility pass do
+	const int savedStateBits = backEnd.glState.glStateBits;
 	const int interactionDepthFunc = ( g_shadowMapReceiverOverrideFbo != 0 && backEnd.depthFunc == GLS_DEPTHFUNC_EQUAL )
 		? GLS_DEPTHFUNC_LESS : backEnd.depthFunc;
-	GL_State( RB_ShadowMapModulatedStateBits( surfaceStage->drawStateBits | GLS_DEPTHMASK | interactionDepthFunc ) );
+	const int stageStateBits = ( surfaceStage->drawStateBits & ~( GLS_DEPTHFUNC_EQUAL | GLS_DEPTHFUNC_ALWAYS ) )
+		| GLS_DEPTHMASK | interactionDepthFunc;
+	GL_State( RB_ShadowMapModulatedStateBits( stageStateBits ) );
 	RB_ARB2_SetVertexEnvParm( PP_LIGHT_ORIGIN, din->localLightOrigin.ToFloatPtr() );
 	RB_ARB2_SetVertexEnvParm( PP_VIEW_ORIGIN, din->localViewOrigin.ToFloatPtr() );
 	RB_ARB2_SetVertexEnvParm( PP_LIGHT_PROJECT_S, din->lightProjection[0].ToFloatPtr() );
@@ -14942,8 +14969,21 @@ void RB_ARB2_DrawShaderInteraction( const drawInteraction_t *din, const shaderSt
 		}
 	}
 
+	const idMaterial *surfaceMaterial = din->surf->material;
+	const bool materialPolygonOffset = surfaceMaterial != NULL && surfaceMaterial->TestMaterialFlag( MF_POLYGONOFFSET );
+	const bool modernDepthTolerance = !materialPolygonOffset && g_shadowMapReceiverOverrideFbo != 0 && backEnd.depthFunc == GLS_DEPTHFUNC_EQUAL;
+	if ( modernDepthTolerance ) {
+		glEnable( GL_POLYGON_OFFSET_FILL );
+		glPolygonOffset( 0.0f, -1.0f );
+	}
+
 	RB_DrawElementsWithCounters( din->surf->geo );
 
+	if ( modernDepthTolerance ) {
+		glDisable( GL_POLYGON_OFFSET_FILL );
+	}
+
+	GL_State( savedStateBits );
 	GL_SelectTextureNoClient( 7 );
 	globalImages->BindNull();
 	GL_SelectTextureNoClient( 6 );
@@ -16964,17 +17004,12 @@ static bool RB_SharedWorldInteractionGLPreflightMapTransaction(
 		prepared.mapStencilWasEnabled =
 			glIsEnabled( GL_STENCIL_TEST ) != 0;
 		prepared.mapCullWasEnabled = glIsEnabled( GL_CULL_FACE ) != 0;
-		GLboolean depthWrite = GL_TRUE;
-		GLboolean colorWrite[4] = {
-			GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE
-		};
-		glGetBooleanv( GL_DEPTH_WRITEMASK, &depthWrite );
-		glGetBooleanv( GL_COLOR_WRITEMASK, colorWrite );
-		prepared.mapDepthWriteWasEnabled = depthWrite != 0;
-		for ( int component = 0; component < 4; ++component ) {
-			prepared.mapColorWriteWasEnabled[component] =
-				colorWrite[component] != 0;
-		}
+		const int stateBits = backEnd.glState.glStateBits;
+		prepared.mapDepthWriteWasEnabled = ( stateBits & GLS_DEPTHMASK ) == 0;
+		prepared.mapColorWriteWasEnabled[0] = ( stateBits & GLS_REDMASK ) == 0;
+		prepared.mapColorWriteWasEnabled[1] = ( stateBits & GLS_GREENMASK ) == 0;
+		prepared.mapColorWriteWasEnabled[2] = ( stateBits & GLS_BLUEMASK ) == 0;
+		prepared.mapColorWriteWasEnabled[3] = ( stateBits & GLS_ALPHAMASK ) == 0;
 		prepared.mapSavedFaceCulling = backEnd.glState.faceCulling;
 		glGetFloatv( GL_COLOR_CLEAR_VALUE, prepared.mapSavedClearColor );
 	}
@@ -19539,7 +19574,7 @@ void RB_ARB2_DrawInteractions( void ) {
 
 	if ( r_interactionColorMode.IsModified() ) {
 		r_interactionColorMode.ClearModified();
-		RB_UpdateInteractionColorMode( true );
+		RB_UpdateInteractionColorMode( true, true );
 	}
 
 	GL_SelectTexture( 0 );
@@ -20530,6 +20565,7 @@ void R_LoadARBProgram( int progIndex ) {
 		}
 		g_interactionVertexProgramAutoColorMode = detectedMode;
 		R_SetRendererStartupPhase( RENDERER_STARTUP_PHASE_ARB2_INTERACTION_COLOR_MODE );
+		r_interactionColorMode.ClearModified();
 		RB_UpdateInteractionColorMode( true );
 	}
 

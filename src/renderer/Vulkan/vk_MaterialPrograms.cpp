@@ -67,6 +67,14 @@ std::vector<std::unique_ptr<Program>> programs;
 // re-read on every draw.
 std::unordered_map<std::string, int> currentPrograms;
 std::unordered_map<std::string, uint64_t> rejectedKeys;
+// Fast 1-entry last-hit cache for back-to-back ARBParameters() + BindARB() pairs.
+struct LastARBHit {
+    const char *vertexFile = NULL;
+    const char *fragmentFile = NULL;
+    bool interaction = false;
+    Program *program = NULL;
+};
+LastARBHit lastARBHit;
 std::mutex nativeFamilyMutex;
 // Transparent comparators: per-draw lookups by const char * build no std::string.
 std::map<std::string, vkGLSLProgramFamily_t, std::less<>> nativeFamilies;
@@ -408,6 +416,12 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
     const char *vertexCStr = vertexFile != NULL ? vertexFile : "";
     const char *fragmentCStr = fragmentFile != NULL ? fragmentFile : "";
     if ( vertexCStr[0] == '\0' && fragmentCStr[0] == '\0' ) { return NULL; }
+    if ( !precacheOnly && lastARBHit.program != NULL
+            && lastARBHit.interaction == interaction
+            && lastARBHit.vertexFile == vertexFile
+            && lastARBHit.fragmentFile == fragmentFile ) {
+        return lastARBHit.program;
+    }
     thread_local std::string key;
     key.clear();
     key.append( interaction ? "arbi|" : "arb|" );
@@ -415,7 +429,13 @@ Program *FindARB( const char *vertexFile, const char *fragmentFile, bool interac
     key.push_back( '|' );
     key.append( fragmentCStr );
     auto found = currentPrograms.find( key );
-    if ( found != currentPrograms.end() ) { return programs[found->second].get(); }
+    if ( found != currentPrograms.end() ) {
+        Program *hit = programs[found->second].get();
+        if ( !precacheOnly && hit != NULL ) {
+            lastARBHit = { vertexFile, fragmentFile, interaction, hit };
+        }
+        return hit;
+    }
     if ( RecentlyRejected( key ) ) { return NULL; }
     const std::string vertexName( vertexCStr );
     const std::string fragmentName( fragmentCStr );
@@ -755,6 +775,7 @@ void VK_MaterialPrograms_Reload() {
     R_RenderThread_Sync( "material program reload" );
     currentPrograms.clear();
     rejectedKeys.clear();
+    lastARBHit = {};
     {
         std::lock_guard<std::mutex> lock( arbTranslatableMutex );
         arbTranslatable.clear();
@@ -1169,7 +1190,7 @@ void VK_MaterialPrograms_Shutdown() {
     if ( uniformLayout != VK_NULL_HANDLE ) { vkDestroyDescriptorSetLayout( vkCtx.device, uniformLayout, NULL ); }
     if ( textureLayout != VK_NULL_HANDLE ) { vkDestroyDescriptorSetLayout( vkCtx.device, textureLayout, NULL ); }
     pipelineLayout = VK_NULL_HANDLE; uniformLayout = textureLayout = VK_NULL_HANDLE;
-    programs.clear(); currentPrograms.clear(); rejectedKeys.clear();
+    programs.clear(); currentPrograms.clear(); rejectedKeys.clear(); lastARBHit = {};
     {
         std::lock_guard<std::mutex> lock( arbTranslatableMutex );
         arbTranslatable.clear();

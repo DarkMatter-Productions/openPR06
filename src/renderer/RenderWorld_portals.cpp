@@ -887,9 +887,6 @@ void idRenderWorldLocal::AddAreaEntityRefs( int areaNum, const portalStack_t *ps
 			continue;
 		}
 
-		// remove decals that are completely faded away
-		R_FreeEntityDefFadedDecals( entity, tr.viewDef->renderView.time );
-
 		if ( tr.viewDef->renderView.viewSpiritEntities ) {
 			if ( entity->parms.onlyInvisibleInSpirit ) {
 				continue;

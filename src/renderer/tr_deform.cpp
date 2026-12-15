@@ -1623,9 +1623,8 @@ static void R_ParticleDeform( drawSurf_t *surf, bool useArea ) {
 	}
 
 	float totalArea = 0.0f;
-	float *sourceTriAreas = NULL;
+	OPENQ4_ALLOC16_SCRATCH( float, sourceTriAreas, useArea ? numSourceTris : 0 );
 	if ( useArea ) {
-		sourceTriAreas = static_cast<float *>( _alloca16( sizeof( sourceTriAreas[0] ) * numSourceTris ) );
 		for ( int triNum = 0; triNum < numSourceTris; ++triNum ) {
 			const int firstIndex = triNum * 3;
 			sourceTriAreas[triNum] = totalArea;

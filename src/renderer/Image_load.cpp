@@ -2738,6 +2738,7 @@ struct glHDRMSAAResolveProgram_t {
 	GLhandleARB	fragmentShader;
 	GLint		sourceLoc;
 	GLint		offsetLoc;
+	GLint		scaleLoc;
 	GLint		sampleCountLoc;
 	int			generation;
 	bool		attempted;
@@ -2802,10 +2803,11 @@ static bool R_GL_EnsureHDRMSAAResolveProgram( void ) {
 	static const char *fragBody =
 		"uniform sampler2DMS uSource;\n"
 		"uniform ivec2 uOffset;\n"
+		"uniform vec2 uScale;\n"
 		"uniform int uSampleCount;\n"
 		"void main() {\n"
 		"	ivec2 texSize = textureSize( uSource );\n"
-		"	ivec2 coord = clamp( ivec2( gl_FragCoord.xy ) + uOffset, ivec2( 0 ), max( texSize - ivec2( 1 ), ivec2( 0 ) ) );\n"
+		"	ivec2 coord = clamp( ivec2( floor( gl_FragCoord.xy * uScale ) ) + uOffset, ivec2( 0 ), max( texSize - ivec2( 1 ), ivec2( 0 ) ) );\n"
 		"	vec4 sumLinear = vec4( 0.0 );\n"
 		"	vec3 sumKaris = vec3( 0.0 );\n"
 		"	float maxPeak = 0.0;\n"
@@ -2875,13 +2877,14 @@ static bool R_GL_EnsureHDRMSAAResolveProgram( void ) {
 	g_glHDRMSAAResolve.fragmentShader = fs;
 	g_glHDRMSAAResolve.sourceLoc = glGetUniformLocationARB( prog, "uSource" );
 	g_glHDRMSAAResolve.offsetLoc = glGetUniformLocationARB( prog, "uOffset" );
+	g_glHDRMSAAResolve.scaleLoc = glGetUniformLocationARB( prog, "uScale" );
 	g_glHDRMSAAResolve.sampleCountLoc = glGetUniformLocationARB( prog, "uSampleCount" );
 	g_glHDRMSAAResolve.valid = true;
 	return true;
 }
 
-bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, int srcY, int width, int height ) {
-	if ( srcTexture == 0 || srcSamples <= 1 || width <= 0 || height <= 0 ) {
+static bool R_GL_ResolveHDRMSAATextureScaled( GLuint srcTexture, int srcSamples, int srcX, int srcY, int srcWidth, int srcHeight, int dstWidth, int dstHeight ) {
+	if ( srcTexture == 0 || srcSamples <= 1 || srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0 ) {
 		return false;
 	}
 	if ( !R_GL_EnsureHDRMSAAResolveProgram() ) {
@@ -2895,7 +2898,7 @@ bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, in
 	const int savedTmu = backEnd.glState.currenttmu;
 	glActiveTextureARB( GL_TEXTURE0_ARB );
 
-	glViewport( 0, 0, width, height );
+	glViewport( 0, 0, dstWidth, dstHeight );
 	glDisable( GL_DEPTH_TEST );
 	glDepthMask( GL_FALSE );
 	glDisable( GL_CULL_FACE );
@@ -2919,6 +2922,11 @@ bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, in
 	if ( g_glHDRMSAAResolve.offsetLoc >= 0 ) {
 		glUniform2iARB( g_glHDRMSAAResolve.offsetLoc, srcX, srcY );
 	}
+	if ( g_glHDRMSAAResolve.scaleLoc >= 0 ) {
+		glUniform2fARB( g_glHDRMSAAResolve.scaleLoc,
+			static_cast<float>( srcWidth ) / static_cast<float>( dstWidth ),
+			static_cast<float>( srcHeight ) / static_cast<float>( dstHeight ) );
+	}
 	if ( g_glHDRMSAAResolve.sampleCountLoc >= 0 ) {
 		glUniform1iARB( g_glHDRMSAAResolve.sampleCountLoc, srcSamples );
 	}
@@ -2936,10 +2944,21 @@ bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, in
 	glPopAttrib();
 	return true;
 }
+
+bool R_GL_ResolveHDRMSAATexture( GLuint srcTexture, int srcSamples, int srcX, int srcY, int width, int height ) {
+	return R_GL_ResolveHDRMSAATextureScaled( srcTexture, srcSamples, srcX, srcY, width, height, width, height );
+}
 #endif
 
 static bool R_ShouldApplyLowresFullscreenFX( const idStr &name ) {
-	if ( !cvarSystem->GetCVarBool( "g_lowresFullscreenFX" ) ) {
+	static idCVar *lowresCVar = NULL;
+	if ( lowresCVar == NULL && cvarSystem != NULL ) {
+		lowresCVar = cvarSystem->Find( "g_lowresFullscreenFX" );
+	}
+	const bool enabled = lowresCVar != NULL
+		? lowresCVar->GetBool()
+		: ( cvarSystem != NULL && cvarSystem->GetCVarBool( "g_lowresFullscreenFX" ) );
+	if ( !enabled ) {
 		return false;
 	}
 	return name.Icmp( "_currentRender" ) == 0
@@ -3057,10 +3076,10 @@ bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 			idImage *srcColor = backEnd.renderTexture->GetColorImage( 0 );
 			if ( srcColor != NULL && srcColor->GetOpts().numMSAASamples > 1
 					&& srcColor->GetOpts().format == FMT_RGBA16F ) {
-				resolvedHDR = R_GL_ResolveHDRMSAATexture(
+				resolvedHDR = R_GL_ResolveHDRMSAATextureScaled(
 					srcColor->GetDeviceHandle(),
 					srcColor->GetOpts().numMSAASamples,
-					x, y, imageWidth, imageHeight );
+					x, y, sourceWidth, sourceHeight, imageWidth, imageHeight );
 			}
 		}
 #endif

@@ -6300,9 +6300,35 @@ bool VK_GuiExecutor_PrepareStartup( void ) {
 	return true;
 }
 
+// mirrors the GL backend's cross-frame cinematic upload dedupe (tr_render.cpp)
+static const idCinematic *	vkGuiLastCinematic = NULL;
+static int					vkGuiLastCinematicSerial = 0;
+static unsigned long long	vkGuiLastCinematicStorageGeneration = 0;
+
+static const int VK_CINEMATIC_POOL_SIZE = 8;
+struct vkCinematicSlot_t {
+	const idCinematic *		cinematic;
+	int						frameSerial;
+	unsigned long long		storageGeneration;
+	int						lastUsedFrame;
+	idImage *				image;
+};
+static vkCinematicSlot_t	vkCinematicPool[ VK_CINEMATIC_POOL_SIZE ];
+
+static void VK_Exec_ResetCinematicPool( void ) {
+	memset( vkCinematicPool, 0, sizeof( vkCinematicPool ) );
+	vkGuiLastCinematic = NULL;
+	vkGuiLastCinematicSerial = 0;
+	vkGuiLastCinematicStorageGeneration = 0;
+}
+
+static idList<vkGpuSkinningDispatch_t> vkGpuSkinningDispatchScratch;
+
 void VK_GuiExecutor_Shutdown( void ) {
 	VK_GuiExecutor_StopAsyncPipelineWarmup( false );
 	vkPBRDescriptorCheckpoint.active = false;
+	VK_Exec_ResetCinematicPool();
+	vkGpuSkinningDispatchScratch.Clear();
 	// the post/scene/debug passes free their render textures and shader
 	// modules first; their pipelines are destroyed with the others below
 	// (a pipeline outlives the modules it was built from)
@@ -12139,8 +12165,8 @@ static bool VK_GpuSkinning_DispatchView( const viewDef_t *viewDef ) {
 		return true;
 	}
 	const int deviceWriteAlignment = Max( 64, static_cast<int>( nonCoherentAtomSize ) );
-	idTempArray<vkGpuSkinningDispatch_t> dispatches(
-			static_cast<unsigned int>( viewDef->numDrawSurfs ) );
+	vkGpuSkinningDispatchScratch.SetNum( viewDef->numDrawSurfs, false );
+	vkGpuSkinningDispatch_t *dispatches = vkGpuSkinningDispatchScratch.Ptr();
 	int dispatchCount = 0;
 	int firstHostWrite = INT_MAX;
 	int lastHostWrite = 0;
@@ -17231,11 +17257,6 @@ static void VK_Exec_DrawProgramStage( const viewDef_t *viewDef,
 	}
 }
 
-// mirrors the GL backend's cross-frame cinematic upload dedupe (tr_render.cpp)
-static const idCinematic *	vkGuiLastCinematic = NULL;
-static int					vkGuiLastCinematicSerial = 0;
-static unsigned long long	vkGuiLastCinematicStorageGeneration = 0;
-
 // Every writer of globalImages->cinematicImage (the stage path below and the
 // ray-tracing pre-pass) records what the image now holds, so the residency
 // check never trusts a frame that another cinematic overwrote.
@@ -17253,6 +17274,81 @@ bool VK_Exec_CinematicResident( const idCinematic *cinematic, int frameSerial ) 
 		&& frameSerial == vkGuiLastCinematicSerial && image->IsLoaded()
 		&& image->GetStorageGeneration() == vkGuiLastCinematicStorageGeneration
 		&& image->GetOpts().textureType == TT_2D;
+}
+
+idImage *VK_Exec_ResolveCinematicImage( const idCinematic *cinematic, const byte *image, int imageWidth, int imageHeight, int frameSerial ) {
+	if ( cinematic == NULL || image == NULL || imageWidth <= 0 || imageHeight <= 0 ) {
+		return globalImages->blackImage;
+	}
+	const bool isCubeCinematic = ( imageHeight == imageWidth * 6 );
+	if ( isCubeCinematic ) {
+		if ( globalImages->cinematicImage == NULL ) {
+			return globalImages->blackImage;
+		}
+		globalImages->cinematicImage->UploadScratch( image, imageWidth, imageHeight );
+		VK_Exec_NoteCinematicUpload( cinematic, frameSerial );
+		return globalImages->cinematicImage;
+	}
+
+	const int currentFrame = backEnd.frameCount;
+	int matchSlot = -1;
+	int emptySlot = -1;
+	int lruSlot = 0;
+	int lruFrame = INT_MAX;
+	for ( int i = 0; i < VK_CINEMATIC_POOL_SIZE; ++i ) {
+		if ( vkCinematicPool[ i ].cinematic == cinematic ) {
+			matchSlot = i;
+			break;
+		}
+		if ( vkCinematicPool[ i ].cinematic == NULL && emptySlot < 0 ) {
+			emptySlot = i;
+		}
+		if ( vkCinematicPool[ i ].lastUsedFrame < lruFrame ) {
+			lruFrame = vkCinematicPool[ i ].lastUsedFrame;
+			lruSlot = i;
+		}
+	}
+
+	const int chosen = ( matchSlot >= 0 ) ? matchSlot : ( emptySlot >= 0 ? emptySlot : lruSlot );
+	vkCinematicSlot_t &slot = vkCinematicPool[ chosen ];
+	idImage *targetImage = ( chosen == 0 ) ? globalImages->cinematicImage : slot.image;
+	if ( chosen > 0 ) {
+		idImageOpts opts;
+		opts.textureType = TT_2D;
+		opts.format = FMT_RGBA8;
+		opts.width = imageWidth;
+		opts.height = imageHeight;
+		opts.numLevels = 1;
+		idImage *poolImage = globalImages->ScratchImage( va( "_cinematicPool%d", chosen ), &opts, TF_LINEAR, TR_CLAMP, TD_DEFAULT );
+		if ( poolImage != NULL ) {
+			targetImage = poolImage;
+		} else {
+			targetImage = globalImages->cinematicImage;
+		}
+	}
+	if ( targetImage == NULL ) {
+		return globalImages->blackImage;
+	}
+
+	const bool sameFrameResident = ( matchSlot >= 0 )
+		&& frameSerial != 0
+		&& slot.frameSerial == frameSerial
+		&& slot.image == targetImage
+		&& targetImage->IsLoaded()
+		&& targetImage->GetStorageGeneration() == slot.storageGeneration
+		&& targetImage->GetOpts().textureType == TT_2D;
+	if ( !sameFrameResident ) {
+		targetImage->UploadScratch( image, imageWidth, imageHeight );
+		slot.cinematic = cinematic;
+		slot.frameSerial = frameSerial;
+		slot.storageGeneration = targetImage->GetStorageGeneration();
+		slot.image = targetImage;
+		if ( targetImage == globalImages->cinematicImage ) {
+			VK_Exec_NoteCinematicUpload( cinematic, frameSerial );
+		}
+	}
+	slot.lastUsedFrame = currentFrame;
+	return targetImage;
 }
 
 static bool VK_Exec_StageIsDstAlphaMaskWriter( const shaderStage_t *stage ) {
@@ -17714,14 +17810,7 @@ static void VK_Exec_DrawAmbientStages( const viewDef_t *viewDef, const drawSurf_
 				cinData_t cin = pStage->texture.cinematic->ImageForTime(
 						(int)( 1000 * ( viewDef->floatTime + viewDef->renderView.shaderParms[ 11 ] ) ) );
 				if ( cin.image != NULL ) {
-					const bool sameFrameResident =
-						VK_Exec_CinematicResident( pStage->texture.cinematic, cin.frameSerial )
-						&& cin.imageHeight != cin.imageWidth * 6;
-					if ( !sameFrameResident ) {
-						globalImages->cinematicImage->UploadScratch( cin.image, cin.imageWidth, cin.imageHeight );
-						VK_Exec_NoteCinematicUpload( pStage->texture.cinematic, cin.frameSerial );
-					}
-					stageImage = globalImages->cinematicImage;
+					stageImage = VK_Exec_ResolveCinematicImage( pStage->texture.cinematic, cin.image, cin.imageWidth, cin.imageHeight, cin.frameSerial );
 				} else {
 					stageImage = globalImages->blackImage;
 				}
