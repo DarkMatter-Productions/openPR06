@@ -72,6 +72,14 @@ public:
 	float						lighterTemperature;			// Temp of the lighter.  0 = cold, 1 = too hot to use
 	renderLight_t				lighter;					// lighter
 	int							lighterHandle;
+	bool						lighterParmsCached;
+	float						lighterYSpeed;
+	float						lighterYSize;
+	float						lighterZSpeed;
+	float						lighterZSize;
+	float						lighterHeatRate;
+	float						lighterCoolRate;
+	idVec3						lighterOffset;
 
 	idEntityPtr<hhSpiritProxy>	spiritProxy;				// Proxy player when the player is spiritwalking
 	int							lastWeaponSpirit;			// Last weapon the player held before entering spirit mode

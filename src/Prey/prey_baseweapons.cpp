@@ -166,8 +166,9 @@ hhWeapon::~hhWeapon() {
 	SAFE_DELETE_PTR( fireController );
 	SAFE_DELETE_PTR( altFireController );
 
-	if ( nozzleFx && nozzleGlowHandle != -1 ) {
+	if ( nozzleGlowHandle != -1 ) {
 		gameRenderWorld->FreeLightDef( nozzleGlowHandle );
+		nozzleGlowHandle = -1;
 	}
 }
 
@@ -216,7 +217,7 @@ void hhWeapon::Save( idSaveGame *savefile ) const {
 
 	savefile->WriteVec3( pushVelocity );
 
-	savefile->WriteString( weaponDef->GetName() );
+	savefile->WriteString( weaponDef ? weaponDef->GetName() : "" );
 
 	savefile->WriteString( icon );
 
@@ -362,8 +363,11 @@ void hhWeapon::Clear( void ) {
 
 	// nozzle fx
 	nozzleFx = false;
+	if ( nozzleGlowHandle != -1 ) {
+		gameRenderWorld->FreeLightDef( nozzleGlowHandle );
+		nozzleGlowHandle = -1;
+	}
 	memset( &nozzleGlow, 0, sizeof( nozzleGlow ) );
-	nozzleGlowHandle		= -1;
 	nozzleJointHandle.Clear();
 
 	memset( &refSound, 0, sizeof( refSound_t ) );
@@ -678,7 +682,9 @@ This returns the offset and axis of a weapon bone in world space, suitable for a
 bool hhWeapon::GetJointWorldTransform( const weaponJointHandle_t& handle, idVec3 &offset, idMat3 &axis, bool muzzleOnly ) {
 	//FIXME: this seems to work but may need revisiting
 	//FIXME: totally forgot about mirrors and portals.  This may not work.
-	if( (!pm_thirdPerson.GetBool() && owner == gameLocal.GetLocalPlayer()) || (gameLocal.GetLocalPlayer() && gameLocal.GetLocalPlayer()->spectating && gameLocal.GetLocalPlayer()->spectator == owner->entityNumber) || (gameLocal.isServer && !muzzleOnly)) { //rww - mp server should always create projectiles from the viewmodel
+	idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+	const bool isSpectatedOwner = ( localPlayer && localPlayer->spectating && owner.IsValid() && localPlayer->spectator == owner->entityNumber );
+	if( (!pm_thirdPerson.GetBool() && owner.IsValid() && owner == localPlayer) || isSpectatedOwner || (gameLocal.isServer && !muzzleOnly)) { //rww - mp server should always create projectiles from the viewmodel
 		// view model
 		if ( hhAnimatedEntity::GetJointWorldTransform(handle.view, offset, axis) ) {
 			return true;
@@ -1091,7 +1097,7 @@ hhWeapon::ShowCrosshair
 */
 bool hhWeapon::ShowCrosshair( void ) const {
 	//HUMANHEAD: aob - added cinematic check
-	return !( state == idStr( WP_RISING ) || state == idStr( WP_LOWERING ) || state == idStr( WP_HOLSTERED ) ) && !owner->InCinematic();
+	return ( status != WP_RISING && status != WP_LOWERING && status != WP_HOLSTERED ) && ( !owner.IsValid() || !owner->InCinematic() );
 }
 
 /*

@@ -254,7 +254,7 @@ void hhBeamSystem::SetTargetEntity( idEntity *ent, const char *boneName, const i
 
 	targetEntity = ent;
 
-	if ( ent == NULL || boneName == NULL ) {
+	if ( ent == NULL || boneName == NULL || ent->GetAnimator() == NULL ) {
 		targetEntityId = 0;
 		targetEntityOffset.Zero();
 		SetTargetLocation( offset );
@@ -518,7 +518,9 @@ void hhBeamSystem::Think( void ) {
 			beamAxis = GetPhysics()->GetAxis();
 		}
 
-		assert(decl);
+		if ( !decl ) {
+			return;
+		}
 		for( int i = 0; i < decl->numBeams; i++) {
 			ExecuteBeam( i, &beamList[i] );
 			beamList[i].TransformNodes();
@@ -1143,8 +1145,10 @@ void hhBeamSystem::Restore( idRestoreGame *savefile ) {
 	savefile->ReadBool( bRigidBeamLength );
 	savefile->ReadFloat( phaseScale );
 	savefile->ReadFloat( offsetScale );
-	savefile->ReadBool( bActive );
+	bool wasActive = false;
+	savefile->ReadBool( wasActive );
 
-	Activate(bActive);
+	bActive = !wasActive;
+	Activate( wasActive );
 }
 

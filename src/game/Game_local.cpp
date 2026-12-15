@@ -2991,7 +2991,7 @@ void idGameLocal::SortSnapshotEntityList( void ) {
 				// if there is an entity on the team using parametric physics
 				if ( part ) {
 					ent->snapshotNode.Remove();
-					ent->snapshotNode.AddToFront( activeEntities );
+					ent->snapshotNode.AddToFront( snapshotEntities );
 				}
 			}
 		}

@@ -122,6 +122,8 @@ private:
 	idList<proximityEntity_t>		proximityEntities;
 
 	idEntityPtr<hhEntityFx>			m_portalIdleFx; //rww - primarily for mp, the effect closed pop-open portals play
+	const idDeclSkin				*onlyWarpSkin;
+	bool							onlyWarpSkinCached;
 };
 
 #endif /* __GAME_PORTAL_H__ */

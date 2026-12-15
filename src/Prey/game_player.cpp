@@ -143,6 +143,14 @@ hhPlayer::hhPlayer( void ) :
 	deathLookAtEntity	= NULL;
 	guiWantsControls	= NULL;
 	lighterHandle		= -1;
+	lighterParmsCached	= false;
+	lighterYSpeed		= 0.0f;
+	lighterYSize		= 0.0f;
+	lighterZSpeed		= 0.0f;
+	lighterZSize		= 0.0f;
+	lighterHeatRate		= 0.025f;
+	lighterCoolRate		= 0.05f;
+	lighterOffset.Zero();
 	nextTalonAttackCommentTime = 0;
 	bTalonAttackComment = false;
 	bSpiritWalk			= false;
@@ -421,6 +429,14 @@ void hhPlayer::Init() {
 	bobFrac				= 0.0f;
 	lighterTemperature	= 0;
 	lighterHandle		= -1;
+	lighterParmsCached	= false;
+	lighterYSpeed		= 0.0f;
+	lighterYSize		= 0.0f;
+	lighterZSpeed		= 0.0f;
+	lighterZSize		= 0.0f;
+	lighterHeatRate		= 0.025f;
+	lighterCoolRate		= 0.05f;
+	lighterOffset.Zero();
 	bPossessed			= false;	// cjr - player is unpossessed at the start
 	possessionTimer		= 0;		// cjr - player is unpossessed at the start
 	possessionFOV		= 0;		// cjr - no FOV change for possession at start
@@ -4175,14 +4191,24 @@ void hhPlayer::Present() {
 	idPlayer::Present();
 
 	if ( lighterHandle != -1 ) {
+		if ( !lighterParmsCached ) {
+			lighterYSpeed = spawnArgs.GetFloat( "lighter_yspeed" );
+			lighterYSize = spawnArgs.GetFloat( "lighter_ysize" );
+			lighterZSpeed = spawnArgs.GetFloat( "lighter_zspeed" );
+			lighterZSize = spawnArgs.GetFloat( "lighter_zsize" );
+			lighterOffset = spawnArgs.GetVector( "offset_lighter" );
+			lighterHeatRate = spawnArgs.GetFloat( "lighterHeatRate", "0.025" );
+			lighterCoolRate = spawnArgs.GetFloat( "lighterCoolRate", "0.05" );
+			lighterParmsCached = true;
+		}
 		// Update oscillation position
+		const float secTime = MS2SEC( gameLocal.time );
 		idVec3 oscillation;
 		oscillation.x = 0.0f;
-		oscillation.y = idMath::Cos( MS2SEC(gameLocal.time) * spawnArgs.GetFloat("lighter_yspeed") ) * spawnArgs.GetFloat("lighter_ysize");
-		oscillation.z = idMath::Sin( MS2SEC(gameLocal.time) * spawnArgs.GetFloat("lighter_zspeed") ) * spawnArgs.GetFloat("lighter_zsize");
+		oscillation.y = idMath::Cos( secTime * lighterYSpeed ) * lighterYSize;
+		oscillation.z = idMath::Sin( secTime * lighterZSpeed ) * lighterZSize;
 
-		idVec3 offset;
-		offset = spawnArgs.GetVector("offset_lighter");
+		idVec3 offset = lighterOffset;
 		offset.z = EyeHeight();
 		lighter.origin = GetOrigin() + GetAxis() * (offset + oscillation);
 		lighter.axis = mat3_identity;
@@ -4242,10 +4268,20 @@ void hhPlayer::ToggleLighter() {
 }
 
 void hhPlayer::UpdateLighter() {
+	if ( !lighterParmsCached ) {
+		lighterYSpeed = spawnArgs.GetFloat( "lighter_yspeed" );
+		lighterYSize = spawnArgs.GetFloat( "lighter_ysize" );
+		lighterZSpeed = spawnArgs.GetFloat( "lighter_zspeed" );
+		lighterZSize = spawnArgs.GetFloat( "lighter_zsize" );
+		lighterOffset = spawnArgs.GetVector( "offset_lighter" );
+		lighterHeatRate = spawnArgs.GetFloat( "lighterHeatRate", "0.025" );
+		lighterCoolRate = spawnArgs.GetFloat( "lighterCoolRate", "0.05" );
+		lighterParmsCached = true;
+	}
 	if (IsLighterOn()) {
 		// Increase the lighter's temperature until it overheats
 		if (!gameLocal.isMultiplayer) { //rww - don't bother overheating the lighter in mp
-			lighterTemperature += spawnArgs.GetFloat( "lighterHeatRate", "0.025" ) * MS2SEC( USERCMD_MSEC );
+			lighterTemperature += lighterHeatRate * MS2SEC( USERCMD_MSEC );
 			if (lighterTemperature >= 1.0f) {
 				// Too hot, turn the lighter off
 				StartSound("snd_lighter_toohot", SND_CHANNEL_ANY);
@@ -4260,7 +4296,7 @@ void hhPlayer::UpdateLighter() {
 	else {
 		// Lighter is off, so decrease the lighter's temperature
 		if (lighterTemperature > 0) {
-			lighterTemperature -= spawnArgs.GetFloat( "lighterCoolRate", "0.05")  * MS2SEC( USERCMD_MSEC );
+			lighterTemperature -= lighterCoolRate * MS2SEC( USERCMD_MSEC );
 		}
 	}
 }
@@ -5947,6 +5983,7 @@ void hhPlayer::DeathWraithEnergyArived(bool energyHealth) {
 void hhPlayer::Resurrect( void ) {
 
 	bDeathWalk = false;
+	bInDeathwalkTransition = false;
 
 	possessionFOV = 0.0f;
 

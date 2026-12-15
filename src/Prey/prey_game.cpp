@@ -1002,6 +1002,9 @@ int hhGameLocal::SimpleMonstersWithinRadius( const idVec3 org, float radius, idA
 
 	bo.ExpandSelf( radius );
 	for(int i=0;i<hhMonsterAI::allSimpleMonsters.Num();i++) {
+		if ( entCount >= maxCount ) {
+			break;
+		}
 		if ( hhMonsterAI::allSimpleMonsters[i]->GetPhysics()->GetAbsBounds().IntersectsBounds( bo ) ) {
 			monstList[entCount++] = hhMonsterAI::allSimpleMonsters[i];
 		}
@@ -1386,8 +1389,9 @@ void hhGameLocal::ClearStaticData( void ) {
 
 float hhGameLocal::TimeBasedRandomFloat(void) {
 	if (gameLocal.isMultiplayer) { //rand based on time step
-		timeRandom = (1103515245 * timeRandom + 12345)%(1<<31);
-		return (timeRandom)/( float )( (1<<31) + 1 );
+		const uint32_t next = ( static_cast<uint32_t>( timeRandom ) * 1103515245u + 12345u ) & 0x7FFFFFFFu;
+		timeRandom = static_cast<int>( next );
+		return static_cast<float>( next ) / 2147483648.0f;
 	}
 	else { //give sp complete randomness
 		return random.RandomFloat();
@@ -1395,10 +1399,11 @@ float hhGameLocal::TimeBasedRandomFloat(void) {
 }
 
 bool hhGameLocal::PlayerIsDeathwalking(void) {
-	HH_ASSERT( !isMultiplayer );
+	if ( isMultiplayer ) {
+		return false;
+	}
 	hhPlayer *player = static_cast<hhPlayer *> (GetLocalPlayer());
-	HH_ASSERT( player );
-	return player->IsDeathWalking();
+	return player ? player->IsDeathWalking() : false;
 }
 
 
@@ -1431,7 +1436,9 @@ bool hhGameLocal::SetTip(idUserInterface* gui, const char *binding, const char *
 
 	idStr keyMaterial, key;
 	bool keywide = false;
-	if ( !spawnArgs.GetString("mtr_override", "", keyMaterial) ) {
+	if ( overrideMaterial && overrideMaterial[0] ) {
+		keyMaterial = overrideMaterial;
+	} else if ( !spawnArgs.GetString("mtr_override", "", keyMaterial) ) {
 		if (binding) {
 			GetTip(binding, keyMaterial, key, keywide);
 		}

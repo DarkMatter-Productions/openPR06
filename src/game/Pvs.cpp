@@ -125,6 +125,7 @@ void idPVS::CreatePVSData( void ) {
 	}
 
 	pvsPortals = new pvsPortal_t[numPortals];
+	memset( pvsPortals, 0, numPortals * sizeof( *pvsPortals ) );
 	pvsAreas = new pvsArea_t[numAreas];
 	memset( pvsAreas, 0, numAreas * sizeof( *pvsAreas ) );
 
@@ -259,18 +260,64 @@ idPVS::MightSeeGamePortals
 */
 //go through all of our portals and modify the mightSees based on gameportal linking
 void idPVS::MightSeeGamePortals(void) const {
-	for (int i = 0; i < numPortals; i++) {
-		pvsPortal_t *p1 = &pvsPortals[i];
-		for (int j = 0; j < numPortals; j++) {
-			if (i == j) {
-				continue;
+	idList<int> gamePortals;
+	for ( int i = 0; i < numPortals; i++ ) {
+		if ( pvsPortals[i].gamePortal ) {
+			gamePortals.Append( i );
+		}
+	}
+	if ( gamePortals.Num() == 0 ) {
+		return;
+	}
+
+	auto mightSeeLinked = [this, &gamePortals]( const pvsPortal_t *p1, const pvsPortal_t *p2 ) -> bool {
+		const int pind1 = static_cast<int>( p1 - pvsPortals );
+		const int pind2 = static_cast<int>( p2 - pvsPortals );
+		for ( int gi = 0; gi < gamePortals.Num(); gi++ ) {
+			const int i = gamePortals[gi];
+			const pvsPortal_t *notConnected = NULL;
+
+			if ( pind1 == i || ( p1->mightSee[i >> 3] & ( 1 << ( i & 7 ) ) ) || ( pvsPortals[i].mightSee[pind1 >> 3] & ( 1 << ( pind1 & 7 ) ) ) ) {
+				notConnected = p2;
 			}
+			if ( pind2 == i || ( p2->mightSee[i >> 3] & ( 1 << ( i & 7 ) ) ) || ( pvsPortals[i].mightSee[pind2 >> 3] & ( 1 << ( pind2 & 7 ) ) ) ) {
+				if ( notConnected ) {
+					return true;
+				}
+				notConnected = p1;
+			}
+
+			if ( notConnected ) {
+				const pvsArea_t *area = &pvsAreas[pvsPortals[i].areaNum];
+				const pvsArea_t *disconArea = &pvsAreas[notConnected->areaNum];
+				for ( int j = 0; j < area->numPortals; j++ ) {
+					const pvsPortal_t *areaPortal = area->portals[j];
+					if ( !areaPortal->gamePortal ) {
+						continue;
+					}
+					const int portalLocIdx = static_cast<int>( areaPortal - pvsPortals );
+					const int byteIdx = portalLocIdx >> 3;
+					const byte bitMask = static_cast<byte>( 1u << ( portalLocIdx & 7 ) );
+					for ( int k = 0; k < disconArea->numPortals; k++ ) {
+						if ( disconArea->portals[k]->mightSee[byteIdx] & bitMask ) {
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	};
+
+	for ( int i = 0; i < numPortals; i++ ) {
+		pvsPortal_t *p1 = &pvsPortals[i];
+		for ( int j = i + 1; j < numPortals; j++ ) {
 			pvsPortal_t *p2 = &pvsPortals[j];
-			if (!(p1->mightSee[j>>3] & (1<<(j&7))) || !(p2->mightSee[i>>3] & (1<<(i&7)))) { //if they're already visible, don't care
-				if (p1->mightSeeGamePortal || p2->mightSeeGamePortal) { //do not bother unless at least one of these portals may be connected to a gamePortal
-					if (MightSeeLinkedGamePortal(p1, p2)) { //if there was a possible link, modify the mightSee on both portals to connect them
-						p1->mightSee[j>>3] |= (1<<(j&7));
-						p2->mightSee[i>>3] |= (1<<(i&7));
+			if ( !( p1->mightSee[j >> 3] & ( 1 << ( j & 7 ) ) ) || !( p2->mightSee[i >> 3] & ( 1 << ( i & 7 ) ) ) ) { //if they're already visible, don't care
+				if ( p1->mightSeeGamePortal || p2->mightSeeGamePortal ) { //do not bother unless at least one of these portals may be connected to a gamePortal
+					if ( mightSeeLinked( p1, p2 ) ) { //if there was a possible link, modify the mightSee on both portals to connect them
+						p1->mightSee[j >> 3] |= ( 1 << ( j & 7 ) );
+						p2->mightSee[i >> 3] |= ( 1 << ( i & 7 ) );
 					}
 				}
 			}
@@ -321,6 +368,7 @@ void idPVS::FrontPortalPVS( void ) const {
 #endif //HUMANHEAD END
 	pvsPortal_t *p1, *p2;
 	pvsArea_t *area;
+	const bool disableGamePortalConnections = GAMEPORTAL_CONNECTIVITY_DISABLE;
 
 	for ( i = 0; i < numPortals; i++ ) {
 		p1 = &pvsPortals[i];
@@ -390,7 +438,7 @@ void idPVS::FrontPortalPVS( void ) const {
 				p1->mightSee[ n >> 3 ] |= 1 << (n&7);
 
 				//HUMANHEAD rww - if a portal has passed plane checks for a gamePortal, then let that portal be marked that it may see a gamePortal.
-				if (p2->gamePortal && !GAMEPORTAL_CONNECTIVITY_DISABLE) {
+				if ( p2->gamePortal && !disableGamePortalConnections ) {
 					p1->mightSeeGamePortal = true;
 				}
 				//HUMANHEAD END
@@ -540,7 +588,7 @@ void idPVS::PassagePVS( void ) const {
 	// free the allocated stack
 	for ( s = stack; s; s = stack ) {
 		stack = stack->next;
-		delete[] s;
+		delete[] reinterpret_cast<byte *>( s );
 	}
 
 	// destroy the passages

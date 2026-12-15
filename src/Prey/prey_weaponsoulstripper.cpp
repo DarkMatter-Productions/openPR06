@@ -767,6 +767,7 @@ void hhWeaponSoulStripper::Event_EndLeech() {
 	idMat3				axis;
 
 	if ( !beam.IsValid() ) {
+		idThread::ReturnFloat( 0.0f );
 		return;
 	}
 
@@ -846,6 +847,7 @@ void hhWeaponSoulStripper::UpdateBeam( idVec3 start, bool struckEntity ) {
 	idMat3			boneAxis;
 
 	if ( !beam.IsValid() ) {
+		idThread::ReturnFloat( 0.0f );
 		return;
 	}
 
@@ -1371,7 +1373,7 @@ void hhWeaponSoulStripper::Event_LightFadeIn( float fadetime ) {
 		if ( !ent->IsType( idLight::Type ) )
 			continue;
 		light = static_cast<idLight*>( ent );
-		if ( light->GetMaterial()->IsFogLight() )
+		if ( light->GetMaterial() && light->GetMaterial()->IsFogLight() )
 			continue;
 		light->GetColor( color );
 		if ( color == idVec3(0.001f,0.f,0.f) )
@@ -1394,7 +1396,7 @@ void hhWeaponSoulStripper::Event_LightFadeOut( float fadetime ) {
 		if ( !ent->IsType( idLight::Type ) )
 			continue;
 		light = static_cast<idLight*>( ent );
-		if ( light->GetMaterial()->IsFogLight() )
+		if ( light->GetMaterial() && light->GetMaterial()->IsFogLight() )
 			continue;
 		light->GetColor( color );
 		if( light->spawnArgs.GetVector("_color", "1 1 1") == color && light->GetCurrentLevel()==1 )
@@ -1410,6 +1412,8 @@ void hhWeaponSoulStripper::Event_LightFade( float fadeOut, float pause, float fa
 void hhWeaponSoulStripper::Event_GetFireFunction() {
 	if ( fireController ) {
 		idThread::ReturnString( fireController->GetScriptFunction() );
+	} else {
+		idThread::ReturnString( "" );
 	}
 }
 

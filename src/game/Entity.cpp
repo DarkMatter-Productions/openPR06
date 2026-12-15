@@ -5246,13 +5246,15 @@ void idEntity::Event_SetNeverDormant( int enable ) {
 
 #if GAMEPAD_SUPPORT	// VENOM BEGIN
 void idEntity::Event_PlayRumbleEffect( int effect ) {
-	if( bindMaster->entityNumber == gameLocal.GetLocalPlayer()->entityNumber ) {
+	idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+	if( bindMaster && localPlayer && bindMaster->entityNumber == localPlayer->entityNumber ) {
         common->SetGamePadRumble(effect);
 	}
 }
 
 void idEntity::Event_StopRumbleEffect( void ) {
-	if( bindMaster->entityNumber == gameLocal.GetLocalPlayer()->entityNumber ) {
+	idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+	if( bindMaster && localPlayer && bindMaster->entityNumber == localPlayer->entityNumber ) {
 		common->SetGamePadRumble(0);
 	}
 }

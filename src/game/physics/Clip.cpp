@@ -1043,20 +1043,53 @@ int idClip::EntitiesTouchingBounds( const idBounds &bounds, int contentMask, idE
 
 	count = idClip::ClipModelsTouchingBounds( bounds, contentMask, clipModelList, MAX_GENTITIES );
 	entCount = 0;
-	for ( i = 0; i < count; i++ ) {
-		// entity could already be in the list because an entity can use multiple clip models
-		for ( j = 0; j < entCount; j++ ) {
-			if ( entityList[j] == clipModelList[i]->entity ) {
-				break;
+	if ( count <= 16 ) {
+		for ( i = 0; i < count; i++ ) {
+			idEntity *candidate = clipModelList[i]->entity;
+			// entity could already be in the list because an entity can use multiple clip models
+			for ( j = 0; j < entCount; j++ ) {
+				if ( entityList[j] == candidate ) {
+					break;
+				}
+			}
+			if ( j >= entCount ) {
+				if ( entCount >= maxCount ) {
+					gameLocal.Warning( "idClip::EntitiesTouchingBounds: max count" );
+					return entCount;
+				}
+				entityList[entCount++] = candidate;
 			}
 		}
-		if ( j >= entCount ) {
+	} else {
+		byte seen[( MAX_GENTITIES + 7 ) / 8];
+		memset( seen, 0, sizeof( seen ) );
+		for ( i = 0; i < count; i++ ) {
+			idEntity *candidate = clipModelList[i]->entity;
+			if ( candidate == NULL ) {
+				continue;
+			}
+			const int entNum = candidate->entityNumber;
+			if ( entNum >= 0 && entNum < MAX_GENTITIES ) {
+				const byte bit = static_cast<byte>( 1u << ( entNum & 7 ) );
+				if ( seen[entNum >> 3] & bit ) {
+					continue;
+				}
+				seen[entNum >> 3] |= bit;
+			} else {
+				for ( j = 0; j < entCount; j++ ) {
+					if ( entityList[j] == candidate ) {
+						break;
+					}
+				}
+				if ( j < entCount ) {
+					continue;
+				}
+			}
 			if ( entCount >= maxCount ) {
 				gameLocal.Warning( "idClip::EntitiesTouchingBounds: max count" );
 				return entCount;
 			}
-			entityList[entCount] = clipModelList[i]->entity;
-			entCount++;
+			entityList[entCount++] = candidate;
 		}
 	}
 
@@ -1436,6 +1469,10 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 			continue;
 		}
 
+		if ( !touch->absBounds.IntersectsBounds( traceBounds ) ) {
+			continue;
+		}
+
 		if ( touch->renderModelHandle != -1 ) {
 			idClip::numRenderModelTraces++;
 			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
@@ -1460,6 +1497,11 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 			results.c.id = touch->id;
 			if ( results.fraction == 0.0f ) {
 				break;
+			}
+			if ( !trm ) {
+				traceBounds.FromPointTranslation( start, results.endpos - start );
+			} else {
+				traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, results.endpos - start );
 			}
 		}
 	}
@@ -1532,6 +1574,10 @@ bool idClip::TranslationWithExceptions( trace_t &results, const idVec3 &start, c
 			continue;
 		} // END HUMANHEAD CJR
 
+		if ( !touch->absBounds.IntersectsBounds( traceBounds ) ) {
+			continue;
+		}
+
 		if ( touch->renderModelHandle != -1 ) {
 			idClip::numRenderModelTraces++;
 			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
@@ -1542,7 +1588,9 @@ bool idClip::TranslationWithExceptions( trace_t &results, const idVec3 &start, c
 		}
 
 		if ( trace.fraction < results.fraction ) {
-			if ( touch->entity->CheckPortal( mdl, contentMask) ) { // HUMANHEAD CJR PCF 04/26/06
+			trace.c.entityNum = touch->entity ? touch->entity->entityNumber : ENTITYNUM_NONE;
+			trace.c.id = touch->id;
+			if ( touch->entity && touch->entity->CheckPortal( mdl, contentMask) ) { // HUMANHEAD CJR PCF 04/26/06
 				if ( trace.fraction < portalFraction ) {
 					portalFraction = trace.fraction;
 					portalEntity = touch->entity;
@@ -1556,10 +1604,13 @@ bool idClip::TranslationWithExceptions( trace_t &results, const idVec3 &start, c
 			//HUMANHEAD END
 
 			results = trace;
-			results.c.entityNum = touch->entity->entityNumber;
-			results.c.id = touch->id;
 			if ( results.fraction == 0.0f ) {
 				break;
+			}
+			if ( !trm ) {
+				traceBounds.FromPointTranslation( start, results.endpos - start );
+			} else {
+				traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, results.endpos - start );
 			}
 		}
 	}

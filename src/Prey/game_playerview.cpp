@@ -61,12 +61,18 @@ idCVar r_depthOfFieldRadius( "r_depthOfFieldRadius", "9", CVAR_GAME | CVAR_ARCHI
 hhPlayerView::hhPlayerView() {
 	// HUMANHEAD pdm: we don't use the tunnel vision or armor
 	bLetterBox = false;
+	mbAmplitude = 0.0f;
+	mbFinishTime = 0;
+	mbTotalTime = 0;
+	mbDirection.Zero();
+	lastDamageLocation = 0;
 	letterboxMaterial = declManager->FindMaterial( "_black" );
 	dirDmgLeftMaterial = declManager->FindMaterial( "textures/interface/directionalDamageLeft" );
 	dirDmgFrontMaterial = declManager->FindMaterial( "textures/interface/directionalDamageFront" );
 	spiritMaterial = NULL;
 	viewOverlayMaterial = NULL;
 	viewOverlayColor = colorWhite;
+	voFinishTime = 0;
 	voTotalTime = -1;
 	voRequiresScratchBuffer = false;
 	viewOffset.Zero();

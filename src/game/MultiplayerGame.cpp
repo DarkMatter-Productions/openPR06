@@ -5250,8 +5250,14 @@ void idMultiplayerGame::ClientReadStartState( const idBitMsg &msg ) {
 	gameState = ( rawState >= 0 && rawState < STATE_COUNT ) ? (idMultiplayerGame::gameState_t)rawState : INACTIVE;
 	matchStartedTime = msg.ReadLong( );
 	startFragLimit = msg.ReadShort( );
-	while ( !msg.IsOverflowed() && ( client = msg.ReadShort() ) != MAX_CLIENTS ) {
+	while ( !msg.IsReadOverflowed() && ( client = msg.ReadShort() ) != MAX_CLIENTS ) {
+		if ( msg.IsReadOverflowed() ) {
+			break;
+		}
 		const bool spectate = ( msg.ReadBits( 1 ) != 0 );
+		if ( msg.IsReadOverflowed() ) {
+			break;
+		}
 		if ( client < 0 || client >= MAX_CLIENTS ) {
 			common->Warning( "ClientReadStartState: invalid client %d", client );
 			break;

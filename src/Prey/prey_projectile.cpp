@@ -100,9 +100,7 @@ void hhProjectile::Spawn() {
 	bProjCollide = spawnArgs.GetBool( "proj_collision", "0" );
 	flyBySoundDistSq = spawnArgs.GetFloat( "flyby_dist", "0" );
 	flyBySoundDistSq *= flyBySoundDistSq;
-	if ( flyBySoundDistSq > 0 ) {
-		bPlayFlyBySound = true;
-	}
+	bPlayFlyBySound = ( flyBySoundDistSq > 0.0f );
 	BecomeActive( TH_TICKER );
 }
 

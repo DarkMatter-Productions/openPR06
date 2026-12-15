@@ -562,7 +562,7 @@ void hhPlayerVehicleInterface::TakeControl( hhVehicle* vehicle, idActor* pilot )
 					isPilotLocal = true;
 				}
 			}
-			if (isPilotLocal) {
+			if ( hud != NULL && isPilotLocal ) {
 				translationAlpha.Init( gameLocal.time, 0, 0.0f, 0.0f );
 				hud->Activate( true, gameLocal.GetTime() );
 				pilot->fl.clientEvents = true; //rww - hack
@@ -578,9 +578,12 @@ void hhPlayerVehicleInterface::TakeControl( hhVehicle* vehicle, idActor* pilot )
 }
 
 void hhPlayerVehicleInterface::ReleaseControl() {
+	if ( hud != NULL && uniqueHud ) {
+		uiManager->DeAlloc( hud );
+	}
+	hud = NULL;
+	uniqueHud = true;
 	if( vehicle.IsValid() ) {
-		hud = NULL;
-		uniqueHud = true;
 		if (!gameLocal.isClient) {
 			RemoveHand();
 		} else {
@@ -649,6 +652,7 @@ hhVehicle::~hhVehicle() {
 			EjectPilot();
 		}
 	}
+	SAFE_DELETE_PTR( fireController );
 }
 
 void hhVehicle::Spawn() {
@@ -900,10 +904,13 @@ void hhVehicle::AcceptPilot( hhPilotVehicleInterface* pilotInterface ) {
 }
 
 void hhVehicle::RestorePilot( hhPilotVehicleInterface* pilotInterface) { 
-	const idDict *infoDict = gameLocal.FindEntityDefDict( spawnArgs.GetString("def_fireInfo"), false );
+	this->pilotInterface = pilotInterface;
+	const bool isAIPilot = ( GetPilot() && GetPilot()->IsType( idAI::Type ) );
+	const idDict *infoDict = gameLocal.FindEntityDefDict( spawnArgs.GetString( isAIPilot ? "def_fireInfoAI" : "def_fireInfo" ), false );
 	assert( infoDict );
-	fireController->SetWeaponDict( infoDict );
-	this->pilotInterface = pilotInterface; 
+	if ( fireController && infoDict ) {
+		fireController->SetWeaponDict( infoDict );
+	}
 }
 
 

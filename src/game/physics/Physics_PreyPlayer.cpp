@@ -190,7 +190,9 @@ void hhPhysics_Player::Rotate( const idRotation& rotation, int id ) {
 		current.localAxis = clipModelAxis;
 	}
 
-	idPhysics* physics = (groundTrace.fraction < 1.0f) ? gameLocal.entities[groundTrace.c.entityNum]->GetPhysics() : NULL;
+	idEntity *groundEnt = ( groundTrace.fraction < 1.0f && groundTrace.c.entityNum >= 0 && groundTrace.c.entityNum < MAX_GENTITIES )
+		? gameLocal.entities[groundTrace.c.entityNum] : NULL;
+	idPhysics* physics = groundEnt ? groundEnt->GetPhysics() : NULL;
 	if( IsWallWalking() && physics && (physics->IsType(idPhysics_Parametric::Type) || physics->IsType(idPhysics_Actor::Type)) ) {
 		SetOwnerCameraTarget( GetOrigin(), GetAxis(), INTERPOLATE_POSITION );
 	}
@@ -218,7 +220,7 @@ void hhPhysics_Player::SetOrigin( const idVec3 &newOrigin, int id ) {
 	assert(!FLOAT_IS_NAN(current.origin[1])); //HUMANHEAD rww
 	assert(!FLOAT_IS_NAN(current.origin[2])); //HUMANHEAD rww
 
-	LinkClip( newOrigin, GetAxis() );
+	LinkClip( current.origin, GetAxis() );
 }
 
 /*
@@ -388,7 +390,7 @@ bool hhPhysics_Player::ExtraGroundCheck(idClipModel *customClipModel) {
 	dir.SubVec3(0) = gravityNormal;
 	dir.SubVec3(1) = vec3_origin;
 	num = gameLocal.clip.Contacts( &contact, 1, current.origin,
-					dir, PLAYER_INWARD_CONTACT_EPSILON, clipModel, clipModelAxis, clipMask, self );
+					dir, PLAYER_INWARD_CONTACT_EPSILON, customClipModel, clipModelAxis, clipMask, self );
 
 	return (num > 0);
 }
@@ -699,7 +701,9 @@ hhPhysics_Player::SetPushed
 */
 void hhPhysics_Player::SetPushed( int deltaTime ) {
 	//Stopping pushVelocity from being set while on wallwalking mover
-	idPhysics* physics = (groundTrace.fraction < 1.0f) ? gameLocal.entities[groundTrace.c.entityNum]->GetPhysics() : NULL;
+	idEntity *groundEnt = ( groundTrace.fraction < 1.0f && groundTrace.c.entityNum >= 0 && groundTrace.c.entityNum < MAX_GENTITIES )
+		? gameLocal.entities[groundTrace.c.entityNum] : NULL;
+	idPhysics* physics = groundEnt ? groundEnt->GetPhysics() : NULL;
 	bool parametricPhysics = (physics) ? physics->IsType(idPhysics_Parametric::Type) : false;
 	if( parametricPhysics && IsWallWalking() ) {
         return;		
@@ -908,7 +912,11 @@ bool hhPhysics_Player::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		if ( castSelf && castSelf->InVehicle() ) { // Added castSelf check in case of player proxy -mdl
 			clipModelAxis = current.localAxis * masterAxis;
 		}
-		current.velocity = ( current.origin - oldOrigin ) / ( timeStepMSec * 0.001f );
+		if ( timeStepMSec > 0 ) {
+			current.velocity = ( current.origin - oldOrigin ) / ( timeStepMSec * 0.001f );
+		} else {
+			current.velocity.Zero();
+		}
 
 		assert(!FLOAT_IS_NAN(current.velocity[0])); //HUMANHEAD rww
 		assert(!FLOAT_IS_NAN(current.velocity[1])); //HUMANHEAD rww
@@ -1126,6 +1134,9 @@ void hhPhysics_Player::ReadFromSnapshot( const idBitMsgDelta &msg, bool inVehicl
 			clipModelAxis = q.ToMat3();
 		} else {
 			clipModelAxis.Identity();
+		}
+		if ( clipModel ) {
+			LinkClip( current.origin, clipModelAxis );
 		}
 	}
 }

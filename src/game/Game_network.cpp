@@ -1779,15 +1779,20 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 
 			event->paramsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
 			if ( event->paramsSize ) {
-				if ( event->paramsSize > MAX_EVENT_PARAM_SIZE || msg.IsOverflowed() ) {
+				if ( event->paramsSize > MAX_EVENT_PARAM_SIZE || msg.IsReadOverflowed() ) {
 					NetworkEventWarning( event, "invalid param size" );
 					eventQueue.Free( event );
 					return;
 				}
 				msg.ReadByteAlign();
+				if ( event->paramsSize > msg.GetRemainingData() ) {
+					NetworkEventWarning( event, "truncated event payload" );
+					eventQueue.Free( event );
+					return;
+				}
 				msg.ReadData( event->paramsBuf, event->paramsSize );
 			}
-			if ( msg.IsOverflowed() ) {
+			if ( msg.IsReadOverflowed() ) {
 				NetworkEventWarning( event, "truncated event message" );
 				eventQueue.Free( event );
 				return;
@@ -1852,8 +1857,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 				common->Warning( "GAME_RELIABLE_MESSAGE_PORTALSTATES: invalid numPortals %d (world has %d)", numPortals, worldPortals );
 				break;
 			}
-			for ( int i = 0; i < numPortals && !msg.IsOverflowed(); i++ ) {
-				gameRenderWorld->SetPortalState( (qhandle_t) (i+1), msg.ReadBits( NUM_RENDER_PORTAL_BITS ) );
+			for ( int i = 0; i < numPortals && !msg.IsReadOverflowed(); i++ ) {
+				const int bits = msg.ReadBits( NUM_RENDER_PORTAL_BITS );
+				if ( msg.IsReadOverflowed() ) {
+					break;
+				}
+				gameRenderWorld->SetPortalState( (qhandle_t) (i+1), bits );
 			}
 			break;
 		}
@@ -2017,7 +2026,7 @@ void idGameLocal::ClientReadUnreliableSnapMessages(int clientNum, const idBitMsg
 	localQueue.ReadFromMsg( msg );
 
 	localMsg.Init( msgBuf, sizeof( msgBuf ) );
-	while ( localQueue.GetDirect( localMsg.GetData(), size ) ) {
+	while ( localQueue.Get( localMsg.GetData(), localMsg.GetMaxSize(), size, false ) ) {
 		localMsg.SetSize( size );
 		localMsg.BeginReading();
 		ClientProcessReliableMessage(clientNum, localMsg); //feed them in as reliable messages.

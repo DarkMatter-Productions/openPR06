@@ -96,6 +96,8 @@ END_CLASS
 
 hhPortal::hhPortal(void) {
 	areaPortal = 0;
+	onlyWarpSkin = NULL;
+	onlyWarpSkinCached = false;
 }
 
 hhPortal::~hhPortal() {
@@ -390,8 +392,14 @@ void hhPortal::Think( void ) {
 			CheckPlayerDistances();
 		}
 		else { //since this is not sync'd, and we don't need to sync it, do an extra check here (for mp)
-			if (portalState == PORTAL_OPENED && renderEntity.customSkin && renderEntity.customSkin == declManager->FindSkin(spawnArgs.GetString( "skin_onlyWarp" ))) {
-				SetSkinByName( spawnArgs.GetString( "skin" ) );
+			if ( portalState == PORTAL_OPENED && renderEntity.customSkin ) {
+				if ( !onlyWarpSkinCached ) {
+					onlyWarpSkin = declManager->FindSkin( spawnArgs.GetString( "skin_onlyWarp" ) );
+					onlyWarpSkinCached = true;
+				}
+				if ( renderEntity.customSkin == onlyWarpSkin ) {
+					SetSkinByName( spawnArgs.GetString( "skin" ) );
+				}
 			}
 		}
 
@@ -457,6 +465,7 @@ void hhPortal::Think( void ) {
 		if ( !proximityEntities[i].entity.IsValid() ) {
 			// Remove this entity from the list
 			proximityEntities.RemoveIndex( i );
+			--i;
 			continue;
 		}
 
@@ -466,6 +475,7 @@ void hhPortal::Think( void ) {
 		proximityEntities[i].lastPortalPoint = nextLocation;
 		if ( !AttemptPortal( plane, hit, location, nextLocation ) ) {
 			proximityEntities.RemoveIndex( i );
+			--i;
 
 			// If the entity is a player, then inform the player that they are no longer close to a portal
 			if ( hit->IsType( hhPlayer::Type ) ) {
@@ -954,7 +964,9 @@ void hhPortal::Event_Trigger(idEntity *activator) {
 	// If we have slave portals, trigger them first
 	if ( slavePortals.Num() > 0 ) {
 		for ( int i = 0; i < slavePortals.Num(); ++i ) {
-			slavePortals[ i ]->Trigger( activator );
+			if ( slavePortals[ i ].IsValid() ) {
+				slavePortals[ i ]->Trigger( activator );
+			}
 		}
 	}
 

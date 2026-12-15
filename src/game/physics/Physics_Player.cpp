@@ -1774,7 +1774,11 @@ bool idPhysics_Player::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		assert(!FLOAT_IS_NAN(current.origin[2])); //HUMANHEAD rww
 
 		clipModel->Link( gameLocal.clip, self, 0, current.origin, clipModel->GetAxis() );
-		current.velocity = ( current.origin - oldOrigin ) / ( timeStepMSec * 0.001f );
+		if ( timeStepMSec > 0 ) {
+			current.velocity = ( current.origin - oldOrigin ) / ( timeStepMSec * 0.001f );
+		} else {
+			current.velocity.Zero();
+		}
 
 		assert(!FLOAT_IS_NAN(current.velocity[0])); //HUMANHEAD rww
 		assert(!FLOAT_IS_NAN(current.velocity[1])); //HUMANHEAD rww

@@ -2038,7 +2038,10 @@ void hhMonsterAI::SendDamageToDDA() {
 
 	if ( gameLocal.GetDDA() && ddaIndex >= 0 ) { // Only include certain creatures in the DDA calculation (exclude such things as crawlers and NPCs)
 		gameLocal.GetDDA()->DDA_AddDamage( ddaIndex, totalDDADamage );
-		gameLocal.GetDDA()->DDA_AddSurvivalHealth( ddaIndex, gameLocal.GetLocalPlayer()->GetHealth() );
+		idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+		if ( localPlayer ) {
+			gameLocal.GetDDA()->DDA_AddSurvivalHealth( ddaIndex, localPlayer->GetHealth() );
+		}
 	}
 
 	totalDDADamage = 0;
