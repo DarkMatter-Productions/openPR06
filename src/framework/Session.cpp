@@ -4595,6 +4595,8 @@ void idSessionLocal::Clear() {
 	startupLoadingHandoff = false;
 	openq4::NativeInputBeforeSessionChange();
 	insideExecuteMapChange = false;
+	executingMapChange = false;
+	fadingToStartView = false;
 	stopDepth = 0;
 	preserveWipeDuringStop = false;
 
@@ -5729,6 +5731,12 @@ bool idSessionLocal::FadeToStartView( bool reveal ) {
 		return false;
 	}
 	if ( !sessionStartView && ( guiActive != NULL || mapSpawned ) ) {
+		struct fadingToStartViewScope_t {
+			bool &flag;
+			explicit fadingToStartViewScope_t( bool &inFlag ) : flag( inFlag ) { flag = true; }
+			~fadingToStartViewScope_t() { flag = false; }
+		} fadingScope( fadingToStartView );
+		Sys_GrabMouseCursor( false );
 		StartWipe( "gfx/wipes/fade", true );
 		CompleteWipe();
 	}
@@ -8986,6 +8994,14 @@ Exits with mapSpawned = true
 void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	int		i;
 	bool	reloadingSameMap;
+	struct executingMapChangeScope_t {
+		bool &flag;
+		explicit executingMapChangeScope_t( bool &inFlag ) : flag( inFlag ) { flag = true; }
+		~executingMapChangeScope_t() { flag = false; }
+	} executingMapChangeScope( executingMapChange );
+	if ( !IsDedicatedServer() ) {
+		Sys_GrabMouseCursor( false );
+	}
 	const bool playLevelLoadMusic =
 		!idAsyncNetwork::serverDedicated.GetBool() &&
 		menuSoundWorld != NULL &&
@@ -11177,6 +11193,21 @@ bool idSessionLocal::IsGUIActive() const {
 	return guiActive != NULL || guiTest != NULL || RetainedUI_IsOpen();
 }
 
+bool idSessionLocal::IsLoadingOrInitScreen() const {
+	if ( IsGUIActive() || ( console != NULL && console->Active() ) ) {
+		return false;
+	}
+	if ( executingMapChange || insideExecuteMapChange || startupLoadingHandoff ||
+		 fadingToStartView || StartViewActive() || guiLoadingHold != NULL ) {
+		return true;
+	}
+	return !mapSpawned && !readDemo;
+}
+
+bool Session_IsLoadingOrInitScreen( void ) {
+	return sessLocal.IsLoadingOrInitScreen();
+}
+
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
     if (!NativeInput_SessionCurrent()) return false;
 	if ( event->evType == SE_RETAINED_UI ) return RetainedUI_ProcessEvent( event );
@@ -12330,9 +12361,9 @@ void idSessionLocal::Frame() {
 		return;
 	}
 
-	// if the console is down, we don't need to hold
-	// the mouse cursor
-	if ( console->Active() || com_editorActive ) {
+	// if the console is down, an editor is active, or a non-interactive loading/init
+	// screen is up, we don't need to hold the mouse cursor
+	if ( console->Active() || com_editorActive || IsLoadingOrInitScreen() ) {
 		Sys_GrabMouseCursor( false );
 	} else {
 		Sys_GrabMouseCursor( true );

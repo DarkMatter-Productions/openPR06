@@ -295,6 +295,7 @@ public:
 	virtual bool		IsLoadingSaveGame() const { return loadingSaveGame; }
 	virtual bool		IsGUIActive() const;
 	bool				IsMapSpawned() const { return mapSpawned; }
+	bool				IsLoadingOrInitScreen() const;
 	// A dedicated server presents nothing: openQ4-ded, and this client while it
 	// runs as one without a renderer device (launched with net_serverDedicated
 	// 1, or after turning into one). Its session has no menus and skips the
@@ -738,6 +739,8 @@ public:
 
 	bool				insideExecuteMapChange;	// draw loading screen and update
 												// screen on prints
+	bool				executingMapChange;		// true across all of ExecuteMapChange
+	bool				fadingToStartView;		// true while fading into the start-up view
 
 	// The sound world the session wants playing, before the unfocused-silence
 	// filter is applied. Kept so focus changes can be re-derived every frame

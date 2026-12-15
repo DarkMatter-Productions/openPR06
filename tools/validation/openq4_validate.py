@@ -833,6 +833,7 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         root / "tools" / "tests" / "renderer_motion_blur_contract.py",
         root / "tools" / "tests" / "ui_cursor_state_safety.py",
         root / "tools" / "tests" / "ui_background_cursor.py",
+        root / "tools" / "tests" / "loading_cursor_policy.py",
         root / "tools" / "tests" / "ui_window_state_safety.py",
         root / "tools" / "tests" / "vk_shader_header_pin.py",
         root / "tools" / "tests" / "vk_temporal_resolve_shader_pin.py",

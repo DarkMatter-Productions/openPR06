@@ -8331,6 +8331,7 @@ struct InitializationScope {
 		initializationStart = initializationLastHook = InitializationMilliseconds();
 		initializationMaxHookGap = initializationSubmit = 0;
 		initializationActive = true;
+		Sys_GrabMouseCursor( false );
 		LoadingPresentation_Begin( "init" );
 	}
 	void Finish() {
@@ -8350,6 +8351,10 @@ struct InitializationScope {
 	}
 	~InitializationScope() { Finish(); }
 };
+}
+
+bool openQ4_IsInitializationActive( void ) {
+	return initializationActive;
 }
 
 bool openQ4_UpdateInitialization( void ) {

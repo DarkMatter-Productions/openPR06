@@ -1562,6 +1562,24 @@ static void SDL3_InvalidateMenuMouseRouting(void) {
 	s_menuMouseRouteActive = false;
 }
 
+static bool SDL3_IsLoadingOrInitScreen(void) {
+	if (com_editorActive) {
+		return false;
+	}
+	if ((session != NULL && session->IsGUIActive()) || (console != NULL && console->Active())) {
+		// Menus, modal dialogs (including guiMsg during a load), retained
+		// overlays, and the pull-down console require pointer input.
+		return false;
+	}
+	if (common == NULL || !common->IsInitialized() || openQ4_IsInitializationActive()) {
+		return true;
+	}
+	if (session == NULL) {
+		return true;
+	}
+	return Session_IsLoadingOrInitScreen();
+}
+
 static void SDL3_UpdateCursorVisibility(void) {
 	if (!s_sdlWindow) {
 		return;
@@ -1574,6 +1592,12 @@ static void SDL3_UpdateCursorVisibility(void) {
 
 	if (SDL3_ShouldRouteMenuMouse() && win32.activeApp && (win32.cdsFullscreen || s_menuMouseInsideWindow) &&
 		!(RetainedUI_IsOpen() && !(console && console->Active()))) {
+		(void)SDL_HideCursor();
+		return;
+	}
+
+	if (SDL3_OwnsSystemPointer() && win32.activeApp && (win32.cdsFullscreen || s_menuMouseInsideWindow) &&
+		SDL3_IsLoadingOrInitScreen()) {
 		(void)SDL_HideCursor();
 		return;
 	}
@@ -8382,6 +8406,12 @@ void IN_Frame(void) {
 	if (routeMenuMouse) {
 		shouldGrab = false;
 	}
+	if (SDL3_IsLoadingOrInitScreen()) {
+		// Level loads and initialization screens never capture the pointer;
+		// interactive overlays (menus, guiMsg dialogs, console) re-enable
+		// routed menu mouse input through routeMenuMouse above.
+		shouldGrab = false;
+	}
 	if (!win32.activeApp) {
 		// Fullscreen must not bypass compositor focus. Session::Frame requests a
 		// grab every tick during gameplay, including frames already queued after
@@ -8427,6 +8457,7 @@ void Sys_GrabMouseCursor(bool grabIt) {
 		// Do not let the per-frame gameplay request consume the release marker;
 		// the focus-gained path needs that transition to reacquire explicitly.
 		IN_DeactivateMouse();
+		SDL3_UpdateCursorVisibility();
 		return;
 	}
 	const bool wasMouseReleased = win32.mouseReleased;
@@ -8436,6 +8467,7 @@ void Sys_GrabMouseCursor(bool grabIt) {
 		// normal fullscreen gameplay captured, but focus/background transitions
 		// use this API specifically to hand the pointer back to the compositor.
 		IN_DeactivateMouse();
+		SDL3_UpdateCursorVisibility();
 		return;
 	}
 	if (wasMouseReleased != win32.mouseReleased) {
