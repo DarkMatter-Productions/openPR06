@@ -12932,6 +12932,37 @@ RB_STD_T_RenderShaderPasses
 This is also called for the generated 2D rendering
 ==================
 */
+// Set by RB_STD_DrawShaderPasses for a mirror or portal view with an oblique
+// near plane; see the comment there.
+static bool rb_obliqueStageDepthClampView = false;
+static bool rb_obliqueStageDepthClampOn = false;
+
+/*
+=====================
+RB_SetObliqueStageDepthClamp
+
+Depth clamp is for the stages that do not test the depth fill exactly: a
+translucent stage, such as a particle in the slot a portal moves through,
+draws unclipped as in retail. A stage that tests EQUAL must be clipped by the
+same oblique plane as the depth fill. Unclipped, its depth can differ from the
+clipped fill by a rounding step where a triangle crosses the plane, and the
+stage then fails the test in patches that move with the view; a portal showed
+a wall-walk's glow strips missing through it.
+=====================
+*/
+static void RB_SetObliqueStageDepthClamp( bool testsDepthFill ) {
+	const bool clamp = rb_obliqueStageDepthClampView && !testsDepthFill;
+	if ( clamp == rb_obliqueStageDepthClampOn ) {
+		return;
+	}
+	if ( clamp ) {
+		glEnable( GL_DEPTH_CLAMP_NV );
+	} else {
+		glDisable( GL_DEPTH_CLAMP_NV );
+	}
+	rb_obliqueStageDepthClampOn = clamp;
+}
+
 void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 	int			stage;
 	const idMaterial	*shader;
@@ -13014,6 +13045,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 	glVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), RB_DrawVertAttributePointer( ac, offsetof( idDrawVert, xyz ) ) );
 	glTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), RB_DrawVertAttributePointer( ac, offsetof( idDrawVert, st ) ) );
 	bool resetTexCoords = false;
+	RB_SetObliqueStageDepthClamp( shader->Coverage() != MC_TRANSLUCENT );
 	if ( nativePBR ) {
 		RB_GLPBR_DrawEnvironment( surf );
 	}
@@ -13034,6 +13066,8 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( pStage->lighting != SL_AMBIENT ) {
 			continue;
 		}
+
+		RB_SetObliqueStageDepthClamp( ( pStage->drawStateBits & GLS_DEPTHFUNC_EQUAL ) != 0 );
 
 		// a native PBR surface's glow stage is its typed emission
 		if ( nativePBR && RB_GLPBR_DrawEmissionStage( surf, stage ) ) {
@@ -13696,13 +13730,11 @@ int RB_STD_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs, rbShaderP
 	// not clipped. The oblique near plane (R_SetupObliqueNearPlane) clips every
 	// pass, and a translucent surface on the plane, such as a particle in the
 	// slot a portal moves through, was cut into hard-edged pieces. Depth clamp
-	// gives what lies on the camera side the nearest depth instead; an opaque
-	// stage tests EQUAL against the clipped depth fill and still draws nothing.
-	const bool clampObliqueDepth = backEnd.viewDef != NULL && backEnd.viewDef->obliqueNearPlane
+	// gives what lies on the camera side the nearest depth instead. Only the
+	// stages that do not test EQUAL take it (RB_SetObliqueStageDepthClamp): an
+	// opaque stage stays clipped like the depth fill, so its depth matches it.
+	rb_obliqueStageDepthClampView = backEnd.viewDef != NULL && backEnd.viewDef->obliqueNearPlane
 		&& RB_DepthClampAvailable();
-	if ( clampObliqueDepth ) {
-		glEnable( GL_DEPTH_CLAMP_NV );
-	}
 
 	// we don't use RB_RenderDrawSurfListWithFunction()
 	// because we want to defer the matrix load because many
@@ -13754,9 +13786,8 @@ int RB_STD_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs, rbShaderP
 		}
 	}
 
-	if ( clampObliqueDepth ) {
-		glDisable( GL_DEPTH_CLAMP_NV );
-	}
+	rb_obliqueStageDepthClampView = false;
+	RB_SetObliqueStageDepthClamp( true );
 
 	GL_Cull( CT_FRONT_SIDED );
 	glColor3f( 1, 1, 1 );

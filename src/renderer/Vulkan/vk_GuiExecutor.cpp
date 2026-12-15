@@ -17473,21 +17473,24 @@ texgen of RB_STD_FillDepthBuffer); RB_STD_DrawShaderPasses binds nothing to
 that unit, so its material stages are not clipped. An oblique near plane
 (R_SetupObliqueNearPlane) clips every pass instead, and a translucent
 surface on the plane, such as a particle in the slot a portal moves through,
-was cut into hard-edged pieces. The stages of such a view draw with depth
-clamp, as RB_STD_DrawShaderPasses does on OpenGL: what lies on the camera side
-of the plane gets the nearest depth instead of being clipped. An opaque stage
-tests EQUAL against a depth fill that stayed clipped, so it still draws
-nothing there. The function has no early return, so the flag set at its top
-is restored at its bottom.
+was cut into hard-edged pieces. The stages of such a view that do not test
+EQUAL draw with depth clamp, as RB_SetObliqueStageDepthClamp does on OpenGL:
+what lies on the camera side of the plane gets the nearest depth instead of
+being clipped. A stage that tests EQUAL stays clipped like the depth fill;
+unclipped, its depth can differ from the fill by a rounding step where a
+triangle crosses the plane, and the stage fails the test in patches, as a
+wall-walk's glow strips did through a portal. The function has no early
+return, so the flag set at its top is restored at its bottom.
 ====================
 */
 static void VK_Exec_DrawAmbientStages( const viewDef_t *viewDef, const drawSurf_t *drawSurf,
 		const srfTriangles_t *tri, const float mvp[ 16 ], bool worldDepthState,
 		bool dstAlphaOverlayOnly = false, vkAmbientStageBindCache_t *bindCache = NULL ) {
 	const bool previousClamp = vkExec.stageDepthClamp;
-	vkExec.stageDepthClamp = viewDef != NULL && viewDef->obliqueNearPlane && vkCtx.depthClampSupported;
+	const bool obliqueDepthClamp = viewDef != NULL && viewDef->obliqueNearPlane && vkCtx.depthClampSupported;
 	VkCommandBuffer cmd = vkExec.cmd;
 	const idMaterial *shader = drawSurf->material;
+	vkExec.stageDepthClamp = obliqueDepthClamp && shader->Coverage() == MC_TRANSLUCENT;
 	const float *regs = drawSurf->shaderRegisters;
 	bool nativePBRDiagnosticDrawn = false;
 	if ( !dstAlphaOverlayOnly && worldDepthState && shader->Coverage() != MC_TRANSLUCENT && !vkExec.glowViewOnly ) {
@@ -17522,6 +17525,7 @@ static void VK_Exec_DrawAmbientStages( const viewDef_t *viewDef, const drawSurf_
 		if ( pStage->lighting != SL_AMBIENT ) {
 			continue;
 		}
+		vkExec.stageDepthClamp = obliqueDepthClamp && ( pStage->drawStateBits & GLS_DEPTHFUNC_EQUAL ) == 0;
 		if ( dstAlphaOverlayOnly ) {
 			if ( VK_Exec_StageIsDstAlphaMaskWriter( pStage ) ) {
 				dstAlphaWriterSeen = true;
