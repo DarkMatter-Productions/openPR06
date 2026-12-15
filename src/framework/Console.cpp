@@ -431,7 +431,35 @@ private:
 	bool				retainedPending;	// state published since the last StateChanged
 	bool				retainedNotify;		// notify lines show
 	retainedLayout_t	retainedLayout;
-	std::unordered_map<std::string, std::string>	retainedState;	// what was last published, by state name
+	struct RetainedStateHash {
+		using is_transparent = void;
+		size_t operator()( std::string_view sv ) const noexcept { return std::hash<std::string_view>{}( sv ); }
+		size_t operator()( const std::string &s ) const noexcept { return std::hash<std::string_view>{}( s ); }
+	};
+	struct RetainedStateEqual {
+		using is_transparent = void;
+		bool operator()( std::string_view a, std::string_view b ) const noexcept { return a == b; }
+	};
+	struct retainedLogStamp_t {
+		bool		valid;
+		uint64_t	writeSerial;
+		int			rowLine;
+		int			slots;
+		int			lineWidth;
+		bool		selection;
+		int			startLine;
+		int			startColumn;
+		int			endLine;
+		int			endColumn;
+		bool		layoutValid;
+		float		dpX;
+		float		logAdvance;
+	};
+	uint64_t			logWriteSerial;
+	retainedLogStamp_t	retainedLogStamp;
+	std::vector<size_t>	retainedRunOffsets;
+	std::string			retainedRunScratch;
+	std::unordered_map<std::string, std::string, RetainedStateHash, RetainedStateEqual>	retainedState;	// what was last published, by state name
 	int					keyboardPreference;	// the keyboard key: -1 hidden, 0 as the input asks, 1 shown
 	bool				keyboardShown;		// the on-screen keyboard types into the console
 	float				keyboardTop;		// its panel's top, in dp on the 720 dp canvas
@@ -689,6 +717,7 @@ static bool Con_ConsoleCellForCodePoint( unsigned int codePoint, int &cell ) {
 }
 
 void idConsoleLocal::PrintToBuffer( const char *txt, bool markNotifyTime ) {
+	++logWriteSerial;
 	int c, l;
 	int color = idStr::ColorIndex( C_COLOR_CONSOLE );
 	const int width = lineWidth;
@@ -1402,6 +1431,8 @@ void idConsoleLocal::Init( void ) {
 	retainedPending = false;
 	retainedNotify = false;
 	memset( &retainedLayout, 0, sizeof( retainedLayout ) );
+	logWriteSerial = 0;
+	memset( &retainedLogStamp, 0, sizeof( retainedLogStamp ) );
 	retainedState.clear();
 	keyboardPreference = 0;
 	keyboardShown = false;
@@ -1463,6 +1494,7 @@ void idConsoleLocal::LoadGraphics() {
 	retainedDrawn = false;
 	retainedPending = false;
 	retainedState.clear();
+	retainedLogStamp.valid = false;
 	if ( retainedLayout.valid ) {
 		retainedLayout.valid = false;
 	}
@@ -1648,6 +1680,7 @@ void idConsoleLocal::Clear() {
 
 	Bottom();		// go to end
 	displayLine = static_cast<float>( display );
+	++logWriteSerial;
 }
 
 /*
@@ -5473,6 +5506,7 @@ bool idConsoleLocal::RetainedPresentation( void ) {
 		// The console takes its own input and draws its own pointer.
 		retainedGui->SetInteractive( false );
 		retainedState.clear();
+		retainedLogStamp.valid = false;
 		retainedPending = false;
 	}
 	return true;
@@ -5481,12 +5515,26 @@ bool idConsoleLocal::RetainedPresentation( void ) {
 
 #ifndef ID_DEDICATED
 void idConsoleLocal::PublishString( const char *name, const char *value ) {
-	std::string &last = retainedState[name];
-	const std::string next = std::string( "s" ) + value;
-	if ( last == next ) {
-		return;
+	const std::string_view keyView( name );
+	const std::string_view valView( value );
+	auto it = retainedState.find( keyView );
+	if ( it != retainedState.end() ) {
+		const std::string &last = it->second;
+		if ( last.size() == valView.size() + 1 && last[0] == 's' && std::string_view( last.data() + 1, valView.size() ) == valView ) {
+			return;
+		}
+		it->second.resize( valView.size() + 1 );
+		it->second[0] = 's';
+		if ( !valView.empty() ) {
+			memcpy( &it->second[1], valView.data(), valView.size() );
+		}
+	} else {
+		std::string next;
+		next.reserve( valView.size() + 1 );
+		next.push_back( 's' );
+		next.append( valView );
+		retainedState.emplace( std::string( keyView ), std::move( next ) );
 	}
-	last = next;
 	retainedGui->SetStateString( name, value );
 	retainedPending = true;
 }
@@ -5496,23 +5544,34 @@ void idConsoleLocal::PublishNumber( const char *name, float value ) {
 		value = 0.0f;
 	}
 	char text[32];
-	idStr::snPrintf( text, sizeof( text ), "n%.3f", value );
-	std::string &last = retainedState[name];
-	if ( last == text ) {
-		return;
+	const int len = idStr::snPrintf( text, sizeof( text ), "n%.3f", value );
+	const std::string_view keyView( name );
+	const std::string_view valView( text, len > 0 ? static_cast<size_t>( len ) : 0 );
+	auto it = retainedState.find( keyView );
+	if ( it != retainedState.end() ) {
+		if ( it->second == valView ) {
+			return;
+		}
+		it->second.assign( valView );
+	} else {
+		retainedState.emplace( std::string( keyView ), std::string( valView ) );
 	}
-	last = text;
 	retainedGui->SetStateFloat( name, value );
 	retainedPending = true;
 }
 
 void idConsoleLocal::PublishBool( const char *name, bool value ) {
-	std::string &last = retainedState[name];
-	const char *next = value ? "b1" : "b0";
-	if ( last == next ) {
-		return;
+	const std::string_view keyView( name );
+	const std::string_view valView( value ? "b1" : "b0", 2 );
+	auto it = retainedState.find( keyView );
+	if ( it != retainedState.end() ) {
+		if ( it->second == valView ) {
+			return;
+		}
+		it->second.assign( valView );
+	} else {
+		retainedState.emplace( std::string( keyView ), std::string( valView ) );
 	}
-	last = next;
 	retainedGui->SetStateBool( name, value );
 	retainedPending = true;
 }
@@ -5693,26 +5752,29 @@ void idConsoleLocal::PublishRetainedRuns( const char *prefix, const std::string 
 	int runColours[oq4console::RETAINED_SEGMENTS];
 	const int runs = oq4console::SplitSegments( colours, count, oq4console::RETAINED_SEGMENTS, starts, runColours );
 	// The cells are one scalar value apiece; find each run's bytes.
-	std::vector<size_t> offsets;
-	offsets.reserve( count + 1 );
+	retainedRunOffsets.clear();
+	retainedRunOffsets.reserve( count + 1 );
 	for ( size_t i = 0; i < utf8.size(); ++i ) {
 		if ( ( static_cast<unsigned char>( utf8[i] ) & 0xC0 ) != 0x80 ) {
-			offsets.push_back( i );
+			retainedRunOffsets.push_back( i );
 		}
 	}
-	offsets.push_back( utf8.size() );
+	retainedRunOffsets.push_back( utf8.size() );
 	for ( int j = 0; j < oq4console::RETAINED_SEGMENTS; ++j ) {
-		std::string run;
+		retainedRunScratch.clear();
 		int colour = 0xDCD6C4;
-		if ( j < runs && static_cast<size_t>( starts[j] ) < offsets.size() ) {
+		if ( j < runs && static_cast<size_t>( starts[j] ) < retainedRunOffsets.size() ) {
 			const int end = j + 1 < runs ? starts[j + 1] : count;
-			const size_t from = offsets[starts[j]];
-			const size_t to = offsets[Min( end, static_cast<int>( offsets.size() ) - 1 )];
-			run = utf8.substr( from, to - from );
+			const size_t from = retainedRunOffsets[starts[j]];
+			const size_t to = retainedRunOffsets[Min( end, static_cast<int>( retainedRunOffsets.size() ) - 1 )];
+			retainedRunScratch.assign( utf8.data() + from, to - from );
 			colour = Con_RetainedColour( runColours[j] );
 		}
-		PublishString( va( "%ss%d", prefix, j ), run.c_str() );
-		PublishNumber( va( "%sc%d", prefix, j ), static_cast<float>( colour ) );
+		char keyBuf[32];
+		idStr::snPrintf( keyBuf, sizeof( keyBuf ), "%ss%d", prefix, j );
+		PublishString( keyBuf, retainedRunScratch.c_str() );
+		idStr::snPrintf( keyBuf, sizeof( keyBuf ), "%sc%d", prefix, j );
+		PublishNumber( keyBuf, static_cast<float>( colour ) );
 	}
 #endif
 }
@@ -5782,31 +5844,65 @@ void idConsoleLocal::PublishRetained( float open, bool forced ) {
 	if ( selection ) {
 		GetLogSelectionRange( startLine, startColumn, endLine, endColumn );
 	}
-	std::vector<float> carets;
-	for ( int slot = 0; slot < oq4console::RETAINED_ROWS; ++slot ) {
-		const int line = rowLine - slot;
-		const int count = slot < slots ? RetainedLineText( line, text, colours ) : 0;
-		if ( slot >= slots ) {
-			text.clear();
-		}
-		PublishRetainedRuns( va( "con.r%d", slot ), text, colours, count );
-		float selLeft = 0.0f, selWidth = 0.0f;
-		if ( selection && slot < slots && line >= startLine && line <= endLine && retainedLayout.valid ) {
-			const int from = line == startLine ? startColumn : 0;
-			const int to = line == endLine ? endColumn : lineWidth;
-			if ( to > from ) {
-				const bool measured = count > 0 && RetainedCarets( "con-measure", text, carets );
-				const float *caretData = measured ? carets.data() : NULL;
-				const int caretCount = measured ? static_cast<int>( carets.size() ) : 1;
-				const float zero = 0.0f;
-				const float left = oq4console::CaretAt( measured ? caretData : &zero, caretCount, from, retainedLayout.logAdvance );
-				const float right = oq4console::CaretAt( measured ? caretData : &zero, caretCount, to, retainedLayout.logAdvance );
-				selLeft = left / retainedLayout.dpX;
-				selWidth = Max( 0.0f, right - left ) / retainedLayout.dpX;
+	const bool logRowsUnchanged = retainedLogStamp.valid &&
+		retainedLogStamp.writeSerial == logWriteSerial &&
+		retainedLogStamp.rowLine == rowLine &&
+		retainedLogStamp.slots == slots &&
+		retainedLogStamp.lineWidth == lineWidth &&
+		retainedLogStamp.selection == selection &&
+		( !selection || (
+			retainedLogStamp.startLine == startLine &&
+			retainedLogStamp.startColumn == startColumn &&
+			retainedLogStamp.endLine == endLine &&
+			retainedLogStamp.endColumn == endColumn &&
+			retainedLogStamp.layoutValid == retainedLayout.valid &&
+			retainedLogStamp.dpX == retainedLayout.dpX &&
+			retainedLogStamp.logAdvance == retainedLayout.logAdvance ) );
+	if ( !logRowsUnchanged ) {
+		std::vector<float> carets;
+		for ( int slot = 0; slot < oq4console::RETAINED_ROWS; ++slot ) {
+			const int line = rowLine - slot;
+			const int count = slot < slots ? RetainedLineText( line, text, colours ) : 0;
+			if ( slot >= slots ) {
+				text.clear();
 			}
+			char rowPrefix[24];
+			idStr::snPrintf( rowPrefix, sizeof( rowPrefix ), "con.r%d", slot );
+			PublishRetainedRuns( rowPrefix, text, colours, count );
+			float selLeft = 0.0f, selWidth = 0.0f;
+			if ( selection && slot < slots && line >= startLine && line <= endLine && retainedLayout.valid ) {
+				const int from = line == startLine ? startColumn : 0;
+				const int to = line == endLine ? endColumn : lineWidth;
+				if ( to > from ) {
+					const bool measured = count > 0 && RetainedCarets( "con-measure", text, carets );
+					const float *caretData = measured ? carets.data() : NULL;
+					const int caretCount = measured ? static_cast<int>( carets.size() ) : 1;
+					const float zero = 0.0f;
+					const float left = oq4console::CaretAt( measured ? caretData : &zero, caretCount, from, retainedLayout.logAdvance );
+					const float right = oq4console::CaretAt( measured ? caretData : &zero, caretCount, to, retainedLayout.logAdvance );
+					selLeft = left / retainedLayout.dpX;
+					selWidth = Max( 0.0f, right - left ) / retainedLayout.dpX;
+				}
+			}
+			char selKey[24];
+			idStr::snPrintf( selKey, sizeof( selKey ), "con.r%dsl", slot );
+			PublishNumber( selKey, selLeft );
+			idStr::snPrintf( selKey, sizeof( selKey ), "con.r%dsw", slot );
+			PublishNumber( selKey, selWidth );
 		}
-		PublishNumber( va( "con.r%dsl", slot ), selLeft );
-		PublishNumber( va( "con.r%dsw", slot ), selWidth );
+		retainedLogStamp.valid = true;
+		retainedLogStamp.writeSerial = logWriteSerial;
+		retainedLogStamp.rowLine = rowLine;
+		retainedLogStamp.slots = slots;
+		retainedLogStamp.lineWidth = lineWidth;
+		retainedLogStamp.selection = selection;
+		retainedLogStamp.startLine = startLine;
+		retainedLogStamp.startColumn = startColumn;
+		retainedLogStamp.endLine = endLine;
+		retainedLogStamp.endColumn = endColumn;
+		retainedLogStamp.layoutValid = retainedLayout.valid;
+		retainedLogStamp.dpX = retainedLayout.dpX;
+		retainedLogStamp.logAdvance = retainedLayout.logAdvance;
 	}
 
 	// The scrollbar, and the lines under a scrolled-back view.

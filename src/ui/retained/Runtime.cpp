@@ -4276,7 +4276,8 @@ bool Runtime::LoadCanonical(std::unique_ptr<Document> candidate, const std::stri
 			// their temporary filter layer appears or disappears.
 			element->SetProperty(Rml::PropertyId::ZIndex,Rml::Property(0.f,Rml::Unit::NUMBER));
 			static_cast<VectorElement*>(element)->Configure(*node,impl->host,impl->Stats());
-			static_cast<VectorElement*>(element)->SetLiteralText(impl->canonical->Model().id=="console");
+			const auto& docId = impl->canonical->Model().id;
+			static_cast<VectorElement*>(element)->SetLiteralText(docId == "console" || docId == "openpr06.console");
 			static_cast<VectorElement*>(element)->SetImageSamplingInterface(&impl->backend->renderer);
 			static_cast<VectorElement*>(element)->SetLinearMaskInterface(&impl->backend->renderer);
 			if (node->model) impl->models.push_back({&*node->model,static_cast<VectorElement*>(element),0});

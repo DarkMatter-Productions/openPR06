@@ -178,8 +178,11 @@ static int openPR06_CountRetailGlyphs( const unsigned char *text, int len ) {
 		}
 
 		++glyphs;
-		++text;
-		++consumed;
+		const int remaining = len - consumed;
+		unsigned int cp = 0;
+		const int step = Max( 1, LangDict_NextCodePoint( reinterpret_cast<const char *>( text ), remaining, cp ) );
+		text += step;
+		consumed += step;
 	}
 	return glyphs;
 }
@@ -422,7 +425,7 @@ static void openQ4_GetKeyBindingIconInfo( int keyNum, q4KeyBindingIconInfo_t &in
 		case 3: case 4: case 5: case 6:
 			info.kind = Q4_KEY_BINDING_PAD_FACE; info.label.Clear(); break;
 		case 7:	info.kind = Q4_KEY_BINDING_PAD_MENU; info.label.Clear(); break;
-		case 8:	info.kind = Q4_KEY_BINDING_PAD_MENU; info.label = common->GetLanguageDict()->GetString( "#str_200018" ); break;
+		case 8:	info.kind = Q4_KEY_BINDING_PAD_MENU; info.label = common->GetLanguageDict()->GetString( "#str_122209" ); break;
 		case 9: case 10: case 11: case 12:
 			info.kind = Q4_KEY_BINDING_PAD_DPAD; info.label.Clear(); break;
 		case 13: case 14:
@@ -1956,8 +1959,11 @@ void idDeviceContext::DrawKeyBindingIcon( int keyNum, float x, float baselineY, 
 			centeredBaseline );
 		const idVec4 savedDrawTextColor = drawTextColor;
 		const float savedDrawTextColorAdjust = drawTextColorAdjust;
+		const bool savedSplineActive = retailSplineEffectActive;
+		retailSplineEffectActive = false;
 		const idVec4 labelColor = openQ4_KeyBindingColor( 0.94f, 0.97f, 1.0f, 1.0f, color.w );
 		DrawText( labelX, labelBaseline, labelScale, labelColor, info.label, 0.0f, 0, Q4_TEXT_STYLE_SHADOW, -1, true, true );
+		retailSplineEffectActive = savedSplineActive;
 		drawTextColor = savedDrawTextColor;
 		drawTextColorAdjust = savedDrawTextColorAdjust;
 	}
@@ -2497,7 +2503,7 @@ void idDeviceContext::DrawMaterialUV( float x, float y, float w, float h, const 
 	if ( mat == NULL ) {
 		return;
 	}
-	renderSystem->SetColor( color );
+	SetDrawColor( color );
 	if ( w < 0.0f ) {
 		w = -w;
 		idSwap( s0, s1 );
@@ -2583,31 +2589,40 @@ void idDeviceContext::DrawStretchPicRotated(float x, float y, float w, float h, 
 		}
 	}
 
-	//Generate a translation so we can translate to the center of the image rotate and draw
-	idVec3 origTrans;
-	origTrans.x = x+(w/2);
-	origTrans.y = y+(h/2);
-	origTrans.z = 0;
-
-
-	//Rotate the verts about the z axis before drawing them
-	idMat4 rotz;
+	//Rotate the verts about the z axis in uniform virtual space so aspect scaling does not skew rotated quads.
+	idMat3 rotz;
 	rotz.Identity();
-	float sinAng = idMath::Sin(angle);
-	float cosAng = idMath::Cos(angle);
+	const float sinAng = idMath::Sin( angle );
+	const float cosAng = idMath::Cos( angle );
 	rotz[0][0] = cosAng;
 	rotz[0][1] = sinAng;
 	rotz[1][0] = -sinAng;
 	rotz[1][1] = cosAng;
-	for(int i = 0; i < 4; i++) {
-		//Translate to origin
-		verts[i].xyz -= origTrans;
 
-		//Rotate
-		verts[i].xyz = rotz * verts[i].xyz;
-
-		//Translate back
-		verts[i].xyz += origTrans;
+	const bool useVirtualSpace = ( xScale != 0.0f && yScale != 0.0f );
+	idVec3 origTrans( 0.0f, 0.0f, 0.0f );
+	for ( int i = 0; i < 4; i++ ) {
+		origTrans += verts[i].xyz;
+	}
+	origTrans *= 0.25f;
+	if ( useVirtualSpace ) {
+		origTrans.x = ( origTrans.x - xOffset ) / xScale;
+		origTrans.y = ( origTrans.y - yOffset ) / yScale;
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		idVec3 pos = verts[i].xyz;
+		if ( useVirtualSpace ) {
+			pos.x = ( pos.x - xOffset ) / xScale;
+			pos.y = ( pos.y - yOffset ) / yScale;
+		}
+		pos -= origTrans;
+		pos = rotz * pos;
+		pos += origTrans;
+		if ( useVirtualSpace ) {
+			pos.x = ( pos.x * xScale ) + xOffset;
+			pos.y = ( pos.y * yScale ) + yOffset;
+		}
+		verts[i].xyz = pos;
 	}
 
 
@@ -2927,7 +2942,7 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 									if ( splineGlyph.drawGhost ) {
 										idVec4 ghostColor = currentColor;
 										ghostColor[3] *= splineGlyph.ghostAlpha;
-										renderSystem->SetColor( ghostColor );
+										SetDrawColor( ghostColor );
 										PaintChar( splineGlyph.ghostX, splineGlyph.ghostY, iconWidth, referenceHeight,
 											scaledFont.renderScale, icon->s1, icon->t1, icon->s2, icon->t2, icon->material );
 									}
@@ -2935,14 +2950,14 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 									iconY = splineGlyph.drawY;
 									idVec4 glyphColor = currentColor;
 									glyphColor[3] *= splineGlyph.glyphAlpha;
-									renderSystem->SetColor( glyphColor );
+									SetDrawColor( glyphColor );
 								}
 								PaintChar( iconX, iconY, iconWidth, referenceHeight, scaledFont.renderScale,
 									icon->s1, icon->t1, icon->s2, icon->t2, icon->material );
 								if ( retailSpline ) {
-									renderSystem->SetColor( currentColor );
+									SetDrawColor( currentColor );
 								}
-								x += iconWidth;
+								x += iconWidth * scaledFont.renderScale;
 							}
 						}
 					}
@@ -3016,13 +3031,13 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 			if ( splineGlyph.drawGhost ) {
 				idVec4 ghostColor = currentColor;
 				ghostColor[3] *= splineGlyph.ghostAlpha;
-				renderSystem->SetColor( ghostColor );
+				SetDrawColor( ghostColor );
 				PaintGlyph( splineGlyph.ghostX, splineGlyph.ghostY, scaledFont.renderScale,
 					scaledFont.font, glyph, glyphMaterial );
 			}
 			drawX = splineGlyph.drawX;
 			drawY = splineGlyph.drawY;
-			renderSystem->SetColor( currentColor );
+			SetDrawColor( currentColor );
 		}
 
 		if ( style == Q4_TEXT_STYLE_SHADOW ) {
@@ -3049,11 +3064,11 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 		if ( retailSpline ) {
 			idVec4 glyphColor = currentColor;
 			glyphColor[3] *= splineGlyph.glyphAlpha;
-			renderSystem->SetColor( glyphColor );
+			SetDrawColor( glyphColor );
 		}
 		PaintGlyph( drawX, drawY, scaledFont.renderScale, scaledFont.font, glyph, glyphMaterial );
 		if ( retailSpline ) {
-			renderSystem->SetColor( currentColor );
+			SetDrawColor( currentColor );
 			++retailGlyphIndex;
 		}
 
@@ -3195,8 +3210,9 @@ int idDeviceContext::TextWidth( const char *text, float scale, int limit, int ad
 						const glyphInfo_t *referenceGlyph = &useFont->glyphs[Q4_EMBEDDED_ICON_REFERENCE_GLYPH];
 						const float iconWidth = static_cast<float>( openQ4_EmbeddedIconWidthUnits( icon->width, icon->height, referenceGlyph->height, Q4_EMBEDDED_ICON_DRAW_WIDTH ) );
 						for ( int repeatIndex = 0; repeatIndex < repeats; ++repeatIndex ) {
-							visibleRight = Max( visibleRight, advanceX + iconWidth * useScale );
-							advanceX += iconWidth;
+							const float scaledIconWidth = iconWidth * useScale;
+							visibleRight = Max( visibleRight, advanceX + scaledIconWidth );
+							advanceX += scaledIconWidth;
 						}
 					}
 				}
@@ -3671,8 +3687,9 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 								const glyphInfo_t *referenceGlyph = &useFont->glyphs[Q4_EMBEDDED_ICON_REFERENCE_GLYPH];
 								const float iconWidth = static_cast<float>( openQ4_EmbeddedIconWidthUnits( icon->width, icon->height, referenceGlyph->height, Q4_EMBEDDED_ICON_DRAW_WIDTH ) );
 								for ( int repeatIndex = 0; repeatIndex < escapeRepeats; ++repeatIndex ) {
-									lineVisibleRight = Max( lineVisibleRight, lineAdvanceX + iconWidth * useScale );
-									lineAdvanceX += iconWidth;
+									const float scaledIconWidth = iconWidth * useScale;
+									lineVisibleRight = Max( lineVisibleRight, lineAdvanceX + scaledIconWidth );
+									lineAdvanceX += scaledIconWidth;
 								}
 							}
 						}

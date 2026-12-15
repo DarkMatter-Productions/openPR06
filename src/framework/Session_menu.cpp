@@ -10132,7 +10132,7 @@ static void Session_ClearPreyVideoConfirm( idUserInterface *page ) {
 	}
 }
 
-static void Session_SnapshotPreyVideoForConfirm( void );
+static void Session_SnapshotPreyVideoForConfirm( const idUserInterface *page );
 static void Session_RevertPreyVideoConfirm( idUserInterface *page );
 
 static void Session_TickPreyVideoConfirm( idUserInterface *page ) {
@@ -10254,10 +10254,13 @@ static void Session_PublishPreyOptionsVideo( idUserInterface *page, bool applied
 	page->StateChanged( common->GetPresentationTime() );
 }
 
-static void Session_SnapshotPreyVideoForConfirm( void ) {
+static void Session_SnapshotPreyVideoForConfirm( const idUserInterface *page ) {
 	const int count = static_cast<int>( sizeof( PREY_VIDEO_RESTART_CVARS ) / sizeof( PREY_VIDEO_RESTART_CVARS[0] ) );
 	for ( int i = 0; i < count && i < 12; ++i ) {
-		preyVideoConfirm.values[ i ] = cvarSystem->GetCVarString( PREY_VIDEO_RESTART_CVARS[ i ] );
+		const char *cvarName = PREY_VIDEO_RESTART_CVARS[ i ];
+		const char *appliedKey = va( "applied.%s", cvarName );
+		const idKeyValue *kv = ( page != NULL ) ? page->State().FindKey( appliedKey ) : NULL;
+		preyVideoConfirm.values[ i ] = ( kv != NULL ) ? kv->GetValue().c_str() : cvarSystem->GetCVarString( cvarName );
 	}
 	preyVideoConfirm.fullscreen = cvarSystem->GetCVarBool( "r_fullscreen" );
 }
@@ -12057,7 +12060,7 @@ void idSessionLocal::HandleRetainedSettingsPageRequest( idUserInterface *gui, co
 					gui->State().GetInt( "applied.r_windowWidth" ) != cvarSystem->GetCVarInteger( "r_windowWidth" ) ||
 					gui->State().GetInt( "applied.r_windowHeight" ) != cvarSystem->GetCVarInteger( "r_windowHeight" );
 				if ( modeChanged ) {
-					Session_SnapshotPreyVideoForConfirm();
+					Session_SnapshotPreyVideoForConfirm( gui );
 				}
 				cvarSystem->SetCVarBool( "r_fullscreen", gui->State().GetBool( "video.fullscreen" ) );
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart\n" );
@@ -13952,32 +13955,69 @@ void idSessionLocal::UpdateControllerTestPanel() {
 	if ( gui == NULL || guiActive != gui ) {
 		return;
 	}
+	if ( gui == guiRetainedSettingsPage && !gui->State().GetBool( "controllerTestModal.visible" ) ) {
+		return;
+	}
 	controllerTestState_t state;
 	Sys_GetControllerTestState( state );
 	const auto hundredths = []( float value ) { return idMath::Rint( value * 100.0f ) * 0.01f; };
-	gui->SetStateBool( "controllerTest.present", state.present );
-	gui->SetStateString( "controllerTest.name", cvarSystem->GetCVarString( "in_gamepadName" ) );
+	bool changed = false;
+	const auto setBool = [&]( const char *key, bool val ) {
+		if ( !gui->State().FindKey( key ) || gui->State().GetBool( key ) != val ) {
+			gui->SetStateBool( key, val );
+			changed = true;
+		}
+	};
+	const auto setInt = [&]( const char *key, int val ) {
+		if ( !gui->State().FindKey( key ) || gui->State().GetInt( key ) != val ) {
+			gui->SetStateInt( key, val );
+			changed = true;
+		}
+	};
+	const auto setFloat = [&]( const char *key, float val ) {
+		if ( !gui->State().FindKey( key ) || gui->State().GetFloat( key ) != val ) {
+			gui->SetStateFloat( key, val );
+			changed = true;
+		}
+	};
+	const auto setStr = [&]( const char *key, const char *val ) {
+		const idKeyValue *kv = gui->State().FindKey( key );
+		if ( kv == NULL || idStr::Cmp( kv->GetValue().c_str(), val ) != 0 ) {
+			gui->SetStateString( key, val );
+			changed = true;
+		}
+	};
+
+	setBool( "controllerTest.present", state.present );
+	setStr( "controllerTest.name", cvarSystem->GetCVarString( "in_gamepadName" ) );
 	const char *powerName = cvarSystem->GetCVarString( "in_gamepadPower" );
-	gui->SetStateInt( "controllerTest.power", !state.present ? 0 : !idStr::Icmp( powerName, "battery" ) ? 1 :
-		!idStr::Icmp( powerName, "charging" ) ? 2 : !idStr::Icmp( powerName, "charged" ) ? 3 : !idStr::Icmp( powerName, "wired" ) ? 4 : 0 );
-	gui->SetStateInt( "controllerTest.battery", state.present ? cvarSystem->GetCVarInteger( "in_gamepadBattery" ) : -1 );
-	gui->SetStateInt( "controllerTest.calibration", state.hasGyro ? cvarSystem->GetCVarInteger( "in_gyroCalibrationState" ) : 0 );
-	gui->SetStateFloat( "controllerTest.lx", hundredths( state.leftX ) );
-	gui->SetStateFloat( "controllerTest.ly", hundredths( state.leftY ) );
-	gui->SetStateFloat( "controllerTest.rx", hundredths( state.rightX ) );
-	gui->SetStateFloat( "controllerTest.ry", hundredths( state.rightY ) );
-	gui->SetStateFloat( "controllerTest.lt", hundredths( state.leftTrigger ) );
-	gui->SetStateFloat( "controllerTest.rt", hundredths( state.rightTrigger ) );
+	const int power = !state.present ? 0 : !idStr::Icmp( powerName, "battery" ) ? 1 :
+		!idStr::Icmp( powerName, "charging" ) ? 2 : !idStr::Icmp( powerName, "charged" ) ? 3 : !idStr::Icmp( powerName, "wired" ) ? 4 : 0;
+	setInt( "controllerTest.power", power );
+	setInt( "controllerTest.battery", state.present ? cvarSystem->GetCVarInteger( "in_gamepadBattery" ) : -1 );
+	setInt( "controllerTest.calibration", state.hasGyro ? cvarSystem->GetCVarInteger( "in_gyroCalibrationState" ) : 0 );
+	setFloat( "controllerTest.lx", hundredths( state.leftX ) );
+	setFloat( "controllerTest.ly", hundredths( state.leftY ) );
+	setFloat( "controllerTest.rx", hundredths( state.rightX ) );
+	setFloat( "controllerTest.ry", hundredths( state.rightY ) );
+	setFloat( "controllerTest.lt", hundredths( state.leftTrigger ) );
+	setFloat( "controllerTest.rt", hundredths( state.rightTrigger ) );
 	for ( int i = 0; i < CONTROLLER_TEST_BUTTONS; ++i ) {
-		gui->SetStateString( va( "controllerTest.key%d", i + 1 ), va( "^ik%02x", ( K_JOY1 + i ) & 0xff ) );
-		gui->SetStateBool( va( "controllerTest.b%d", i + 1 ), ( state.buttons & ( 1u << i ) ) != 0 );
+		char keyName[32], keyVal[16], btnName[32];
+		idStr::snPrintf( keyName, sizeof( keyName ), "controllerTest.key%d", i + 1 );
+		idStr::snPrintf( keyVal, sizeof( keyVal ), "^ik%02x", ( K_JOY1 + i ) & 0xff );
+		idStr::snPrintf( btnName, sizeof( btnName ), "controllerTest.b%d", i + 1 );
+		setStr( keyName, keyVal );
+		setBool( btnName, ( state.buttons & ( 1u << i ) ) != 0 );
 	}
-	gui->SetStateBool( "controllerTest.gyro", state.hasGyro );
-	gui->SetStateFloat( "controllerTest.gyroX", hundredths( idMath::ClampFloat( -1.0f, 1.0f, -state.gyroYaw / 180.0f ) ) );
-	gui->SetStateFloat( "controllerTest.gyroY", hundredths( idMath::ClampFloat( -1.0f, 1.0f, state.gyroPitch / 180.0f ) ) );
-	gui->SetStateInt( "controllerTest.motor", state.motor );
-	gui->SetStateBool( "controllerTest.steam", state.steamInput );
-	gui->StateChanged( common->GetPresentationTime() );
+	setBool( "controllerTest.gyro", state.hasGyro );
+	setFloat( "controllerTest.gyroX", hundredths( idMath::ClampFloat( -1.0f, 1.0f, -state.gyroYaw / 180.0f ) ) );
+	setFloat( "controllerTest.gyroY", hundredths( idMath::ClampFloat( -1.0f, 1.0f, state.gyroPitch / 180.0f ) ) );
+	setInt( "controllerTest.motor", state.motor );
+	setBool( "controllerTest.steam", state.steamInput );
+	if ( changed ) {
+		gui->StateChanged( common->GetPresentationTime() );
+	}
 #endif
 }
 

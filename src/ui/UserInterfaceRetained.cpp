@@ -1264,10 +1264,12 @@ struct idUserInterfaceRetained::Impl {
 		NumberDraftSummary summary; if (!QueryNumberDrafts(summary)) return false;
 		if (summary.blocking.empty()) return true;
 		std::string error;
-		if (!RuntimeView()->FocusNumberDraft(summary.barrier,summary.blocking.front().control,error,RetainedUI_PresentationTime())) {
-			Error(error); return false;
+		for (const auto& draft : summary.blocking) {
+			if (RuntimeView()->FocusNumberDraft(summary.barrier,draft.control,error,RetainedUI_PresentationTime())) {
+				return SyncNumberDrafts();
+			}
 		}
-		return SyncNumberDrafts();
+		Error(error); return false;
 	}
 	// The typed draft entered, as Enter in its field would: a SAVE GAME or
 	// Connect button submits the text the field shows (the stock edit
@@ -1276,14 +1278,25 @@ struct idUserInterfaceRetained::Impl {
 	// A draft that cannot be entered (empty, invalid, composing) keeps the
 	// focus instead, where the field says why.
 	bool CommitNumberDraft() {
-		if (!FocusNumberDraft()) return false;
 		NumberDraftSummary summary; if (!QueryNumberDrafts(summary)) return false;
 		if (summary.blocking.empty()) return true;
-		const auto& control = summary.blocking.front().control;
-		const auto widget = RuntimeView()->GetWidgetState(control);
-		if (!widget || !widget->number) return true;
 		std::string error;
-		if (RuntimeView()->CommitNumberEdit(control,widget->number->identity,error,RetainedUI_PresentationTime())) CollectActions(true);
+		std::string focusedControl;
+		for (const auto& draft : summary.blocking) {
+			if (RuntimeView()->FocusNumberDraft(summary.barrier,draft.control,error,RetainedUI_PresentationTime())) {
+				focusedControl = draft.control;
+				break;
+			}
+		}
+		if (focusedControl.empty()) {
+			// Hidden off-tab drafts are not eligible for focus; do not block
+			// visible buttons on another tab.
+			return SyncNumberDrafts();
+		}
+		if (!SyncNumberDrafts()) return false;
+		const auto widget = RuntimeView()->GetWidgetState(focusedControl);
+		if (!widget || !widget->number) return true;
+		if (RuntimeView()->CommitNumberEdit(focusedControl,widget->number->identity,error,RetainedUI_PresentationTime())) CollectActions(true);
 		return true;
 	}
 	bool ConflictsWithNumberDraft(const PendingAction& pending, const NumberDraftSummary& summary) const {
@@ -1311,7 +1324,8 @@ struct idUserInterfaceRetained::Impl {
 	// or limit and moving focus or clicking CREATE SERVER to apply it without
 	// having to press Enter on every box first.
 	bool FlushCreateServerDrafts(bool includeActive, bool enqueueDirectSession = false) {
-		if (document.Model().id != "openq4.createserver") return false;
+		const auto& docId = document.Model().id;
+		if (docId != "openq4.createserver" && docId != "openpr06.multiplayer" && docId != "openpr06.settings" && docId != "openpr06.mpmenu") return false;
 		auto* runtime = RuntimeView();
 		if (!runtime) return false;
 		NumberDraftSummary summary;
@@ -1379,7 +1393,8 @@ struct idUserInterfaceRetained::Impl {
 		return flushed;
 	}
 	void CancelCreateServerDrafts(const std::string& revertState = {}) {
-		if (document.Model().id != "openq4.createserver") return;
+		const auto& docId = document.Model().id;
+		if (docId != "openq4.createserver" && docId != "openpr06.multiplayer") return;
 		auto* runtime = RuntimeView();
 		if (!runtime) return;
 		const double now = RetainedUI_PresentationTime();
@@ -2416,14 +2431,24 @@ bool idUserInterfaceRetained::DispatchApplicationActions(const char* command, bo
 			const auto& command = std::get<std::string>(invocation.arguments.at("command"));
 			// On touch, tapping Send/Tab beside a text_row flushes any uncommitted
 			// draft into its state key before dispatching the command to Session.
-			if (command == "mpSummaryChat" || command == "mpAdminConsole") {
-				const char* fieldId = (command == "mpSummaryChat") ? "summary-chat-field" : "admin-command";
-				const char* stateKey = (command == "mpSummaryChat") ? "card.summary.chat_entry" : "card.admin.command";
+			if (command == "mpSummaryChat" || command == "mpAdminConsole" || command == "mpPreyChat" || command == "mpPreyName") {
+				const char* fieldId = (command == "mpSummaryChat") ? "summary-chat-field"
+					: (command == "mpAdminConsole") ? "admin-command"
+					: (command == "mpPreyChat") ? "chat-field"
+					: "player-name";
+				const char* stateKey = (command == "mpSummaryChat") ? "card.summary.chat_entry"
+					: (command == "mpAdminConsole") ? "card.admin.command"
+					: (command == "mpPreyChat") ? "mp.chat.text"
+					: "mp.name";
 				if (const auto widget = impl->RuntimeView()->GetWidgetState(fieldId);
 					widget && widget->role == ControlRole::Number && widget->number && widget->number->dirty && !widget->number->state.text.empty()) {
 					impl->state.Set(stateKey, widget->number->state.text.c_str());
 					impl->RuntimeView()->CancelNumberEdit(fieldId, widget->number->identity, RetainedUI_PresentationTime());
 				}
+			} else if (command == "mpCallVote") {
+				impl->FlushCreateServerDrafts(true, true);
+			} else if (command == "videoApply") {
+				impl->FlushCreateServerDrafts(true, true);
 			} else if (command == "createStart") {
 				impl->FlushCreateServerDrafts(true,true);
 			} else if (command == "createResetDefaults") {
