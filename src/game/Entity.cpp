@@ -5708,8 +5708,11 @@ bool idEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			localNormal = msg.ReadDir( 24 );
 			localDir = msg.ReadDir( 24 );
 			damageDefIndex = msg.ReadShort();
-			materialIndex = msg.ReadShort();
-			const idMaterial *collisionMaterial = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, materialIndex ) );
+			materialIndex = gameLocal.ClientRemapDecl( DECL_MATERIAL, msg.ReadShort() );
+			const idMaterial *collisionMaterial = NULL;
+			if ( materialIndex >= 0 && materialIndex < declManager->GetNumDecls( DECL_MATERIAL ) ) {
+				collisionMaterial = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, materialIndex ) );
+			}
 			AddLocalMatterWound( jointNum, localOrigin, localNormal, localDir, damageDefIndex, collisionMaterial );
 			return true;
 		}
@@ -5736,14 +5739,15 @@ bool idEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 
 			brittleFracture = msg.ReadBool();
 			if (brittleFracture) {
-				idEntity *ent;
+				idEntity *ent = NULL;
 
 				entNum = msg.ReadShort();
-				ent = gameLocal.entities[entNum];
-
-				assert(ent);
-
-				static_cast<idBrittleFracture *>(ent)->ProjectDecal( origin, normal, gameLocal.GetTime(), NULL );
+				if ( entNum >= 0 && entNum < MAX_GENTITIES ) {
+					ent = gameLocal.entities[entNum];
+				}
+				if ( ent && ent->IsType( idBrittleFracture::Type ) ) {
+					static_cast<idBrittleFracture *>(ent)->ProjectDecal( origin, normal, gameLocal.GetTime(), NULL );
+				}
 			}
 			else {
 				idList<idStr> strList;
@@ -5774,8 +5778,8 @@ bool idEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 				if( eventDef ) {
 					ProcessEvent( eventDef );
 				}
-				return true;
 			}
+			return true;
 		}
 		case EVENT_DECL: {
 			//JSHTODO fix this

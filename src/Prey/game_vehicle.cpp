@@ -325,6 +325,10 @@ END_CLASS
 hhAIVehicleInterface::hhAIVehicleInterface(void) {
 	stateFiring = false;
 	stateAltFiring = false;
+	stateOrientSpeed = 0.0f;
+	stateThrustSpeed = 0.0f;
+	stateOrientDestination.Zero();
+	stateThrustDestination.Zero();
 }
 
 void hhAIVehicleInterface::Save(idSaveGame *savefile) const {
@@ -385,7 +389,11 @@ void hhAIVehicleInterface::RetrievePilotInput( usercmd_t& cmds, idAngles& viewAn
 	cmds = bufferedCmds;
 	viewAngles = bufferedViewAngles;
 
-	idVec3 eyePos = GetPilot()->GetEyePosition();
+	idActor *pilot = GetPilot();
+	if ( !pilot ) {
+		return;
+	}
+	idVec3 eyePos = pilot->GetEyePosition();
 
 	// Now, Override the buffered input with any script/ai requests
 	// Based on current script requests, construct a command packet
@@ -1705,10 +1713,10 @@ void hhVehicle::RemoveVehicle() {
 
 void hhVehicle::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	physicsObj.WriteToSnapshot( msg );
-	assert(currentPower < (1<<20));
-	msg.WriteBits(currentPower, 20);
-	assert(health < (1<<12));
-	msg.WriteBits(health, 12);
+	const int clampedPower = idMath::ClampInt( 0, ( 1 << 20 ) - 1, currentPower );
+	msg.WriteBits( clampedPower, 20 );
+	const int clampedHealth = idMath::ClampInt( 0, ( 1 << 12 ) - 1, health );
+	msg.WriteBits( clampedHealth, 12 );
 	msg.WriteBits(bHeadlightOn, 1);
 
 	idCQuat modelQuat = modelAxis.ToCQuat();

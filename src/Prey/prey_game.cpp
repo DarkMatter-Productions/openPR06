@@ -175,32 +175,29 @@ void hhGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 //HUMANHEAD END
 
 
-	// TEMP: precache clip models until they become model_clip
-	kv = dict->MatchPrefix( "clipmodel", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->MediaPrint( "Precaching clipmodel: %s\n", kv->GetValue().c_str() );
-			renderModelManager->FindModel( kv->GetValue() );
+	const int numKeyVals = dict->GetNumKeyVals();
+	for ( int kvIndex = 0; kvIndex < numKeyVals; ++kvIndex ) {
+		kv = dict->GetKeyVal( kvIndex );
+		const idStr &valStr = kv->GetValue();
+		if ( !valStr.Length() ) {
+			continue;
 		}
-		kv = dict->MatchPrefix( "clipmodel", kv );
-	}
-
-	//HUMANHEAD bjk: removed smoke_wound_. now using fx_wound and is cached in fx_. no seperate handling needed
-
-	kv = dict->MatchPrefix( "beam", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			if (kv->GetValue().Find(".beam") >= 0) {
-				declManager->MediaPrint( "Precaching beam %s\n", kv->GetValue().c_str() );
-				declManager->FindBeam( kv->GetValue() ); // Cache the beam decl
-				renderModelManager->FindModel(kv->GetValue()); // Ensure the beam model is cached as well, since beams are a combination of a decl and a rendermodel
-			}
-			else {	// Must be a reference to a beam entity
-				declManager->MediaPrint( "Precaching beam entityDef %s\n", kv->GetValue().c_str() );
-				FindEntityDef( kv->GetValue().c_str(), false );
+		const char *key = kv->GetKey().c_str();
+		const unsigned char firstChar = static_cast<unsigned char>( idStr::ToLower( key[ 0 ] ) );
+		if ( firstChar == 'c' && !idStr::Icmpn( key, "clipmodel", 9 ) ) {
+			// TEMP: precache clip models until they become model_clip
+			declManager->MediaPrint( "Precaching clipmodel: %s\n", valStr.c_str() );
+			renderModelManager->FindModel( valStr );
+		} else if ( firstChar == 'b' && !idStr::Icmpn( key, "beam", 4 ) ) {
+			if ( valStr.Find( ".beam" ) >= 0 ) {
+				declManager->MediaPrint( "Precaching beam %s\n", valStr.c_str() );
+				declManager->FindBeam( valStr ); // Cache the beam decl
+				renderModelManager->FindModel( valStr ); // Ensure the beam model is cached as well, since beams are a combination of a decl and a rendermodel
+			} else { // Must be a reference to a beam entity
+				declManager->MediaPrint( "Precaching beam entityDef %s\n", valStr.c_str() );
+				FindEntityDef( valStr.c_str(), false );
 			}
 		}
-		kv = dict->MatchPrefix( "beam", kv );
 	}
 }
 
@@ -914,7 +911,7 @@ gameReturn_t hhGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 		// see if a target_sessionCommand has forced a changelevel
 		if ( sessionCommand.Length() ) {
-			strncpy( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
+			idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 			break;
 		}
 
@@ -1210,6 +1207,7 @@ void hhGameLocal::Restore( idRestoreGame *savefile ) {
 		talonTargets[i] = ent;
 	}
 
+	delete reactionHandler;
 	reactionHandler	= new hhReactionHandler;
 	reactionHandler->Restore( savefile );
 	savefile->ReadClipModel( dwWorldClipModel );
@@ -1217,6 +1215,7 @@ void hhGameLocal::Restore( idRestoreGame *savefile ) {
 #if _HH_INLINED_PROC_CLIPMODELS
 	int numInlinedProcClipModels;
 	savefile->ReadInt(numInlinedProcClipModels);
+	inlinedProcClipModels.SetNum(numInlinedProcClipModels);
 	for (i = 0; i < numInlinedProcClipModels; i++) {
 		savefile->ReadClipModel(inlinedProcClipModels[i]);
 	}

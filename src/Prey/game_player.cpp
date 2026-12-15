@@ -5387,8 +5387,8 @@ void hhPlayer::DisableEthereal( void ) {
 			} else {
 				gameLocal.Warning("Handle this: spiritwalking while bound to non-rail");
 				idEntity *temp = spiritProxy.GetEntity();	// this removed by DeactivateProxy
+				SwapBindInfo(temp);
 				spiritProxy->DeactivateProxy();
-				SwapBindInfo(temp);	// untested
 			}
 		}
 		else {	// Normal case
@@ -5580,8 +5580,9 @@ void hhPlayer::Event_RechargeRifleAmmo( void ) {
 //=============================================================================
 void hhPlayer::Event_DrainSpiritPower() {
 
-	// JRM: God mode, don't drain! 
-	if(godmode) {
+	// JRM: God mode, don't drain! Keep timer alive so disabling godmode resumes draining.
+	if ( godmode ) {
+		PostEventMS( &EV_DrainSpiritPower, spiritDrainHeartbeatMS );
 		return;
 	}
 

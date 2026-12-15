@@ -1089,7 +1089,9 @@ void idRestoreGame::RestoreObjects( void ) {
 	ReadSoundCommands();
 
 	// read trace models
+	gameLocal.clip.PrepareForTraceModelRestore();
 	idClipModel::RestoreTraceModels( this );
+	gameLocal.clip.RestoreDefaultClipModel();
 
 	// restore all the objects
 	for( i = 1; i < objects.Num(); i++ ) {

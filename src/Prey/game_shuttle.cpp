@@ -990,7 +990,7 @@ void hhShuttle::RecoverFromDying() {
 void hhShuttle::PerformDeathAction(int deathAction, idActor *savedPilot, idEntity *attacker, idVec3 &dir) {
 	switch(deathAction) {
 		case 2:		// Teleport pilot
-			if (!gameLocal.isMultiplayer) { //rww - fall through on purpose
+			if (!gameLocal.isMultiplayer && savedPilot) { //rww - fall through on purpose
 				if (savedPilot->IsType(hhPlayer::Type)) {
 					idVec3 origin;
 					idMat3 axis;

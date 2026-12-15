@@ -464,7 +464,7 @@ void idInterpreter::Error( char *fmt, ... ) const {
 	char	text[ 1024 ];
 
 	va_start( argptr, fmt );
-	vsprintf( text, fmt, argptr );
+	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
 
 	StackTrace();
@@ -489,7 +489,7 @@ void idInterpreter::Warning( char *fmt, ... ) const {
 	char	text[ 1024 ];
 
 	va_start( argptr, fmt );
-	vsprintf( text, fmt, argptr );
+	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
 
 	if ( ( instructionPointer >= 0 ) && ( instructionPointer < gameLocal.program.NumStatements() ) ) {
@@ -1107,9 +1107,15 @@ bool idInterpreter::Execute( void ) {
 		case OP_OBJECTCALL:	
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
-			if ( obj ) {
+			if ( obj && obj->GetTypeDef() ) {
 				func = obj->GetTypeDef()->GetFunction( st->b->value.virtualFunction );
-				EnterFunction( func, false );
+				if ( !func ) {
+					Error( "NULL function on object '%s'", obj->GetTypeName() );
+				} else if ( st->c->value.argSize != func->parmTotal ) {
+					Error( "Function '%s' arguments don't match definition", func->Name() );
+				} else {
+					EnterFunction( func, false );
+				}
 			} else {
 				// return a 'safe' value
 				gameLocal.program.ReturnVector( vec3_zero );

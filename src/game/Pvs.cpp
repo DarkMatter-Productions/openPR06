@@ -759,14 +759,23 @@ void idPVS::CreatePassages( void ) const {
 
 			// boundary plane normals point inwards
 			numBounds = 0;
-			AddPassageBoundaries( *(source->w), *(target->w), false, passageBounds, numBounds, MAX_PASSAGE_BOUNDS );
-			AddPassageBoundaries( *(target->w), *(source->w), true, passageBounds, numBounds, MAX_PASSAGE_BOUNDS );
+#if PORTAL_PLANE_CULLING
+			if ( !source->mightSeeGamePortal && !target->mightSeeGamePortal ) {
+				AddPassageBoundaries( *(source->w), *(target->w), false, passageBounds, numBounds, MAX_PASSAGE_BOUNDS );
+				AddPassageBoundaries( *(target->w), *(source->w), true, passageBounds, numBounds, MAX_PASSAGE_BOUNDS );
+			}
+#endif
 
 			// get all portals visible through this passage
 			for ( byteNum = 0; byteNum < portalVisBytes; byteNum++) {
 
-				canSee = 0;
 				mightSee = source->mightSee[byteNum] & target->mightSee[byteNum];
+				if ( !mightSee ) {
+					passage->canSee[byteNum] = 0;
+					continue;
+				}
+
+				canSee = 0;
 
 				// go through eight portals at a time to speed things up
 				for ( bitNum = 0; bitNum < 8; bitNum++ ) {

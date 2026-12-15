@@ -1330,7 +1330,8 @@ void hhWeaponSoulStripper::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	bool hasEnt = !!msg.ReadBits(1);
 	if (hasEnt)	{
 		int entNum = msg.ReadBits(GENTITYNUM_BITS);
-		targetNode = static_cast<hhEnergyNode*>(gameLocal.entities[entNum]);
+		idEntity *ent = ( entNum >= 0 && entNum < MAX_GENTITIES ) ? gameLocal.entities[entNum] : NULL;
+		targetNode = ( ent && ent->IsType( hhEnergyNode::Type ) ) ? static_cast<hhEnergyNode *>( ent ) : NULL;
 	}
 	else {
 		targetNode = NULL;

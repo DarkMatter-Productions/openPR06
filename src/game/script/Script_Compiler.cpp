@@ -13,6 +13,8 @@
 #define TOP_PRIORITY		7
 
 bool idCompiler::punctuationValid[ 256 ];
+opcode_t *idCompiler::opcodesByPriority[ 8 ][ 256 ];
+bool idCompiler::opcodeTableInitialized = false;
 char *idCompiler::punctuation[] = {
 	"+=", "-=", "*=", "/=", "%=", "&=", "|=", "++", "--",
 	"&&", "||", "<=", ">=", "==", "!=", "::", ";",  ",",
@@ -199,17 +201,32 @@ idCompiler::idCompiler() {
 	basetype			= NULL;
 	currentLineNumber	= 0;
 	currentFileNumber	= 0;
+	cachedFileName		= NULL;
+	cachedFileNumber	= 0;
 	errorCount			= 0;
 	console				= false;
 	scope				= &def_namespace;
 
 	memset( &immediate, 0, sizeof( immediate ) );
-	memset( punctuationValid, 0, sizeof( punctuationValid ) );
-	for( ptr = punctuation; *ptr != NULL; ptr++ ) {
-		id = parserPtr->GetPunctuationId( *ptr );
-		if ( ( id >= 0 ) && ( id < 256 ) ) {
-			punctuationValid[ id ] = true;
+	if ( !opcodeTableInitialized ) {
+		memset( punctuationValid, 0, sizeof( punctuationValid ) );
+		for( ptr = punctuation; *ptr != NULL; ptr++ ) {
+			id = parserPtr->GetPunctuationId( *ptr );
+			if ( ( id >= 0 ) && ( id < 256 ) ) {
+				punctuationValid[ id ] = true;
+			}
 		}
+
+		memset( opcodesByPriority, 0, sizeof( opcodesByPriority ) );
+		for ( opcode_t *op = opcodes; op->name != NULL; op++ ) {
+			if ( op->priority >= 1 && op->priority <= TOP_PRIORITY ) {
+				const int punctId = parserPtr->GetPunctuationId( op->name );
+				if ( punctId >= 0 && punctId < 256 && opcodesByPriority[ op->priority ][ punctId ] == NULL ) {
+					opcodesByPriority[ op->priority ][ punctId ] = op;
+				}
+			}
+		}
+		opcodeTableInitialized = true;
 	}
 }
 
@@ -225,7 +242,7 @@ void idCompiler::Error( const char *message, ... ) const {
 	char	string[ 1024 ];
 
 	va_start( argptr, message );
-	vsprintf( string, message, argptr );
+	idStr::vsnPrintf( string, sizeof( string ), message, argptr );
 	va_end( argptr );
 
 	throw idCompileError( string );
@@ -243,7 +260,7 @@ void idCompiler::Warning( const char *message, ... ) const {
 	char	string[ 1024 ];
 
 	va_start( argptr, message );
-	vsprintf( string, message, argptr );
+	idStr::vsnPrintf( string, sizeof( string ), message, argptr );
 	va_end( argptr );
 
 	parserPtr->Warning( "%s", string );
@@ -672,7 +689,12 @@ void idCompiler::NextToken( void ) {
 	// Save the token's line number and filename since when we emit opcodes the current 
 	// token is always the next one to be read 
 	currentLineNumber = token.line;
-	currentFileNumber = gameLocal.program.GetFilenum( parserPtr->GetFileName() );
+	const char *beforeFile = parserPtr->GetFileName();
+	if ( beforeFile != cachedFileName ) {
+		cachedFileName = beforeFile;
+		cachedFileNumber = gameLocal.program.GetFilenum( beforeFile );
+	}
+	currentFileNumber = cachedFileNumber;
 
 	if ( !parserPtr->ReadToken( &token ) ) {
 		token.Clear();
@@ -680,7 +702,14 @@ void idCompiler::NextToken( void ) {
 		return;
 	}
 
-	if ( currentFileNumber != gameLocal.program.GetFilenum( parserPtr->GetFileName() ) ) {
+	const char *afterFile = parserPtr->GetFileName();
+	int nextFileNumber = cachedFileNumber;
+	if ( afterFile != cachedFileName ) {
+		cachedFileName = afterFile;
+		cachedFileNumber = gameLocal.program.GetFilenum( afterFile );
+		nextFileNumber = cachedFileNumber;
+	}
+	if ( currentFileNumber != nextFileNumber ) {
 		if ( ( braceDepth > 0 ) && ( token != "}" ) ) {
 			// missing a closing brace.  try to give as much info as possible.
 			if ( scope->Type() == ev_function ) {
@@ -1487,31 +1516,28 @@ idVarDef *idCompiler::GetExpression( int priority ) {
 	}
 		
 	e = GetExpression( priority - 1 );
-	if ( token == ";" ) {
+	if ( token.type != TT_PUNCTUATION || token.subtype == P_SEMICOLON || token.subtype == P_COMMA || token.subtype == P_PARENTHESESCLOSE || token.subtype == P_SQBRACKETCLOSE ) {
 		// save us from searching through the opcodes unneccesarily
 		return e;
 	}
 
 	while( 1 ) {
-		if ( ( priority == FUNCTION_PRIORITY ) && CheckToken( "(" ) ) {
+		if ( ( priority == FUNCTION_PRIORITY ) && token.type == TT_PUNCTUATION && token.subtype == P_PARENTHESESOPEN ) {
+			NextToken();
 			return ParseFunctionCall( e );
 		}
 
 		// has to be a punctuation
-		if ( immediateType ) {
+		if ( immediateType || token.type != TT_PUNCTUATION || token.subtype < 0 || token.subtype >= 256 ) {
 			break;
 		}
 
-		for( op = opcodes; op->name; op++ ) {
-			if ( ( op->priority == priority ) && CheckToken( op->name ) ) {
-				break;
-			}
-		}
-
-		if ( !op->name ) {
+		op = opcodesByPriority[ priority ][ token.subtype ];
+		if ( !op ) {
 			// next token isn't at this priority level
 			break;
 		}
+		NextToken();
 
 		// unary operators act only on the left operand
 		if ( op->type_b == &def_void ) {
@@ -2005,13 +2031,13 @@ void idCompiler::ParseStatement( void ) {
 		return;
 	}
 
-	if ( CheckType() != NULL ) {
-		ParseDefs();
+	if ( CheckToken( "if" ) ) {
+		ParseIfStatement();
 		return;
 	}
 
-	if ( CheckToken( "if" ) ) {
-		ParseIfStatement();
+	if ( CheckType() != NULL ) {
+		ParseDefs();
 		return;
 	}
 
@@ -2033,8 +2059,6 @@ void idCompiler::ParseObjectDef( const char *objname ) {
 	const char  *fieldname;
 	idTypeDef	newtype( ev_field, NULL, "", 0, NULL );
 	idVarDef	*oldscope;
-	int			num;
-	int			i;
 
 	oldscope = scope;
 	if ( scope->Type() != ev_namespace ) {
@@ -2061,11 +2085,7 @@ void idCompiler::ParseObjectDef( const char *objname ) {
 	scope = objtype->def;
 
 	// inherit all the functions
-	num = parentType->NumFunctions();
-	for( i = 0; i < parentType->NumFunctions(); i++ ) {
-		const function_t *func = parentType->GetFunction( i );
-		objtype->AddFunction( func );
-	}
+	objtype->InheritFunctions( parentType );
 
 	ExpectToken( "{" );
 

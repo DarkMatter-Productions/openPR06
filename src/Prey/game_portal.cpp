@@ -536,12 +536,16 @@ bool hhPortal::AttemptPortal( idPlane &plane, idEntity *hit, idVec3 location, id
 	}		
 
 	// Compute the location on the plane where the entity would hit
-	float scale;
+	float scale = 0.0f;
 	idVec3 dir = nextLocation - location;
-	plane.RayIntersection( location, dir, scale );
+	idVec3 portalPoint = nextLocation;
+	if ( plane.RayIntersection( location, dir, scale ) ) {
+		scale = idMath::ClampFloat( 0.0f, 1.0f, scale );
+		portalPoint = location + dir * scale * 1.01f;
+	}
 
 	// Portal the entity
-	PortalEntity( hit, location + dir * scale * 1.01f );
+	PortalEntity( hit, portalPoint );
 
 	// Add this entity to the destination portal's proximityEntity list
 	if (cameraTarget && cameraTarget->IsType(hhPortal::Type)) {
@@ -922,7 +926,7 @@ bool hhPortal::PortalTeleport( idEntity *ent, const idVec3 &origin, const idMat3
 	// Set the gravity correctly on the entity that was portaled, based upon the destination portal's gravity
 	ent->CancelEvents( &EV_ResetGravity );
 
-	if (!ent->IsType(hhVehicle::Type)) {
+	if ( !ent->IsType( hhVehicle::Type ) && cameraTarget ) {
 		ent->SetGravity( cameraTarget->GetGravity() );
 	}
 

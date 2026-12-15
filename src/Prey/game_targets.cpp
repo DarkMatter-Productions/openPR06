@@ -181,7 +181,10 @@ void hhTarget_Earthquake::Restore( idRestoreGame *savefile ) {
 	savefile->ReadFloat( shakeTime );
 	savefile->ReadFloat( shakeAmplitude );
 	savefile->ReadStaticObject( forceField );
-	savefile->ReadClipModel( cm );
+	idClipModel *duplicateCm = NULL;
+	savefile->ReadClipModel( duplicateCm );
+	delete duplicateCm;
+	cm = forceField.GetClipModel();
 }
 
 /*

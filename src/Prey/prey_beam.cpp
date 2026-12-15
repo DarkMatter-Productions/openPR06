@@ -123,10 +123,10 @@ hhBeamSystem* hhBeamSystem::SpawnBeam( const idVec3& start, const char* modelNam
 	HH_ASSERT(!gameLocal.isClient || pureLocal);
 
 	beamSystem = (hhBeamSystem *)gameLocal.SpawnEntityTypeClient( hhBeamSystem::Type, &Args );
-	if (beamSystem) { //make sure it's sync'd
-		beamSystem->fl.networkSync = !pureLocal;
+	if ( !beamSystem ) {
+		return NULL;
 	}
-	HH_ASSERT( beamSystem );
+	beamSystem->fl.networkSync = !pureLocal;
 
 	beamSystem->SetTargetEntity( NULL );
 	beamSystem->SetTargetLocation( start ); // Necessary in case the beam starts out hidden
@@ -176,6 +176,11 @@ void hhBeamSystem::InitSystem( const char* modelName ) {
 	// Allocate the beams
 	if( beamList ) {
 		delete[] beamList;
+		beamList = NULL;
+	}
+	if ( !decl || decl->numBeams <= 0 ) {
+		gameLocal.Warning( "hhBeamSystem::InitSystem: invalid beam decl '%s'", modelName );
+		return;
 	}
 	beamList = new hhBeam[decl->numBeams];
 
@@ -426,7 +431,7 @@ void hhBeamSystem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	int hasEnt = msg.ReadBits(1);
 	if (hasEnt) {
 		int entNum = msg.ReadBits(GENTITYNUM_BITS);
-		targetEntity = gameLocal.entities[entNum];
+		targetEntity = ( entNum >= 0 && entNum < MAX_GENTITIES ) ? gameLocal.entities[entNum] : NULL;
 	}
 	else {
 		targetEntity = NULL;
@@ -1128,11 +1133,16 @@ void hhBeamSystem::Restore( idRestoreGame *savefile ) {
 	// Allocate the beams
 	if( beamList ) {
 		delete[] beamList;
+		beamList = NULL;
 	}
-	beamList = new hhBeam[decl->numBeams];
+	if ( decl && decl->numBeams > 0 ) {
+		beamList = new hhBeam[decl->numBeams];
 
-	for( int i = 0; i < decl->numBeams; i++) {
-		beamList[i].Restore( savefile, this, &renderEntity.beamNodes[i]);
+		for( int i = 0; i < decl->numBeams; i++) {
+			beamList[i].Restore( savefile, this, &renderEntity.beamNodes[i]);
+		}
+	} else {
+		gameLocal.Warning( "hhBeamSystem::Restore: invalid beam decl '%s'", declName.c_str() );
 	}
 
 	savefile->ReadMat3( beamAxis );

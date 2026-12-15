@@ -271,34 +271,36 @@ void idMultiplayerGame::Reset() {
 	Clear();
 	assert( !scoreBoard && !spectateGui && !guiChat && !mainGui && !mapList );
 	assert( !chatHistoryList );	// HUMANHEAD pdm
-	scoreBoard = uiManager->FindGui( "guis/scoreboard.gui", true, false, true );
-	spectateGui = uiManager->FindGui( "guis/spectate.gui", true, false, true );
-	guiChat = uiManager->FindGui( "guis/chat.gui", true, false, true );
-	guiObits = uiManager->FindGui( "guis/obituaries.gui", true, false, true );
-	mainGui = uiManager->FindGui( "guis/mpmain.gui", true, false, true );
+	if ( gameLocal.isMultiplayer ) {
+		scoreBoard = uiManager->FindGui( "guis/scoreboard.gui", true, false, true );
+		spectateGui = uiManager->FindGui( "guis/spectate.gui", true, false, true );
+		guiChat = uiManager->FindGui( "guis/chat.gui", true, false, true );
+		guiObits = uiManager->FindGui( "guis/obituaries.gui", true, false, true );
+		mainGui = uiManager->FindGui( "guis/mpmain.gui", true, false, true );
 #ifdef _GUITEST_SERVERWAIT
-	serverWaitGui = uiManager->FindGui( "guis/mpserverwait.gui", true, false, true ); //HUMANHEAD rww
+		serverWaitGui = uiManager->FindGui( "guis/mpserverwait.gui", true, false, true ); //HUMANHEAD rww
 #endif
-	mapList = uiManager->AllocListGUI( );
-	if ( mapList && mainGui ) {
-		mapList->Config( mainGui, "mapList" );
-	}
-	// HUMANHEAD pdm: chat history
-	chatHistoryList = uiManager->AllocListGUI();
-	if ( chatHistoryList && mainGui ) {
-		chatHistoryList->Config( mainGui, "chatHistory" );
-	}
-	// HUMANHEAD END
-	// set this GUI so that our Draw function is still called when it becomes the active/fullscreen GUI
-	if ( mainGui ) {
-		mainGui->SetStateBool( "gameDraw", true );
-		mainGui->SetKeyBindingNames();
-		mainGui->SetStateInt( "com_imageQuality", cvarSystem->GetCVarInteger( "com_imageQuality" ) );
-	}
-//	SetMenuSkin();	// HUMANHEAD pdm: removed
-	msgmodeGui = uiManager->FindGui( "guis/mpmsgmode.gui", true, false, true );
-	if ( msgmodeGui ) {
-		msgmodeGui->SetStateBool( "gameDraw", true );
+		mapList = uiManager->AllocListGUI( );
+		if ( mapList && mainGui ) {
+			mapList->Config( mainGui, "mapList" );
+		}
+		// HUMANHEAD pdm: chat history
+		chatHistoryList = uiManager->AllocListGUI();
+		if ( chatHistoryList && mainGui ) {
+			chatHistoryList->Config( mainGui, "chatHistory" );
+		}
+		// HUMANHEAD END
+		// set this GUI so that our Draw function is still called when it becomes the active/fullscreen GUI
+		if ( mainGui ) {
+			mainGui->SetStateBool( "gameDraw", true );
+			mainGui->SetKeyBindingNames();
+			mainGui->SetStateInt( "com_imageQuality", cvarSystem->GetCVarInteger( "com_imageQuality" ) );
+		}
+//		SetMenuSkin();	// HUMANHEAD pdm: removed
+		msgmodeGui = uiManager->FindGui( "guis/mpmsgmode.gui", true, false, true );
+		if ( msgmodeGui ) {
+			msgmodeGui->SetStateBool( "gameDraw", true );
+		}
 	}
 	ClearGuis();
 	ClearChatData();
@@ -5111,6 +5113,9 @@ void idMultiplayerGame::VoiceChat( const idCmdArgs &args, bool team ) {
 #else
 	spawnArgs = gameLocal.FindEntityDefDict( "player_doommarine", false );
 #endif
+	if ( !spawnArgs ) {
+		return;
+	}
 	keyval = spawnArgs->MatchPrefix( "snd_voc_", NULL );
 	index = 0;
 	while ( keyval ) {

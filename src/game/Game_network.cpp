@@ -1249,6 +1249,11 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 		typeNum = deltaMsg.ReadBits( idClass::GetTypeNumBits() );
 		entityDefNumber = ClientRemapDecl( DECL_ENTITYDEF, deltaMsg.ReadBits( entityDefBits ) );
 
+		if ( msg.IsReadOverflowed() ) {
+			common->Warning( "ClientReadSnapshot: truncated entity %d header", i );
+			break;
+		}
+
 		typeInfo = idClass::GetType( typeNum );
 		if ( !typeInfo ) {
 			Error( "Unknown type number %d for entity %d with class number %d", typeNum, i, entityDefNumber );
@@ -1345,6 +1350,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 	player = static_cast<idPlayer *>( entities[clientNum] );
 	if ( !player ) {
+		memset( snapshot->pvs, 0, sizeof( snapshot->pvs ) );
 		return;
 	}
 
@@ -1986,7 +1992,7 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	}
 
 	if ( sessionCommand.Length() ) {
-		strncpy( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
+		idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 	}
 
 	//HUMANHEAD rww

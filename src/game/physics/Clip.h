@@ -302,6 +302,8 @@ public:
 
 	const idBounds &		GetWorldBounds( void ) const;
 	idClipModel *			DefaultClipModel( void );
+	void					PrepareForTraceModelRestore( void );
+	void					RestoreDefaultClipModel( void );
 
 							// stats and debug drawing
 	void					PrintStatistics( void );

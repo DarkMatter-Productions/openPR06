@@ -1879,6 +1879,7 @@ idAFEntity_VehicleSimple::idAFEntity_VehicleSimple( void ) {
 	for ( i = 0; i < 4; i++ ) {
 		suspension[i] = NULL;
 	}
+	wheelModel = NULL;
 }
 
 /*

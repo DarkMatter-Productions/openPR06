@@ -8,6 +8,7 @@
 class hhArtificialPortal : public idEntity {
 	CLASS_PROTOTYPE( hhArtificialPortal );
 public:
+					hhArtificialPortal( void ) : areaPortal( 0 ) {}
 	void			Spawn();
 	void			SetPortalState(bool openPVS, bool openSound);
 

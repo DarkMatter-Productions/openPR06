@@ -115,6 +115,11 @@ hhWeapon::hhWeapon() {
 	vrHoldGrip.Zero();
 	vrHoldGripLeft.Zero();
 	vrHoldNativeLeft = false;
+	nozzleGlowHandle = -1;
+	nozzleGlowShader = NULL;
+	nozzleGlowRadius = 0.0f;
+	nozzleGlowColor.Zero();
+	nozzleGlowOffset.Zero();
 
 	Clear();
 }

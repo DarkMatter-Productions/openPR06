@@ -447,8 +447,10 @@ void idClipModel::Restore( idRestoreGame *savefile ) {
 		collisionModelHandle = NULL;
 	}
 	savefile->ReadInt( traceModelIndex );
-	if ( traceModelIndex >= 0 ) {
+	if ( traceModelIndex >= 0 && traceModelIndex < traceModelCache.Num() ) {
 		traceModelCache[traceModelIndex]->refCount++;
+	} else {
+		traceModelIndex = -1;
 	}
 	savefile->ReadInt( renderModelHandle );
 	savefile->ReadBool( linked );
@@ -779,17 +781,22 @@ void idClip::Init( void ) {
 	memset( clipSectors, 0, MAX_SECTORS * sizeof( clipSector_t ) );
 	numClipSectors = 0;
 	touchCount = -1;
-	// get world map bounds
+	// get world map bounds and combined contents
+	int worldContents = 0;
 	h = collisionModelManager->LoadModel( "worldMap", false );
 	collisionModelManager->GetModelBounds( h, worldBounds );
+	collisionModelManager->GetModelContents( h, worldContents );
 
 // HUMANHEAD pdm: Support for level appending
 #if DEATHWALK_AUTOLOAD
 	if (gameLocal.bShouldAppend) {
 		idBounds dwBounds;
+		int dwContents = 0;
 		h = collisionModelManager->LoadModel( "dw_worldMap", false );	// TODO: Handle failure here
 		collisionModelManager->GetModelBounds( h, dwBounds );
+		collisionModelManager->GetModelContents( h, dwContents );
 		worldBounds += dwBounds;
+		worldContents |= dwContents;
 	}
 #endif
 // HUMANHEAD END
@@ -797,14 +804,7 @@ void idClip::Init( void ) {
 	// create world sectors
 #if _HH_CLIP_FASTSECTORS //HUMANHEAD rww
 	CreateClipSectors_r( CLIPSECTOR_WIDTH, worldBounds, maxSector );
-	GetClipSectorsStaticContents();
-	worldHasLiquid = false;
-	for ( int sectorIdx = 0; sectorIdx < Square( CLIPSECTOR_WIDTH ); ++sectorIdx ) {
-		if ( clipSectors[ sectorIdx ].contents & MASK_WATER ) {
-			worldHasLiquid = true;
-			break;
-		}
-	}
+	worldHasLiquid = ( ( worldContents & MASK_WATER ) != 0 );
 #else
 	CreateClipSectors_r( 0, worldBounds, maxSector );
 	worldHasLiquid = true;
@@ -843,6 +843,27 @@ void idClip::Shutdown( void ) {
 	}
 
 	clipLinkAllocator.Shutdown();
+}
+
+/*
+===============
+idClip::PrepareForTraceModelRestore
+===============
+*/
+void idClip::PrepareForTraceModelRestore( void ) {
+	// TraceModelCache is about to be wiped and repopulated from the savegame;
+	// detach internal indices so RestoreDefaultClipModel does not touch stale slots.
+	temporaryClipModel.traceModelIndex = -1;
+	defaultClipModel.traceModelIndex = -1;
+}
+
+/*
+===============
+idClip::RestoreDefaultClipModel
+===============
+*/
+void idClip::RestoreDefaultClipModel( void ) {
+	defaultClipModel.LoadModel( idTraceModel( idBounds( idVec3( 0, 0, 0 ) ).Expand( 8 ) ) );
 }
 
 /*
@@ -959,9 +980,6 @@ int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, i
 	listParms_t parms;
 
 #if _HH_CLIP_FASTSECTORS //HUMANHEAD rww
-	int clipCount = 0;
-	static idClipModel* clipModels[ MAX_GENTITIES ];
-
 	assert( maxCount <= MAX_GENTITIES );
 	if( maxCount > MAX_GENTITIES ) {
 		maxCount = MAX_GENTITIES;
@@ -988,41 +1006,38 @@ int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, i
 	CoordsForBounds( coords, parms.bounds );
 
 	int x, y;
-	for( x = coords[ 0 ]; x < coords[ 2 ]; x++ ) {
-		for( y = coords[ 1 ]; y < coords[ 3 ]; y++ ) {
+	for( x = coords[ 0 ]; x < coords[ 2 ] && parms.count < parms.maxCount; x++ ) {
+		for( y = coords[ 1 ]; y < coords[ 3 ] && parms.count < parms.maxCount; y++ ) {
 			clipSector_t* sector = &clipSectors[ x + ( y << CLIPSECTOR_DEPTH ) ];
 
 			if( !( sector->dynamicContents & contentMask ) ) {
 				continue;
 			}
 
-			for ( clipLink_t* link = sector->clipLinks; link && clipCount < MAX_GENTITIES; link = link->nextInSector ) {
+			for ( clipLink_t* link = sector->clipLinks; link && parms.count < parms.maxCount; link = link->nextInSector ) {
 				idClipModel* model = link->clipModel;
 
 				if( model->checked || !model->enabled || !( model->GetContents() & contentMask ) ) {
 					continue;
 				}
 
-				model->checked = true;
-				clipModels[ clipCount++ ] = model;
-
-				// Single-pass bounds check while model is warm in L1 cache.
+				// Test bounds before marking checked so vertically disjoint entities
+				// do not dirty cache lines, inflate reset loops, or crowd out real hits.
 				if (	model->absBounds[0].x <= parms.bounds[1].x &&
 						model->absBounds[1].x >= parms.bounds[0].x &&
 						model->absBounds[0].y <= parms.bounds[1].y &&
 						model->absBounds[1].y >= parms.bounds[0].y &&
 						model->absBounds[0].z <= parms.bounds[1].z &&
 						model->absBounds[1].z >= parms.bounds[0].z ) {
-					if( parms.count < parms.maxCount ) {
-						parms.list[ parms.count++ ] = model;
-					}
+					model->checked = true;
+					parms.list[ parms.count++ ] = model;
 				}
 			}
 		}
 	}
 
-	for( x = 0; x < clipCount; x++ ) {
-		clipModels[ x ]->checked = false;
+	for( x = 0; x < parms.count; x++ ) {
+		parms.list[ x ]->checked = false;
 	}
 #else
 	touchCount++;

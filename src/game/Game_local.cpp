@@ -2301,177 +2301,133 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	idList<idStr> strList;
 	//HUMANHEAD END
 
-	kv = dict->MatchPrefix( "model" );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->MediaPrint( "Precaching model %s\n", kv->GetValue().c_str() );
-			// precache model/animations
-			const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, kv->GetValue(), false ) );
-			if ( modelDef != NULL ) {
-				modelDef->Touch();
-			} else {
-				// precache the render model
-				renderModelManager->FindModel( kv->GetValue() );
-				// precache .cm files only. The load keeps a reference the
-				// entity's clip model does not know about, so give it back.
-				// The model stays resident until the map is purged.
-				idCollisionModel *collisionModel = collisionModelManager->LoadModel( kv->GetValue(), true );
-				if ( collisionModel != NULL ) {
-					collisionModelManager->FreeModel( collisionModel );
+	const int numKeyVals = dict->GetNumKeyVals();
+	for ( int kvIndex = 0; kvIndex < numKeyVals; ++kvIndex ) {
+		kv = dict->GetKeyVal( kvIndex );
+		const idStr &keyStr = kv->GetKey();
+		const idStr &valStr = kv->GetValue();
+		if ( !valStr.Length() ) {
+			continue;
+		}
+		const char *key = keyStr.c_str();
+		const unsigned char firstChar = static_cast<unsigned char>( idStr::ToLower( key[ 0 ] ) );
+
+		switch ( firstChar ) {
+		case 'm':
+			if ( !idStr::Icmpn( key, "model", 5 ) ) {
+				declManager->MediaPrint( "Precaching model %s\n", valStr.c_str() );
+				// precache model/animations
+				const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, valStr, false ) );
+				if ( modelDef != NULL ) {
+					modelDef->Touch();
+				} else {
+					// precache the render model
+					renderModelManager->FindModel( valStr );
+					// precache .cm files only. The load keeps a reference the
+					// entity's clip model does not know about, so give it back.
+					// The model stays resident until the map is purged.
+					idCollisionModel *collisionModel = collisionModelManager->LoadModel( valStr, true );
+					if ( collisionModel != NULL ) {
+						collisionModelManager->FreeModel( collisionModel );
+					}
+				}
+			} else if ( !idStr::Icmpn( key, "mtr", 3 ) ) {
+				//HUMANHEAD: aob - this is a temp test to allow bowman to have different fade times on his materials
+				strList.Clear();
+				hhUtils::SplitString( valStr, strList );
+				for ( int ix = strList.Num() - 1; ix >= 0; --ix ) {
+					declManager->FindType( DECL_MATERIAL, strList[ ix ] );
+				}
+				//HUMANHEAD END
+			}
+			break;
+
+		case 's':
+			if ( !idStr::Icmp( key, "s_shader" ) || !idStr::Icmpn( key, "snd", 3 ) ) {
+				declManager->FindType( DECL_SOUND, valStr );
+			} else if ( !idStr::Icmpn( key, "smoke", 5 ) ) {
+				idStr prtName = valStr;
+				const int dash = prtName.Find( '-' );
+				if ( dash > 0 ) {
+					prtName = prtName.Left( dash );
+				}
+				declManager->FindType( DECL_PARTICLE, prtName );
+			} else if ( !idStr::Icmpn( key, "skin", 4 ) ) {
+				declManager->MediaPrint( "Precaching skin %s\n", valStr.c_str() );
+				declManager->FindType( DECL_SKIN, valStr );
+			}
+			break;
+
+		case 'g':
+			if ( !idStr::Icmpn( key, "gui", 3 ) ) {
+				if ( !idStr::Icmp( key, "gui_noninteractive" )
+					|| !idStr::Icmpn( key, "gui_parm", 8 )
+					|| !idStr::Icmp( key, "gui_inventory" ) ) {
+					// unfortunate flag names, they aren't actually a gui
+				} else {
+					declManager->MediaPrint( "Precaching gui %s\n", valStr.c_str() );
+					// openPR06: reuse a loaded copy rather than load a spare one beside an interactive copy
+					uiManager->FindGui( valStr.c_str(), true, false, true );
 				}
 			}
-		}
-		kv = dict->MatchPrefix( "model", kv );
-	}
+			break;
 
-	kv = dict->FindKey( "ragdoll" );
-	if ( kv && kv->GetValue().Length() ) {
-		declManager->FindType( DECL_AF, kv->GetValue() );
-	}
+		case 'd':
+			if ( !idStr::Icmpn( key, "def", 3 ) || !idStr::Icmpn( key, "doorobject", 10 ) ) {
+				FindEntityDef( valStr.c_str(), false );
+			}
+			break;
 
-	kv = dict->FindKey( "s_shader" );
-	if ( kv && kv->GetValue().Length() ) {
-		declManager->FindType( DECL_SOUND, kv->GetValue() );
-	}
+		case 'f':
+			if ( !idStr::Icmpn( key, "fx", 2 ) ) {
+				declManager->MediaPrint( "Precaching fx %s\n", valStr.c_str() );
+				declManager->FindType( DECL_FX, valStr );
+			}
+			break;
 
-	kv = dict->MatchPrefix( "snd", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->FindType( DECL_SOUND, kv->GetValue() );
-		}
-		kv = dict->MatchPrefix( "snd", kv );
-	}
-
-
-	kv = dict->MatchPrefix( "gui", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			if ( !idStr::Icmp( kv->GetKey(), "gui_noninteractive" )
-				|| !idStr::Icmpn( kv->GetKey(), "gui_parm", 8 )	
-				|| !idStr::Icmp( kv->GetKey(), "gui_inventory" ) ) {
-				// unfortunate flag names, they aren't actually a gui
-			} else {
-				declManager->MediaPrint( "Precaching gui %s\n", kv->GetValue().c_str() );
-#if 1 //HUMANHEAD rww - keep the gui around, so that we don't hit the disk again when we go to use it
-				// openPR06: reuse a loaded copy rather than load a spare one beside an interactive copy
-				uiManager->FindGui(kv->GetValue().c_str(), true, false, true);
-#else
-				idUserInterface *gui = uiManager->Alloc();
-				if ( gui ) {
-					gui->InitFromFile( kv->GetValue() );
-					uiManager->DeAlloc( gui );
+		case 'i':
+			if ( !idStr::Icmpn( key, "inv_icon", 8 ) ) {
+				declManager->FindType( DECL_MATERIAL, valStr );
+			} else if ( !idStr::Icmp( key, "item" ) ) {
+				// Inventory item lists are entityDef dependencies even though
+				// their keys do not use the def* convention.
+				strList.Clear();
+				hhUtils::SplitString( valStr, strList, ',' );
+				for ( int i = 0; i < strList.Num(); i++ ) {
+					FindEntityDef( strList[ i ].c_str(), false );
 				}
-#endif
 			}
-		}
-		kv = dict->MatchPrefix( "gui", kv );
-	}
+			break;
 
-	// Player HUD and cursor keys do not use the normal gui* naming convention.
-	kv = dict->FindKey( "hud" );
-	if ( kv && kv->GetValue().Length() ) {
-		uiManager->FindGui( kv->GetValue().c_str(), true, false, false );
-	}
-	kv = dict->FindKey( "cursor" );
-	if ( kv && kv->GetValue().Length() ) {
-		uiManager->FindGui( kv->GetValue().c_str(), true, false, false );
-	}
-
-	kv = dict->FindKey( "texture" );
-	if ( kv && kv->GetValue().Length() ) {
-		declManager->FindType( DECL_MATERIAL, kv->GetValue() );
-	}
-
-	kv = dict->MatchPrefix( "mtr", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			//HUMANHEAD: aob - this is a temp test to allow bowman to have different fade times on his materials
-			strList.Clear();
-			hhUtils::SplitString( kv->GetValue(), strList );
-			for( int ix = strList.Num() - 1; ix >= 0; --ix ) {
-				declManager->FindType( DECL_MATERIAL, strList[ix] );
+		case 'h':
+			// Player HUD keys do not use the normal gui* naming convention.
+			if ( !idStr::Icmp( key, "hud" ) ) {
+				uiManager->FindGui( valStr.c_str(), true, false, false );
 			}
-			//HUMANHEAD END
-		}
-		kv = dict->MatchPrefix( "mtr", kv );
-	}
+			break;
 
-	// handles hud icons
-	kv = dict->MatchPrefix( "inv_icon", NULL );
-	while ( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->FindType( DECL_MATERIAL, kv->GetValue() );
-		}
-		kv = dict->MatchPrefix( "inv_icon", kv );
-	}
-
-/*	HUMANHEAD pdm: not used
-	// handles teleport fx.. this is not ideal but the actual decision on which fx to use
-	// is handled by script code based on the teleport number
-	kv = dict->MatchPrefix( "teleport", NULL );
-	if ( kv && kv->GetValue().Length() ) {
-		int teleportType = atoi( kv->GetValue() );
-		const char *p = ( teleportType ) ? va( "fx/teleporter%i.fx", teleportType ) : "fx/teleporter.fx";
-		declManager->FindType( DECL_FX, p );
-	}
-*/
-
-	kv = dict->MatchPrefix( "fx", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->MediaPrint( "Precaching fx %s\n", kv->GetValue().c_str() );
-			declManager->FindType( DECL_FX, kv->GetValue() );
-		}
-		kv = dict->MatchPrefix( "fx", kv );
-	}
-
-	kv = dict->MatchPrefix( "smoke", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			idStr prtName = kv->GetValue();
-			int dash = prtName.Find('-');
-			if ( dash > 0 ) {
-				prtName = prtName.Left( dash );
+		case 'c':
+			// Player cursor keys do not use the normal gui* naming convention.
+			if ( !idStr::Icmp( key, "cursor" ) ) {
+				uiManager->FindGui( valStr.c_str(), true, false, false );
 			}
-			declManager->FindType( DECL_PARTICLE, prtName );
-		}
-		kv = dict->MatchPrefix( "smoke", kv );
-	}
+			break;
 
-	kv = dict->MatchPrefix( "skin", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			declManager->MediaPrint( "Precaching skin %s\n", kv->GetValue().c_str() );
-			declManager->FindType( DECL_SKIN, kv->GetValue() );
-		}
-		kv = dict->MatchPrefix( "skin", kv );
-	}
+		case 'r':
+			if ( !idStr::Icmp( key, "ragdoll" ) ) {
+				declManager->FindType( DECL_AF, valStr );
+			}
+			break;
 
-	kv = dict->MatchPrefix( "def", NULL );
-	while( kv ) {
-		if ( kv->GetValue().Length() ) {
-			FindEntityDef( kv->GetValue().c_str(), false );
-		}
-		kv = dict->MatchPrefix( "def", kv );
-	}
+		case 't':
+			if ( !idStr::Icmp( key, "texture" ) ) {
+				declManager->FindType( DECL_MATERIAL, valStr );
+			}
+			break;
 
-	// Inventory item lists and Prey proximity-door sections are entityDef
-	// dependencies even though their keys do not use the def* convention.
-	kv = dict->FindKey( "item" );
-	if ( kv && kv->GetValue().Length() ) {
-		strList.Clear();
-		hhUtils::SplitString( kv->GetValue(), strList, ',' );
-		for ( int i = 0; i < strList.Num(); i++ ) {
-			FindEntityDef( strList[ i ].c_str(), false );
+		default:
+			break;
 		}
-	}
-
-	kv = dict->MatchPrefix( "doorobject", NULL );
-	while ( kv ) {
-		if ( kv->GetValue().Length() ) {
-			FindEntityDef( kv->GetValue().c_str(), false );
-		}
-		kv = dict->MatchPrefix( "doorobject", kv );
 	}
 
 /*	HUMANHEAD pdm: not used
@@ -4362,7 +4318,7 @@ const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDe
 #if GERMAN_VERSION
 		decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_mp_nogore", name ), false );
 		if ( !decl ) // Fall through to normal mp decls below
-#else if !GOLD // For testing the german defs
+#elif !GOLD // For testing the german defs
 		if ( g_nogore.GetBool() ) {
 			decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_mp_nogore", name ), false );
 		}
@@ -4374,7 +4330,7 @@ const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDe
 #if GERMAN_VERSION
 		decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_nogore", name ), false );
 		if ( !decl )
-#else if !GOLD // For testing the german defs
+#elif !GOLD // For testing the german defs
 		if ( g_nogore.GetBool() ) {
 			decl = declManager->FindType( DECL_ENTITYDEF, va( "%s_nogore", name ), false );
 		}
