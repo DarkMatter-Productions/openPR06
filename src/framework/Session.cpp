@@ -4682,6 +4682,7 @@ void idSessionLocal::Clear() {
 	// uiManager owns and frees these, and an engine reload frees them with it.
 	// Init finds them again; a dedicated server's session leaves them NULL.
 	guiMainMenu = guiRestartMenu = guiGameOver = guiMsg = guiTakeNotes = guiIntro = NULL;
+	guiSubtitles = guiSave = NULL;
 	guiMsgStock = guiMsgRetained = NULL;
 	guiInGame = guiLoading = guiTest = NULL;
 	guiSystem = guiSystemParent = NULL;
