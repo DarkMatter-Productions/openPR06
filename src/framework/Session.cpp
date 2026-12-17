@@ -4683,7 +4683,7 @@ void idSessionLocal::Clear() {
 	// Init finds them again; a dedicated server's session leaves them NULL.
 	guiMainMenu = guiRestartMenu = guiGameOver = guiMsg = guiTakeNotes = guiIntro = NULL;
 	guiSubtitles = guiSave = NULL;
-	guiMsgStock = guiMsgRetained = NULL;
+	guiMsgStock = guiMsgRetained = guiRetainedConnecting = NULL;
 	guiInGame = guiLoading = guiTest = NULL;
 	guiSystem = guiSystemParent = NULL;
 	guiSystemParentHandle = NULL;

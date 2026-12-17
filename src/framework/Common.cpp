@@ -3488,6 +3488,10 @@ static bool openPR06_ExecConfigFromSavePath( const char *relativeFilename ) {
 	const int readLength = Max( file->Read( &text[ 0 ], length ), 0 );
 	fileSystem->CloseFile( file );
 	text.CapLength( Min( readLength, length ) );
+	// Drain queued default configs before logging and buffering the saved
+	// configuration so defaults run first in log order and do not contend with
+	// the saved config inside CmdSystem's 64 KiB command buffer.
+	cmdSystem->ExecuteCommandBuffer();
 	common->Printf( "execing %s from fs_savepath\n", relativeFilename );
 	text += "\n";
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, text.c_str() );
