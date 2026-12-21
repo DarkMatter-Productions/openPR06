@@ -613,6 +613,9 @@ def button(doc: Document, ident: str, key: str, box, *, action: str | None = Non
     ids = doc.states(ident, tracks, enter=1, leave=1)
     if enabled is not None:
         doc.bind(ident, "enabled", enabled)
+        if text_nodes and len(text_nodes) > 1:
+            text_nodes[0]["properties"]["opacity"] = number(1)
+            doc.bind(text_nodes[0]["id"], "opacity", {"op": "select", "args": [enabled, 1, 0]})
     return group(ident, absolute(x, y, w, h), [plate, hot, rim, *text_nodes, *extra],
                  control=control(key, ids, action=action, event=event, **more))
 
@@ -1244,6 +1247,39 @@ def picture_frame(ident: str, box) -> dict:
     return group(ident, {**absolute(x, y, w, h), **PASSIVE}, parts)
 
 
+def modern_list_frame(ident: str, box, *, header_h: float = 0.0, fill_alpha: float = 0.68,
+                      ticks: bool = True) -> dict:
+    """Modern Prey steel-glass list container: recessed dark translucent glass,
+    crisp steel-blue perimeter rail, subtle luminous top rim, corner instrument
+    ticks, and optional integrated slate-gradient table header band."""
+    x, y, w, h = box
+    paths = [
+        svg("well", f"M0.5 0.5H{w - 0.5:g}V{h - 0.5:g}H0.5Z",
+            fill=solid([0.014, 0.024, 0.044, fill_alpha]),
+            stroke=stroke(solid(rgb("#7A93B2", 0.72)), 0.9 * U, minimum=1, join="miter")),
+        svg("top-rim", f"M1.2 1.2H{w - 1.2:g}",
+            stroke=stroke(solid(rgb("#CCDEFA", 0.28)), 0.7 * U, minimum=1)),
+    ]
+    if header_h > 0:
+        paths.append(svg("head-bg", f"M1 1H{w - 1:g}V{header_h:g}H1Z",
+                         fill=linear([0, 0], [0, header_h * U], [
+                             (0.0, rgb("#36485E", 0.80)),
+                             (1.0, rgb("#1F2B3A", 0.86)),
+                         ])))
+        paths.append(svg("head-rule", f"M1 {header_h:g}H{w - 1:g}",
+                         stroke=stroke(solid(rgb("#9CB6D6", 0.58)), 0.9 * U, minimum=1)))
+    if ticks:
+        tk = min(5.5, w * 0.15, h * 0.15)
+        tick_st = stroke(solid(rgb("#CCDEFA", 0.68)), 1.0 * U, minimum=1, join="miter")
+        paths += [
+            svg("tl", f"M0.5 {tk:g}V0.5H{tk:g}", stroke=tick_st),
+            svg("tr", f"M{w - tk:g} 0.5H{w - 0.5:g}V{tk:g}", stroke=tick_st),
+            svg("bl", f"M0.5 {h - tk:g}V{h - 0.5:g}H{tk:g}", stroke=tick_st),
+            svg("br", f"M{w - tk:g} {h - 0.5:g}H{w - 0.5:g}V{h - tk:g}", stroke=tick_st),
+        ]
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, paths)
+
+
 def prey_button_hull_d(x: float, y: float, w: float, h: float, *, crown_inset: float = 10.0,
                        bot_lobe: float = 15.0, top_r: float = 7.0) -> str:
     """Organic arched Prey button silhouette inspired directly by
@@ -1706,32 +1742,88 @@ def confirm(doc: Document, ident: str, message, yes_key: str, action: str, *, de
     return dialog(doc, ident, message, [("yes", yes_key, f"{ident}Yes"), ("no", CANCEL_KEY, f"{ident}No")], detail=detail)
 
 
+def _v_pill_path(ident: str, lx: float, rx: float, pad_y: float = 1.5, *, fill=None, line=None) -> dict:
+    """A vertical pill stretched across its container's 0..1 height with crisp
+    cubic half-circle caps in dp so scrollbar tracks and thumbs stay sharp at
+    any dynamic height."""
+    r = (rx - lx) / 2.0
+    cx = (lx + rx) / 2.0
+    k = r * 0.5523
+    top0 = {"fraction": 0, "dp": round(pad_y, 3)}
+    top_k = {"fraction": 0, "dp": round(pad_y + r - k, 3)}
+    top_r = {"fraction": 0, "dp": round(pad_y + r, 3)}
+    bot0 = {"fraction": 1, "dp": round(-pad_y, 3)}
+    bot_k = {"fraction": 1, "dp": round(-(pad_y + r - k), 3)}
+    bot_r = {"fraction": 1, "dp": round(-(pad_y + r), 3)}
+    cmds = [
+        {"id": "m", "op": "move", "points": [[round(lx, 3), top_r]]},
+        {"id": "tl", "op": "cubic", "points": [[round(lx, 3), top_k], [round(cx - k, 3), top0], [round(cx, 3), top0]]},
+        {"id": "tr", "op": "cubic", "points": [[round(cx + k, 3), top0], [round(rx, 3), top_k], [round(rx, 3), top_r]]},
+        {"id": "rs", "op": "line", "points": [[round(rx, 3), bot_r]]},
+        {"id": "br", "op": "cubic", "points": [[round(rx, 3), bot_k], [round(cx + k, 3), bot0], [round(cx, 3), bot0]]},
+        {"id": "bl", "op": "cubic", "points": [[round(cx - k, 3), bot0], [round(lx, 3), bot_k], [round(lx, 3), bot_r]]},
+        {"id": "z", "op": "close"},
+    ]
+    out = {"id": ident, "commands": cmds}
+    if fill is not None:
+        out["fill"] = fill
+    if line is not None:
+        out["stroke"] = line
+    return out
+
+
 def scrollbar(doc: Document, ident: str, viewport: str, box, key: str, step: float = ROW_H, *, caps: bool = True) -> dict:
-    """The list's scroll bar (section 6), as PREY.exe draws a list's own:
-    the guis/assets/scrollbarv rail and scrollbar_thumb, with the page's
-    scrollbarv_cap windows 4 u deep above it and mirrored below it. `box`
-    runs from the top of the upper cap to the foot of the lower one, as the
-    stock ListCap windows do, and the rail and the thumb's travel lie between
-    them; a list the stock gives no caps (`caps` false) gives the rail its
-    whole box. The thumb brightens under the pointer or focus. `step` is one
-    row of the list it scrolls, in units."""
+    """Modern Prey steel-glass vector scrollbar: keeps the full 14-16 u outer
+    box for generous mouse, touch and VR laser hit targets while drawing a
+    sleek recessed capsule trough, subtle steel end ticks, and a luminous
+    rounded pill thumb with centered grip lines."""
     x, y, w, h = box
-    inset = 4 if caps else 0
+    inset = 3.0 if caps else 1.0
     wide = w * U
     whole = {"position": keyword("absolute"), "left": length(0), "top": length(0), "width": length(100, "%"),
              "height": length(100, "%"), **PASSIVE}
-    trough = picture(f"{ident}-trough", stock_art("guis/assets/scrollbarv"), dict(whole))
-    base = picture(f"{ident}-thumb-base", stock_art("guis/assets/scrollbar_thumb"), {**whole, "opacity": number(0.75)})
-    lit = picture(f"{ident}-thumb-lit", stock_art("guis/assets/scrollbar_thumb"), {**whole, "opacity": number(0)})
+    pill_w = min(wide - 4.0, 9.0)
+    lx = (wide - pill_w) / 2.0
+    rx = lx + pill_w
+    trough = vector(f"{ident}-trough", dict(whole), [
+        _v_pill_path("well", lx - 0.5, rx + 0.5, 0.5,
+                     fill=solid([0.012, 0.022, 0.04, 0.72]),
+                     line=stroke(solid(rgb("#6F86A1", 0.48)), 1.0, minimum=1)),
+    ])
+    grip = [glyphs.path(f"g{i}", [(lx + 2.2, {"fraction": 0.5, "dp": dy}), (rx - 2.2, {"fraction": 0.5, "dp": dy})],
+                        closed=False, line=stroke(solid([0.04, 0.08, 0.14, 0.55]), 1.0, minimum=1, cap="round"))
+            for i, dy in enumerate((-3.0, 0.0, 3.0))]
+    base = vector(f"{ident}-thumb-base", {**whole, "opacity": number(0.85)}, [
+        _v_pill_path("pill", lx + 0.4, rx - 0.4, 1.5,
+                     fill=linear([lx, 0], [rx, 0], [
+                         (0.0, rgb("#637D9C", 0.92)),
+                         (0.5, rgb("#A4C0E0", 0.95)),
+                         (1.0, rgb("#637D9C", 0.92)),
+                     ]),
+                     line=stroke(solid(rgb("#B8D2F2", 0.65)), 0.9, minimum=1)),
+        *grip,
+    ])
+    lit = vector(f"{ident}-thumb-lit", {**whole, "opacity": number(0)}, [
+        _v_pill_path("pill", lx + 0.2, rx - 0.2, 1.2,
+                     fill=linear([lx, 0], [rx, 0], [
+                         (0.0, rgb("#9BC0E8", 0.96)),
+                         (0.5, rgb("#EEF6FF", 1.0)),
+                         (1.0, rgb("#9BC0E8", 0.96)),
+                     ]),
+                     line=stroke(solid(TEXT_HOVER), 1.1, minimum=1)),
+        *grip,
+    ])
     thumb = group(f"{ident}-thumb", {"position": keyword("absolute"), "left": length(0), "top": length(0),
                                      "width": length(wide), "height": length(36)}, [base, lit])
     rail = group(f"{ident}-track", absolute(left=0, top=inset, width=w, bottom=inset), [trough, thumb])
-    ends = [tex(f"{ident}-cap-top", "guis/assets/scrollbarv_cap", (0, 0, w, 4)),
-            tex(f"{ident}-cap-foot", "guis/assets/scrollbarv_cap", (0, h - 4, w, 4), flip_y=True)] if caps else []
+    ends = [
+        box_fill(f"{ident}-cap-top", ((w - 5.0) / 2.0, 1.0, 5.0, 1.0), rgb("#9AB4D2", 0.55)),
+        box_fill(f"{ident}-cap-foot", ((w - 5.0) / 2.0, h - 2.0, 5.0, 1.0), rgb("#9AB4D2", 0.55)),
+    ] if caps else []
     def lighted(on: float) -> list:
-        return [(f"{ident}-thumb-base", "opacity", number(0.75 * (1 - on))), (f"{ident}-thumb-lit", "opacity", number(on))]
+        return [(f"{ident}-thumb-base", "opacity", number(0.85 * (1 - on))), (f"{ident}-thumb-lit", "opacity", number(on))]
     ids = doc.states(ident, {"default": lighted(0), "hover": lighted(1), "focus": lighted(1), "pressed": lighted(1),
-                             "disabled": [(f"{ident}-thumb-base", "opacity", number(0.3)), (f"{ident}-thumb-lit", "opacity", number(0))]},
+                             "disabled": [(f"{ident}-thumb-base", "opacity", number(0.28)), (f"{ident}-thumb-lit", "opacity", number(0))]},
                      enter=1, leave=1)
     return group(ident, absolute(x, y, w, h), [*ends, rail],
                  control={"role": "scrollbar", "label": key, "viewport": viewport, "orientation": "vertical",
@@ -1739,22 +1831,39 @@ def scrollbar(doc: Document, ident: str, viewport: str, box, key: str, step: flo
                           "parts": {"track": f"{ident}-track", "thumb": f"{ident}-thumb"}, "states": ids})
 
 
+def _list_row_chrome(ident: str, width: float, height: float) -> tuple[dict, dict, dict, dict]:
+    """Modern Prey list row visuals: hairline bottom rule, subtle hover wash,
+    luminous selected steel-blue band with 2 u leading accent rail, and focus rim."""
+    whole = (0, 0, width, height)
+    rule = box_fill(f"{ident}-rule", (2, height - 0.5, max(4.0, width - 4.0), 0.5), rgb("#8CA6C6", 0.11))
+    hot = box_fill(f"{ident}-hot", whole, rgb("#8CA8CC", 0.16), opacity=number(0))
+    sel_vec = vector(f"{ident}-selected", {**absolute(*whole), **PASSIVE}, [
+        svg("fill", f"M0.5 0.5H{width - 0.5:g}V{height - 0.5:g}H0.5Z",
+            fill=linear([0, 0], [width * U, 0], [
+                (0.0, rgb("#7FA1C9", 0.40)),
+                (0.6, rgb("#5F7C9E", 0.28)),
+                (1.0, rgb("#4A6380", 0.22)),
+            ]),
+            stroke=stroke(solid(rgb("#B8D2F2", 0.72)), 0.85 * U, minimum=1)),
+        svg("accent", f"M0.5 0.5H2.4V{height - 0.5:g}H0.5Z", fill=solid(rgb("#DCEEFF", 0.96))),
+    ])
+    rim = box_fill(f"{ident}-rim", whole, [0, 0, 0, 0], border=RAIL, opacity=number(0))
+    return rule, hot, sel_vec, rim
+
+
 def list_row(doc: Document, prefix: str, index: int, width: float, columns: list[tuple], scale: float,
              chosen: list[dict], verb: str | None = None) -> dict:
     """One of the list's rows: a save's name, date and time in the stock
-    columns, in prey.text.list. The selected row carries prey.list.selection
-    and its outline; the pointer brightens a row's text toward white, and
-    focus adds the outline at full prey.rail. The first Accept selects the
-    save and Accept on the selected save runs `chosen`; Accept's prompt
-    names `verb` there and Select before."""
+    columns, in prey.text.list. The selected row carries a luminous steel-blue
+    band and leading rail; pointer hover adds a soft wash and brightens text,
+    and focus adds the outline at full prey.rail."""
     ident, key = f"row-{index}", f"{prefix}.row{index}"
     for field in ("context", "name", "location", "date", "time"):
         doc.state[f"{key}.{field}"] = {"type": "string", "initial": ""}
     save = {"op": "+", "args": [{"state": f"{prefix}.first"}, index]}
     selected = {"op": "==", "args": [{"state": f"{prefix}.selected"}, save]}
-    whole = (0, 0, width, ROW_H)
-    band = shown_when(doc, box_fill(f"{ident}-selected", whole, LIST_SELECTION, border=LIST_OUTLINE), selected)
-    rim = box_fill(f"{ident}-rim", whole, [0, 0, 0, 0], border=RAIL, opacity=number(0))
+    rule, hot, sel_vec, rim = _list_row_chrome(ident, width, ROW_H)
+    band = shown_when(doc, sel_vec, selected)
     cells, names = [], []
     for field, x, w in columns:
         nodes = bound(doc, label(f"{ident}-{field}", PLACEHOLDER, (x, 0, w, ROW_H), BODY, scale, TEXT_LIST, align="left",
@@ -1762,17 +1871,21 @@ def list_row(doc: Document, prefix: str, index: int, width: float, columns: list
         cells += nodes
         names.append(nodes[-1]["id"])
 
-    def lit(tint: list[float], rim_on: float) -> list:
-        return [(name, "color", colour(tint)) for name in names] + [(f"{ident}-rim", "opacity", number(rim_on))]
-    ids = doc.states(ident, {"default": lit(TEXT_LIST, 0), "hover": lit(TEXT_HOVER, 0), "focus": lit(TEXT_HOVER, 1),
-                             "pressed": lit(TEXT_HOVER, 1), "disabled": lit(rgb("#A6BAD4", 0.3), 0)}, enter=1, leave=1)
+    def lit(tint: list[float], hot_on: float, rim_on: float) -> list:
+        return [(name, "color", colour(tint)) for name in names] + [
+            (f"{ident}-hot", "opacity", number(hot_on)),
+            (f"{ident}-rim", "opacity", number(rim_on)),
+        ]
+    ids = doc.states(ident, {"default": lit(TEXT_LIST, 0, 0), "hover": lit(TEXT_HOVER, 0.75, 0),
+                             "focus": lit(TEXT_HOVER, 1, 1), "pressed": lit(TEXT_HOVER, 1, 1),
+                             "disabled": lit(rgb("#A6BAD4", 0.3), 0, 0)}, enter=1, leave=1)
     event = f"{prefix}Row{index}"
     doc.events[event] = [{"op": "if", "condition": selected, "then": chosen, "else": [
         {"op": "action", "action": "soundTick"},
         {"op": "setState", "values": {f"{prefix}.pick": index}},
         {"op": "action", "action": "select"}]}]
     row = group(ident, {"position": keyword("relative"), "display": keyword("none"), "width": ul(width), "height": ul(ROW_H),
-                        "flex-shrink": number(0)}, [band, rim, *cells],
+                        "flex-shrink": number(0)}, [rule, hot, band, rim, *cells],
                 control=control(PLACEHOLDER, ids, event=event, context={"state": f"{key}.context"},
                                 **({"prompt": {"op": "select", "args": [selected, verb, PROMPT_SELECT]}} if verb else {})))
     doc.bind(ident, "display", {"op": "select", "args": [{"op": "<", "args": [save, {"state": f"{prefix}.count"}]}, "block", "none"]})
@@ -1819,14 +1932,19 @@ def save_table(doc: Document, prefix: str, origin, heads: list[tuple], boxes: li
         "generation": {"state": "browser.generation"}})
     doc.session("soundTick")
     nodes = []
+    for index, box in enumerate(frames):
+        is_head = index == 0 and len(frames) > 1 and box[3] <= 30
+        nodes.append(modern_list_frame(f"{prefix}-frame{index}", place(box),
+                                       header_h=box[3] - 1.5 if is_head else 0.0,
+                                       fill_alpha=0.72 if is_head else 0.66, ticks=not is_head))
     for index, (key, box, ty) in enumerate(heads):
-        nodes.append(box_fill(f"{prefix}-head{index}", place(box), LIST_WASH, border=black))
+        if index > 0:
+            nodes.append(box_fill(f"{prefix}-hdiv{index}", place((box[0] - 1, box[1] + 4, 0.8, box[3] - 8)), rgb("#9CB6D6", 0.28)))
         nodes += label(f"{prefix}-head{index}-text", key, place((box[0] + 8, box[1], box[2] - 8, box[3])), BODY, 0.33,
                        TEXT_HOVER, align="left", shadow=True, ty=ty)
     for index, box in enumerate(boxes):
-        nodes.append(box_fill(f"{prefix}-box{index}", place(box), LIST_WASH, border=black))
-    for index, box in enumerate(frames):
-        nodes.append(picture_frame(f"{prefix}-frame{index}", place(box)))
+        if index > 0:
+            nodes.append(box_fill(f"{prefix}-cdiv{index}", place((box[0] - 1, box[1] + 2, 0.75, box[3] - 4)), rgb("#8CA6C6", 0.16)))
     width = viewport_box[2]
     rows = [list_row(doc, prefix, index, width, columns, scale, chosen, verb) for index in range(ROWS)]
     newer = pager_row(doc, "page-newer", "#str_231425", "newer", width, scale, {"op": ">", "args": [{"state": f"{prefix}.first"}, 0]})
@@ -1935,26 +2053,27 @@ def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "sa
                key: str = "#str_20128", max_bytes: int = 32, masked: bool = False, color_escapes: bool = False,
                wash: bool = True, tint: list[float] = TEXT_HOVER, scale: float = 0.33, allow_empty: bool = False,
                tooltip: str | None = None, extra_states: dict | None = None, focus_rim: bool = True,
-               extra_children=(), curved_rim: bool = False, pad_x: float = 4.0) -> dict:
-    """The save's name (SG_Description), or a profile's: a text field on
-    prey.list.wash, white throughout as the stock field is. Accept or typing
-    opens it and Enter writes `state` through `action`; focus draws its
-    outline in prey.rail."""
+               extra_children=(), curved_rim: bool = False, pad_x: float = 5.0,
+               placeholder: str | None = None, placeholder_scale: float | None = None) -> dict:
+    """Modern Prey steel-glass text input field: recessed dark glass well with
+    crisp steel border, inset top shadow, subtle hover brighten, luminous focus
+    rim, crisp caret and optional in-subtree placeholder. Full keyboard,
+    controller, VR, touch, IME and on-screen keyboard support."""
     x, y, w, h = box
     parts = {part: f"{ident}-{part}" for part in ("viewport", "text", "selection", "caret", "composition", "validation")}
     em = EM * scale
     line = {**absolute(0, -CAP_LINE[BODY] * em, 4096 / U, h), "font-family": font(BODY), "font-size": length(em * U * FONT_FIT),
             "line-height": ul(h), "color": colour(tint), "white-space": keyword("pre"), "text-align": keyword("left")}
-    def paint(part: str, wide: float, tall: float, tint: list[float]) -> dict:
+    def paint(part: str, wide: float, tall: float, tint_c: list[float]) -> dict:
         return group(parts[part], {"position": keyword("absolute"), "left": length(0), "top": length(0), "width": length(wide),
-                                   "height": length(tall), "background-color": colour(tint), "display": keyword("block"),
+                                   "height": length(tall), "background-color": colour(tint_c), "display": keyword("block"),
                                    "opacity": number(1), **PASSIVE})
-    viewport = group(parts["viewport"], {**absolute(pad_x, 0, w - pad_x * 2, h), "overflow": keyword("hidden")}, [
-        paint("selection", 0, h * U, LIST_SELECTION),
+    viewport = group(parts["viewport"], {**absolute(pad_x, 0, max(8.0, w - pad_x * 2), h), "overflow": keyword("hidden")}, [
+        paint("selection", 0, h * U, rgb("#7FA4D0", 0.44)),
         {"id": parts["text"], "type": "text", "properties": {"text": text(PLACEHOLDER), **line}},
-        paint("caret", 1.5, h * U, TEXT_HOVER),
-        paint("composition", 0, 1, RAIL)])
-    validation = label(parts["validation"], "#str_231108", (0, -14, w, 12), BODY, 0.25, TEXT_LABEL, align="left", centre=True,
+        paint("caret", 1.5, h * U, rgb("#EAF4FF", 0.98)),
+        paint("composition", 0, 1.5, RAIL)])
+    validation = label(parts["validation"], "#str_231108", (0, -14, w, 12), BODY, 0.24, TEXT_LABEL, align="left", centre=True,
                        display=keyword("none"))[0]
     if curved_rim:
         rim_d = prey_row_hull_d(0.9, 0.9, w - 1.8, h - 1.8, lobe=6.0, sweep=4.4)
@@ -1962,16 +2081,59 @@ def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "sa
             svg("rim-hi", rim_d, stroke=stroke(solid(rgb("#9BBCE0", 0.95)), 1.05 * U, minimum=1, join="round")),
             svg("crest", rim_d, stroke=stroke(solid(rgb("#E2F0FF", 0.94)), 0.52 * U, minimum=1, join="round")),
         ])
+    elif focus_rim:
+        rim = vector(f"{ident}-rim", {**absolute(0, 0, w, h), "opacity": number(0), **PASSIVE}, [
+            svg("glow", f"M0.5 0.5H{w - 0.5:g}V{h - 0.5:g}H0.5Z",
+                fill=solid(rgb("#9BBCE0", 0.08)),
+                stroke=stroke(solid(rgb("#CCDEFA", 0.95)), 1.1 * U, minimum=1, join="miter")),
+        ])
     else:
-        rim = box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0)) if focus_rim else None
+        rim = None
     has_rim = rim is not None
-    tracks = {state_name: ([(f"{ident}-rim", "opacity", number(on))] if has_rim else []) + list((extra_states or {}).get(state_name, ()))
-              for state_name, on in (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))}
+    ph_children = []
+    ph_states: dict[str, list] = {}
+    if placeholder:
+        doc.state.setdefault("ui.numberDraftsPending", {"type": "boolean", "initial": False})
+        ph_id = f"{ident}-ph"
+        ph_empty = {"op": "&&", "args": [
+            {"op": "==", "args": [{"state": state}, ""]},
+            {"op": "!", "args": [{"state": "ui.numberDraftsPending"}]},
+        ]}
+        ph_children.append(shown_when(
+            doc,
+            group(ph_id, {**absolute(pad_x, 0, max(8.0, w - pad_x * 2), h), "opacity": number(1), **PASSIVE},
+                  label(f"{ph_id}-text", placeholder, (0, 0, max(8.0, w - pad_x * 2), h), BODY,
+                        placeholder_scale if placeholder_scale is not None else max(0.22, scale * 0.90),
+                        rgb("#9AB1CA", 0.52), align="left", centre=True, overflow=keyword("hidden"), **ELLIPSIS)),
+            ph_empty,
+        ))
+        ph_states = {
+            "default": [(ph_id, "opacity", number(1))],
+            "hover": [(ph_id, "opacity", number(0.85))],
+            "focus": [(ph_id, "opacity", number(0.55))],
+            "pressed": [(ph_id, "opacity", number(0.45))],
+            "disabled": [(ph_id, "opacity", number(0.4))],
+        }
+    tracks = {state_name: ([(f"{ident}-rim", "opacity", number(on))] if has_rim else []) +
+              list(ph_states.get(state_name, ())) + list((extra_states or {}).get(state_name, ()))
+              for state_name, on in (("default", 0), ("hover", 0.55), ("focus", 1), ("pressed", 1), ("disabled", 0))}
     ids = doc.states(ident, tracks, enter=1, leave=1)
-    children = [box_fill(f"{ident}-wash", (0, 0, w, h), LIST_WASH if wash else [0, 0, 0, 0])]
+    if wash:
+        backing = vector(f"{ident}-wash", {**absolute(0, 0, w, h), **PASSIVE}, [
+            svg("well", f"M0.5 0.5H{w - 0.5:g}V{h - 0.5:g}H0.5Z",
+                fill=solid([0.015, 0.028, 0.052, 0.80]),
+                stroke=stroke(solid(rgb("#6F86A1", 0.68)), 0.85 * U, minimum=1, join="miter")),
+            svg("inset-top", f"M1.2 1.4H{w - 1.2:g}",
+                stroke=stroke(solid([0.0, 0.0, 0.0, 0.45]), 1.1 * U, minimum=1)),
+            svg("lip-bot", f"M1.2 {h - 1.1:g}H{w - 1.2:g}",
+                stroke=stroke(solid(rgb("#B3C6E2", 0.16)), 0.7 * U, minimum=1)),
+        ])
+    else:
+        backing = box_fill(f"{ident}-wash", (0, 0, w, h), [0, 0, 0, 0])
+    children = [backing]
     if rim is not None:
         children.append(rim)
-    children += [*extra_children, viewport, validation]
+    children += [*ph_children, *extra_children, viewport, validation]
     return group(ident, absolute(x, y, w, h), children,
                  control={"role": "text", "label": key, "action": action, "value": {"state": state},
                           "maxBytes": max_bytes, "parts": parts, "states": ids,
@@ -2017,8 +2179,8 @@ def save_game_document() -> dict:
         viewport_box=(10, 50, 424, 262), bar_box=(434, 46, 16, 270),
         columns=[("name", 10, 250), ("date", 267, 78), ("time", 350, 70)], scale=0.32,
         chosen=[{"op": "focus", "control": "save-name"}], list_key="#str_20333")
-    field = name_field(doc, (page_x + 10, page_y + 335, 260, 20))
-    caption = label("save-name-caption", "#str_41168", (page_x + 10, page_y + 355, 262, 22), BODY, 0.26, TEXT_BUTTON, align="left",
+    field = name_field(doc, (page_x + 9, page_y + 334, 262, 22))
+    caption = label("save-name-caption", "#str_41168", (page_x + 10, page_y + 357, 262, 20), BODY, 0.26, TEXT_BUTTON, align="left",
                     shadow=True)
     save = button(doc, "save_go", "#str_20334", (page_x + 300, page_y + 330, 145, 24), event="saveRequested", scale=0.33,
                   prompt=PROMPT_SAVE,
@@ -2027,7 +2189,7 @@ def save_game_document() -> dict:
     open_folder = shown_when(doc, button(doc, "save_openfolder", "#str_234156", (page_x + 300, page_y + 358, 145, 22),
                                          event="saveOpenFolderRequested", scale=0.28),
                              {"state": "save.canOpenFolder"})
-    contents = [*table, picture_frame("save-name-frame", (page_x + 9, page_y + 334, 262, 22)), field, *caption, save, open_folder]
+    contents = [*table, field, *caption, save, open_folder]
     # Each arrival focuses the name, ready for typing, as the stock page's field is.
     page = full_page(doc, "#str_20333", contents, "saveBack", [{"op": "focus", "control": "save-name"}],
                      foot=page_foot(doc, [accept_prompt(doc, baseline=FOOT_BASELINE)]), back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE)
@@ -2097,9 +2259,9 @@ def mods_frame(doc: Document, origin: str) -> dict:
     column = group("mods-column", {"position": keyword("relative"), "display": keyword("flex"),
                                    "flex-direction": keyword("column")}, [mod_row(doc, index) for index in range(MOD_ROWS)])
     contents = [
-        box_fill("mods-wash", (51, 59, 270, 130), [1, 1, 1, 0.1]),
+        modern_list_frame("mods-frame", (51, 59, 270, 130)),
         group("mods-list", {**absolute(51, 63, MOD_LIST_W, 122), "overflow": keyword("auto")}, [column]),
-        scrollbar(doc, "mods_scroll", "mods-list", (51 + MOD_LIST_W, 59, 16, 130), "#str_20133", step=MOD_ROW_H),
+        scrollbar(doc, "mods_scroll", "mods-list", (51 + MOD_LIST_W, 60, 16, 128), "#str_20133", step=MOD_ROW_H),
         button(doc, "mods_load", "#str_20134", (221, 200, 100, 25), event="modsLoadRequested", scale=0.33,
                enabled={"op": ">=", "args": [{"state": "mods.selected"}, 0]}),
     ]
@@ -2589,10 +2751,11 @@ def choice_list(ident: str, entries: list[tuple], box, column) -> tuple[dict, li
         whole = {**FULL, "display": keyword("none"), **PASSIVE}
         rows.append(group(option, {"position": keyword("relative"), "display": keyword("block"), "width": length(100, "%"),
                                    "height": ul(OPTION_H)}, [
-            group(f"{option}-selected", {**whole, "border-width": ul(1), "border-color": colour(LIST_OUTLINE),
+            group(f"{option}-selected", {**whole, "border-width": ul(0.85), "border-color": colour(rgb("#B8D2F2", 0.72)),
+                                         "border-left-width": ul(2), "border-left-color": colour(rgb("#DCEEFF", 0.95)),
                                          "box-sizing": keyword("border-box")}),
-            group(f"{option}-highlight", {**whole, "background-color": colour(LIST_SELECTION)}),
-            *label(f"{option}-label", PLACEHOLDER if named else caption[0], (column[0], 0, column[1], OPTION_H), BODY, 0.30,
+            group(f"{option}-highlight", {**whole, "background-color": colour(rgb("#7FA1C9", 0.34))}),
+            *label(f"{option}-label", PLACEHOLDER if named else caption[0], (column[0], 0, column[1], OPTION_H), BODY, 0.29,
                    TEXT_VALUE, centre=True, overflow=keyword("hidden"), **ELLIPSIS)]))
         entry = {"id": option, "node": option, "label": caption if named else caption[0], "value": value,
                  "parts": {"label": f"{option}-label", "selected": f"{option}-selected", "highlight": f"{option}-highlight"}}
@@ -2604,12 +2767,19 @@ def choice_list(ident: str, entries: list[tuple], box, column) -> tuple[dict, li
                                          "width": length(100, "%")}, rows)
     viewport = group(f"{ident}-viewport", {"position": keyword("relative"), "display": keyword("block"), "width": ul(w - 2),
                                            "height": ul(tall), "margin-left": ul(1), "margin-top": ul(1)}, [content])
+    whole_t = {"position": keyword("absolute"), "left": length(0), "top": length(0), "width": length(100, "%"),
+               "height": length(100, "%"), **PASSIVE}
     thumb = group(f"{ident}-scroll-thumb", {"position": keyword("absolute"), "left": length(0), "top": length(0),
-                                            "width": ul(2), "height": length(24), "background-color": colour(SCROLL_THUMB)})
-    scroll = group(f"{ident}-scroll-track", {**absolute(w - 3, 1, 2, tall)}, [thumb])
+                                            "width": ul(3.5), "height": length(24)}, [
+        vector(f"{ident}-scroll-pill", dict(whole_t), [
+            _v_pill_path("pill", 0.3, 3.5 * U - 0.3, 1.0, fill=solid(rgb("#9BB8DA", 0.90))),
+        ]),
+    ])
+    scroll = group(f"{ident}-scroll-track", {**absolute(w - 5, 1, 3.5, tall),
+                                             "background-color": colour([0.01, 0.02, 0.035, 0.6])}, [thumb])
     popup = group(f"{ident}-popup", {**absolute(x, y, w, tall + 2), "display": keyword("none"),
-                                     "background-color": colour([0, 0, 0, 0.96]), "border-width": ul(1),
-                                     "border-color": colour(SEPARATOR), "box-sizing": keyword("border-box")}, [viewport, scroll])
+                                     "background-color": colour([0.016, 0.026, 0.046, 0.96]), "border-width": ul(0.9),
+                                     "border-color": colour(rgb("#8EA8C8", 0.78)), "box-sizing": keyword("border-box")}, [viewport, scroll])
     return popup, options
 
 
@@ -2835,21 +3005,32 @@ def number_field(doc: Document, ident: str, label_key: str, cvar: str | None, bo
         return group(parts[part], {"position": keyword("absolute"), "left": length(0), "top": length(0), "width": length(wide),
                                    "height": length(tall), "background-color": colour(tint), "display": keyword("block"),
                                    "opacity": number(1), **PASSIVE})
-    viewport = group(parts["viewport"], {**absolute(3, 0, w - 6, h), "display": keyword("block"), "overflow": keyword("hidden")}, [
-        paint("selection", 0, h * U, LIST_SELECTION),
+    viewport = group(parts["viewport"], {**absolute(5, 0, max(8.0, w - 10), h), "display": keyword("block"), "overflow": keyword("hidden")}, [
+        paint("selection", 0, h * U, rgb("#7FA4D0", 0.44)),
         {"id": parts["text"], "type": "text", "properties": {"text": text(PLACEHOLDER), **typed}},
-        paint("caret", 1.5, h * U, TEXT_HOVER),
-        paint("composition", 0, 1, RAIL)])
-    validation = label(parts["validation"], PLACEHOLDER, (-60, h + 1, w + 120, 12), BODY, 0.25, TEXT_LABEL, centre=True,
+        paint("caret", 1.5, h * U, rgb("#EAF4FF", 0.98)),
+        paint("composition", 0, 1.5, RAIL)])
+    validation = label(parts["validation"], PLACEHOLDER, (-60, h + 1, w + 120, 12), BODY, 0.24, TEXT_LABEL, centre=True,
                        display=keyword("none"))[0]
-    rim = box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0))
+    backing = vector(f"{ident}-wash", {**absolute(0, 0, w, h), **PASSIVE}, [
+        svg("well", f"M0.5 0.5H{w - 0.5:g}V{h - 0.5:g}H0.5Z",
+            fill=solid([0.015, 0.028, 0.052, 0.80]),
+            stroke=stroke(solid(rgb("#6F86A1", 0.68)), 0.85 * U, minimum=1, join="miter")),
+        svg("inset-top", f"M1.2 1.4H{w - 1.2:g}",
+            stroke=stroke(solid([0.0, 0.0, 0.0, 0.45]), 1.1 * U, minimum=1)),
+    ])
+    rim = vector(f"{ident}-rim", {**absolute(0, 0, w, h), "opacity": number(0), **PASSIVE}, [
+        svg("glow", f"M0.5 0.5H{w - 0.5:g}V{h - 0.5:g}H0.5Z",
+            fill=solid(rgb("#9BBCE0", 0.08)),
+            stroke=stroke(solid(rgb("#CCDEFA", 0.95)), 1.1 * U, minimum=1, join="miter")),
+    ])
     ids = doc.states(ident, {state_name: [(f"{ident}-rim", "opacity", number(on))] for state_name, on in
-                             (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))}, enter=1, leave=1)
+                             (("default", 0), ("hover", 0.55), ("focus", 1), ("pressed", 1), ("disabled", 0))}, enter=1, leave=1)
     spec = {"role": "number", "label": label_key, "action": action, "value": {"state": state}, "minimum": minimum,
             "maximum": maximum, "exponent": False, "maxBytes": 32, "integer": True, "parts": parts, "states": ids}
     if tooltip:
         spec["tooltip"] = tooltip
-    return group(ident, absolute(x, y, w, h), [box_fill(f"{ident}-wash", (0, 0, w, h), LIST_WASH), rim, viewport, validation],
+    return group(ident, absolute(x, y, w, h), [backing, rim, viewport, validation],
                  control=spec)
 
 
@@ -3144,13 +3325,11 @@ def profiles_page(doc: Document, side: dict, origin) -> tuple[list[dict], str]:
     nodes = [
         *text_of("OCP_ProfilesDescription", TEXT_BUTTON),
         *text_of("OCP_ExistingProfiles", TEXT_LABEL, "left"),
-        box_fill("profiles-ground", ground, [0, 0, 0, 0.5]),
-        picture_frame("profiles-frame", ground),
+        modern_list_frame("profiles-frame", ground),
         group("profiles-list", {**absolute(ground[0] + lx, ground[1] + ly, list_w, lh), "overflow": keyword("auto")}, [column]),
         scrollbar(doc, "profiles_scroll", "profiles-list", (ground[0] + lx + list_w, ground[1] + ly - 3, 16, lh + 7), "#str_41166",
                   step=PROFILE_ROW_H),
         *text_of("OCP_ProfileNameEdit_text", TEXT_LABEL, "left"),
-        picture_frame("profile-name-frame", field_box),
         name_field(doc, field_box, ident="profile-name", state="saveProfileName", action="profileRename", key="#str_41167"),
         *buttons,
     ]
@@ -3563,22 +3742,22 @@ def foot_prompt(doc: Document, ident: str, x: float, glyph: dict, verb_key: str 
 # TooltipSpec); `ui_tooltips 0` keeps it hidden.
 TIP_STATE, TIP_ENABLED, TIP_CARD = "tooltip.text", "tooltip.enabled", "tooltip"
 TIP_ENTER, TIP_LEAVE = "tooltip.enter", "tooltip.leave"
-TIP_TEXT_W, TIP_PAD_X, TIP_PAD_Y = 214, 6, 4     # u: the text's widest line, and the body's padding
+TIP_SCALE = 0.23                                  # sleeker tooltip scale (~18% smaller than row labels; scales up in VR)
+TIP_TEXT_W, TIP_PAD_X, TIP_PAD_Y = 186, 5, 3     # u: the text's widest line, and the body's padding
 
 
 def tooltip_card(doc: Document) -> dict:
-    """A row's tooltip: the choice list's black body and prey.separator
-    outline around the text in the rows' body face and prey.text.label,
-    sized to the text and wrapping at a column's width. It fades in and out
-    over the stock hover transitions and does not move, as only the
-    navigation moves on hover (section 7)."""
+    """A compact Prey steel-glass tooltip card: translucent deep navy-black
+    surface with a crisp steel-blue perimeter, sized to wrapped text at
+    TIP_SCALE (scaled up automatically in VR via ui_retainedVRTextScale).
+    Fades in and out cleanly without shifting layout."""
     doc.state[TIP_STATE] = {"type": "string", "initial": ""}
     doc.state[TIP_ENABLED] = {"type": "boolean", "initial": True, "cvar": "ui_tooltips"}
-    em = EM * OPT_SCALE
+    em = EM * TIP_SCALE
     words = {"id": f"{TIP_CARD}-text", "type": "text", "properties": {
         "text": text(PLACEHOLDER), "position": keyword("relative"), "display": keyword("block"),
-        "font-family": font(BODY), "font-size": length(em * U * FONT_FIT), "line-height": ul(em * 1.2),
-        "color": colour(TEXT_LABEL), "text-align": keyword("left"), "white-space": keyword("normal"), **PASSIVE}}
+        "font-family": font(BODY), "font-size": length(em * U * FONT_FIT), "line-height": ul(em * 1.18),
+        "color": colour(rgb("#DCE7F5", 0.96)), "text-align": keyword("left"), "white-space": keyword("normal"), **PASSIVE}}
     doc.bind(f"{TIP_CARD}-text", "text", {"state": TIP_STATE})
     doc.bind(TIP_CARD, "display", {"op": "select", "args": [
         {"op": "&&", "args": [{"state": TIP_ENABLED}, {"op": "!=", "args": [{"state": TIP_STATE}, ""]}]}, "block", "none"]})
@@ -3586,8 +3765,8 @@ def tooltip_card(doc: Document) -> dict:
     doc.timeline(TIP_LEAVE, HOVER_OUT_MS, [track(TIP_CARD, "opacity", [(0, number(1)), (HOVER_OUT_MS, number(0))])])
     return group(TIP_CARD, {**absolute(left=0, top=0), "width": keyword("auto"), "max-width": ul(TIP_TEXT_W + 2 * TIP_PAD_X),
                             "padding-left": ul(TIP_PAD_X), "padding-right": ul(TIP_PAD_X), "padding-top": ul(TIP_PAD_Y),
-                            "padding-bottom": ul(TIP_PAD_Y + 1), "background-color": colour([0, 0, 0, 0.96]),
-                            "border-width": ul(1), "border-color": colour(SEPARATOR), "box-sizing": keyword("border-box"),
+                            "padding-bottom": ul(TIP_PAD_Y + 0.5), "background-color": colour([0.016, 0.026, 0.046, 0.94]),
+                            "border-width": ul(0.85), "border-color": colour(rgb("#99B2D0", 0.82)), "box-sizing": keyword("border-box"),
                             "display": keyword("none"), "opacity": number(1), **PASSIVE}, [words])
 
 
@@ -4083,6 +4262,74 @@ def _mp_icon_paths(kind: str, w: float, h: float, tint: list[float]) -> list[dic
             svg("lt", "M5.4 3.5L2.0 7.0L5.4 10.5", scale=sc, stroke=st_thin),
             svg("gt", "M8.6 3.5L12.0 7.0L8.6 10.5", scale=sc, stroke=st_thin),
         ]
+    if kind == "refresh":
+        return [
+            svg("arc", "M11.2 7.0C11.2 9.4 9.3 11.2 7.0 11.2C4.7 11.2 2.8 9.4 2.8 7.0C2.8 4.6 4.7 2.8 7.0 2.8C8.6 2.8 10.0 3.7 10.7 5.0",
+                scale=sc, stroke=st_thin),
+            svg("tip", "M8.8 5.2H11.4V2.6", scale=sc, stroke=st_thin),
+        ]
+    if kind == "refresh_all":
+        return [
+            svg("a1", "M3.0 6.2C3.4 4.1 5.0 2.7 7.1 2.7C8.8 2.7 10.2 3.6 10.9 5.0", scale=sc, stroke=st_thin),
+            svg("t1", "M9.0 5.0H11.4V2.6", scale=sc, stroke=st_thin),
+            svg("a2", "M11.0 7.8C10.6 9.9 9.0 11.3 6.9 11.3C5.2 11.3 3.8 10.4 3.1 9.0", scale=sc, stroke=st_thin),
+            svg("t2", "M5.0 9.0H2.6V11.4", scale=sc, stroke=st_thin),
+        ]
+    if kind == "globe":
+        return [
+            svg("ring", ellipse_d(7.0, 7.0, 4.6, 4.6), scale=sc, stroke=st_thin),
+            svg("mer", ellipse_d(7.0, 7.0, 2.2, 4.6), scale=sc, stroke=st_thin),
+            svg("eq", "M2.5 7.0H11.5", scale=sc, stroke=st_thin),
+        ]
+    if kind == "lan":
+        return [
+            svg("top", rounded_d(5.2, 1.8, 3.6, 2.8, 0.7), scale=sc, fill=solid(tint)),
+            svg("bl", rounded_d(1.8, 9.4, 3.6, 2.8, 0.7), scale=sc, fill=solid(tint)),
+            svg("br", rounded_d(8.6, 9.4, 3.6, 2.8, 0.7), scale=sc, fill=solid(tint)),
+            svg("bus", "M7.0 4.6V7.2M3.6 9.4V7.2H10.4V9.4", scale=sc, stroke=st_thin),
+        ]
+    if kind == "star":
+        pts = [(7.0, 1.6), (8.6, 5.1), (12.4, 5.5), (9.5, 8.0), (10.4, 11.8), (7.0, 9.8),
+               (3.6, 11.8), (4.5, 8.0), (1.6, 5.5), (5.4, 5.1)]
+        return [poly("star", [(px * sx * U, py * sy * U) for px, py in pts], fill=solid(tint))]
+    if kind == "star_outline":
+        pts = [(7.0, 1.8), (8.5, 5.1), (12.1, 5.5), (9.4, 7.9), (10.2, 11.5), (7.0, 9.6),
+               (3.8, 11.5), (4.6, 7.9), (1.9, 5.5), (5.5, 5.1)]
+        return [poly("star", [(px * sx * U, py * sy * U) for px, py in pts], stroke=st_thin)]
+    if kind == "eye":
+        return [
+            svg("lid", "M1.6 7.0C3.1 4.1 5.0 3.2 7.0 3.2C9.0 3.2 10.9 4.1 12.4 7.0C10.9 9.9 9.0 10.8 7.0 10.8C5.0 10.8 3.1 9.9 1.6 7.0Z",
+                scale=sc, stroke=st_thin),
+            svg("iris", ellipse_d(7.0, 7.0, 1.9, 1.9), scale=sc, fill=solid(tint)),
+        ]
+    if kind == "connect":
+        return [
+            svg("frame", "M7.6 2.6H11.4V11.4H7.6", scale=sc, stroke=st_thin),
+            svg("shaft", "M2.2 7.0H8.8", scale=sc, stroke=st),
+            svg("head", "M6.4 4.5L9.0 7.0L6.4 9.5", scale=sc, stroke=st),
+        ]
+    if kind == "server":
+        return [
+            svg("b1", rounded_d(2.4, 2.2, 9.2, 3.8, 0.9), scale=sc, stroke=st_thin),
+            svg("b2", rounded_d(2.4, 8.0, 9.2, 3.8, 0.9), scale=sc, stroke=st_thin),
+            svg("d1", ellipse_d(4.4, 4.1, 0.75, 0.75), scale=sc, fill=solid(tint)),
+            svg("d2", ellipse_d(4.4, 9.9, 0.75, 0.75), scale=sc, fill=solid(tint)),
+            svg("v1", "M7.0 4.1H9.8", scale=sc, stroke=st_thin),
+            svg("v2", "M7.0 9.9H9.8", scale=sc, stroke=st_thin),
+        ]
+    if kind == "map":
+        return [
+            svg("grid", "M2.2 3.2L5.4 2.2L8.6 3.4L11.8 2.4V10.8L8.6 11.8L5.4 10.6L2.2 11.6Z", scale=sc, stroke=st_thin),
+            svg("f1", "M5.4 2.2V10.6", scale=sc, stroke=st_thin),
+            svg("f2", "M8.6 3.4V11.8", scale=sc, stroke=st_thin),
+        ]
+    if kind == "users":
+        return [
+            svg("h1", ellipse_d(5.2, 4.6, 1.8, 1.8), scale=sc, fill=solid(tint)),
+            svg("b1", "M2.0 11.6C2.0 9.2 3.4 7.8 5.2 7.8C7.0 7.8 8.4 9.2 8.4 11.6", scale=sc, stroke=st_thin),
+            svg("h2", ellipse_d(9.5, 5.2, 1.45, 1.45), scale=sc, fill=solid(tint)),
+            svg("b2", "M9.0 8.2C10.6 8.3 11.8 9.5 11.8 11.5", scale=sc, stroke=st_thin),
+        ]
     return []
 
 
@@ -4143,6 +4390,9 @@ def mp_icon_button(doc: Document, ident: str, key: str, box, icon_kind: str, *, 
     }, enter=1, leave=1)
     if enabled is not None:
         doc.bind(ident, "enabled", enabled)
+        if text_nodes and len(text_nodes) > 1:
+            text_nodes[0]["properties"]["opacity"] = number(1)
+            doc.bind(text_nodes[0]["id"], "opacity", {"op": "select", "args": [enabled, 1, 0]})
     extra = {"tooltip": tooltip} if tooltip else {}
     return group(ident, absolute(x, y, w, h), [plate, hot, rim, ic_idle, ic_hot, ic_off, *text_nodes],
                  control=control(key, ids, event=event, **extra))
@@ -4188,7 +4438,7 @@ def mp_toggle_row(doc: Document, ident: str, box, label_key: str, cvar: str, *, 
     ui.state.set) and 0/1 integer CVars (net_serverReloadEngine via select)."""
     x, y, w, h = box
     low_cvar = cvar.lower()
-    if low_cvar == "net_serverreloadengine":
+    if low_cvar in ("net_serverreloadengine", "gui_filter_idle"):
         name = OPTION_SETTINGS[low_cvar][0]
         state = f"cv.{name}"
         action = f"toggle.{name}"
@@ -4596,13 +4846,7 @@ def mp_text_row(doc: Document, ident: str, box, label_key: str, label_rect, fiel
     doc.events[entered] = [{"op": "action", "action": verb}]
     field = name_field(doc, field_rect, ident=f"{ident}-field", state=state, action=f"enter.{state}", key=label_key,
                        max_bytes=max_bytes, masked=masked, color_escapes=color_escapes, tint=MP_TEXT_VALUE,
-                       scale=field_scale, allow_empty=allow_empty, tooltip=tooltip)
-    well_props = field["children"][0]["properties"]
-    well_props["background-color"] = colour([0.02, 0.035, 0.06, 0.58])
-    if bordered_well:
-        well_props["border-width"] = ul(0.75)
-        well_props["border-color"] = colour(rgb("#6D7F95", 0.52))
-        well_props["box-sizing"] = keyword("border-box")
+                       scale=field_scale, allow_empty=allow_empty, tooltip=tooltip, wash=bordered_well)
     extra_icons = []
     if icon_kind:
         ic_sz = 10.5
@@ -4841,12 +5085,10 @@ def model_pager(doc: Document, box, pages: int, state: str) -> list[dict]:
 
 def mp_list_row(doc: Document, ident: str, width: float, height: float, cells: list[tuple], selected, event: str,
                 shown) -> dict:
-    """A row of a list on this page: its cells (ident, state, x, w, align),
-    the selection band while `selected`, and the pointer and focus as the
-    saves list shows them."""
-    whole = (0, 0, width, height)
-    band = shown_when(doc, box_fill(f"{ident}-selected", whole, LIST_SELECTION, border=LIST_OUTLINE), selected)
-    rim = box_fill(f"{ident}-rim", whole, [0, 0, 0, 0], border=RAIL, opacity=number(0))
+    """A modernized row of a MultiPrey list: hairline separator, subtle hover
+    wash, luminous selected steel-blue band with 2 u leading rail, and focus rim."""
+    rule, hot, sel_vec, rim = _list_row_chrome(ident, width, height)
+    band = shown_when(doc, sel_vec, selected)
     nodes, names = [], []
     for cell, state, x, w, align in cells:
         if state is None:
@@ -4856,12 +5098,16 @@ def mp_list_row(doc: Document, ident: str, width: float, height: float, cells: l
         nodes += made
         names.append(made[-1]["id"])
 
-    def lit(tint: list[float], rim_on: float) -> list:
-        return [(name, "color", colour(tint)) for name in names] + [(f"{ident}-rim", "opacity", number(rim_on))]
-    ids = doc.states(ident, {"default": lit(TEXT_LIST, 0), "hover": lit(TEXT_HOVER, 0), "focus": lit(TEXT_HOVER, 1),
-                             "pressed": lit(TEXT_HOVER, 1), "disabled": lit(rgb("#A6BAD4", 0.3), 0)}, enter=1, leave=1)
+    def lit(tint: list[float], hot_on: float, rim_on: float) -> list:
+        return [(name, "color", colour(tint)) for name in names] + [
+            (f"{ident}-hot", "opacity", number(hot_on)),
+            (f"{ident}-rim", "opacity", number(rim_on)),
+        ]
+    ids = doc.states(ident, {"default": lit(TEXT_LIST, 0, 0), "hover": lit(TEXT_HOVER, 0.75, 0),
+                             "focus": lit(TEXT_HOVER, 1, 1), "pressed": lit(TEXT_HOVER, 1, 1),
+                             "disabled": lit(rgb("#A6BAD4", 0.3), 0, 0)}, enter=1, leave=1)
     row = group(ident, {"position": keyword("relative"), "display": keyword("none"), "width": ul(width), "height": ul(height),
-                        "flex-shrink": number(0)}, [band, rim, *nodes], control=control(PLACEHOLDER, ids, event=event))
+                        "flex-shrink": number(0)}, [rule, hot, band, rim, *nodes], control=control(PLACEHOLDER, ids, event=event))
     doc.bind(ident, "display", {"op": "select", "args": [shown, "block", "none"]})
     return row
 
@@ -4960,10 +5206,8 @@ def mp_cycle_modals(doc: Document) -> list[dict]:
         title_bar(f"{sident}-title-bar", (32, 8, sfw - 64, 24)),
         *label(f"{sident}-title", "#str_122749", (32, 8, sfw - 64, 24), DISPLAY, 0.36, TEXT_NAV, shadow=True, ty=-3),
         *label(f"{sident}-lbl", "#str_122750", (28, 48, sfw - 56, 18), BODY, 0.28, TEXT_LABEL, align="left", shadow=True),
-        box_fill(f"{sident}-field-box", (28, 69, sfw - 56, 24), [0.02, 0.035, 0.06, 0.65]),
-        picture_frame(f"{sident}-field-frame", (28, 69, sfw - 56, 24)),
-        name_field(doc, (30, 71, sfw - 60, 20), ident="cycle_save_name", state="create.cycle.save_name",
-                   action="enter.create.cycle.save_name", key="#str_122750", max_bytes=44, wash=False, tint=MP_TEXT_VALUE, scale=0.28),
+        name_field(doc, (28, 69, sfw - 56, 24), ident="cycle_save_name", state="create.cycle.save_name",
+                   action="enter.create.cycle.save_name", key="#str_122750", max_bytes=44, tint=MP_TEXT_VALUE, scale=0.28),
         button(doc, "cycle_save_ok", "#str_122751", (62, 112, 110, 28), event=f"{sident}OkPick", scale=0.32, enabled=can_save_cycle),
         button(doc, "cycle_save_cancel", "#str_122752", (188, 112, 110, 28), event=f"{sident}Cancel", scale=0.32),
     ]
@@ -5082,10 +5326,9 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
                                               "flex-direction": keyword("column")}, rows)
     # 128 u viewport = exact 8 rows * 16 u (zero half-clipped bottom row).
     map_list = [
-        box_fill("create-maps-wash", (cx, cy + 129, 174, 140), [0, 0, 0, 0.5]),
-        picture_frame("create-maps-frame", (cx, cy + 129, 174, 140)),
+        modern_list_frame("create-maps-frame", (cx, cy + 129, 174, 140)),
         group("create-maps", {**absolute(cx + 2, cy + 135, 154, 128), "overflow": keyword("auto")}, [column_node]),
-        scrollbar(doc, "create_maps_scroll", "create-maps", (cx + 157, cy + 130, 16, 138), "#str_20146", MP_MAP_ROW_H),
+        scrollbar(doc, "create_maps_scroll", "create-maps", (cx + 157, cy + 131, 15, 136), "#str_20146", MP_MAP_ROW_H),
         mp_icon_button(doc, "create_add_to_cycle", "#str_122723", (cx, iy + 314, 174, 28), "plus",
                        label_key="#str_122723", event="createAddSelectedPick", scale=0.28,
                        enabled={"op": ">=", "args": [{"state": "create.map_selected"}, 0]},
@@ -5174,10 +5417,9 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     cycle += [
         mp_icon("create-cavail-plus", "plus", (ax + 2, iy + 92.5, 9, 9), rgb("#9AB4D2", 0.85)),
         *label("create-cavail-lbl", "#str_122730", (ax + 14, iy + 89, 138, 16), BODY, 0.25, TEXT_LABEL, align="left", centre=True, shadow=True),
-        box_fill("create-cavail-wash", (ax, iy + 106, 154, 201), [0, 0, 0, 0.5]),
-        picture_frame("create-cavail-frame", (ax, iy + 106, 154, 201)),
+        modern_list_frame("create-cavail-frame", (ax, iy + 106, 154, 201)),
         group("create-cavail-list", {**absolute(ax + 2, iy + 109, 134, 195), "overflow": keyword("auto")}, [avail_col]),
-        scrollbar(doc, "create_cavail_scroll", "create-cavail-list", (ax + 137, iy + 107, 16, 199), "#str_122730", 15),
+        scrollbar(doc, "create_cavail_scroll", "create-cavail-list", (ax + 137, iy + 108, 15, 197), "#str_122730", 15),
     ]
 
     # Right split pane: Ordered Cycle Playlist (exact 10 * 16 u = 160 u viewport) + graphical icon step controls.
@@ -5223,14 +5465,13 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
 
     cycle += [
         *label("create-csteps-lbl", "#str_122731", (px_r + 2, iy + 89, 256, 16), BODY, 0.25, TEXT_LABEL, align="left", centre=True, shadow=True),
-        box_fill("create-csteps-wash", (px_r, iy + 106, 260, 172), [0, 0, 0, 0.5]),
-        picture_frame("create-csteps-frame", (px_r, iy + 106, 260, 172)),
+        modern_list_frame("create-csteps-frame", (px_r, iy + 106, 260, 172)),
         shown_when(doc, group("create-csteps-empty", {**absolute(px_r + 8, iy + 174, 244, 36), **PASSIVE},
                               label("create-csteps-empty-text", "#str_122754", (0, 0, 244, 36), BODY, 0.25, rgb("#BFD1FF", 0.65),
                                     align="center", wrap=True, shadow=True)),
                    {"op": "==", "args": [{"state": "create.cycle.count"}, 0]}),
         group("create-csteps-list", {**absolute(px_r + 2, iy + 112, 240, 160), "overflow": keyword("auto")}, [step_col]),
-        scrollbar(doc, "create_csteps_scroll", "create-csteps-list", (px_r + 243, iy + 107, 16, 170), "#str_122731", 16),
+        scrollbar(doc, "create_csteps_scroll", "create-csteps-list", (px_r + 243, iy + 108, 15, 168), "#str_122731", 16),
         # Crisp icon-driven step actions directly under the playlist (flush 260 u span).
         mp_icon_button(doc, "cycle_step_up", "#str_122732", (px_r, iy + 283, 38, 24), "up",
                        event="cycleUpPick", enabled=can_up, tooltip="#str_122827", icon_size=11.0),
@@ -5348,17 +5589,17 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
 
 # The stock list led with the game's icon (Prey, Prey XP or a mod) and
 # PunkBuster's: openPR06 replaces those with Favorites and Password Lock.
-MP_FIND_COLUMNS = (   # header rect, key, sort verb, the row's cell (state field, x, w, align)
-    ((7, 7, 15, 25), None, "joinSortFavorite", None),
-    ((24, 7, 13, 25), None, "joinSortLocked", None),
-    ((39, 7, 211, 25), "#str_20172", "joinSortName", ("name", 37, 207, "left")),
-    ((252, 7, 67, 25), "#str_20173", "joinSortPlayers", ("players", 248, 65, "left")),
-    ((321, 7, 38, 25), "#str_20174", "joinSortPing", ("ping", 317, 36, "left")),
-    ((361, 7, 95, 25), "#str_20175", "joinSortGameType", ("type", 357, 93, "left")),
-    ((458, 7, 106, 25), "#str_20176", "joinSortMap", ("map", 454, 88, "left")),
+MP_FIND_COLUMNS = (   # header rect (relative to book), key, sort verb, row cell (field, x_rel_list, w, align)
+    ((7, 7, 18, 21), None, "joinSortFavorite", None),
+    ((25, 7, 18, 21), None, "joinSortLocked", None),
+    ((43, 7, 204, 21), "#str_20172", "joinSortName", ("name", 37, 184, "left")),
+    ((247, 7, 58, 21), "#str_20173", "joinSortPlayers", ("players", 242, 54, "left")),
+    ((305, 7, 58, 21), "#str_20174", "joinSortPing", ("ping", 321, 32, "left")),
+    ((363, 7, 88, 21), "#str_20175", "joinSortGameType", ("type", 358, 84, "left")),
+    ((451, 7, 112, 21), "#str_20176", "joinSortMap", ("map", 446, 91, "left")),
 )
 MP_FIND_SORTS = (6, 7, 1, 2, 0, 3, 4)        # serverSort_t enum values for MP_FIND_COLUMNS
-LOCK_ICON = MENU_ART + "icons/locked"                # MFS_Header3 and the list's mtr_locked
+LOCK_ICON = MENU_ART + "icons/locked"                # legacy reference
 SWITCH_GLIDE_MS = 140                        # the switch's thumb crossing to the other side
 
 
@@ -5382,40 +5623,41 @@ def capsule_d(x: float, y: float, w: float, h: float) -> str:
             f"C{x + r - k} {y + h} {x} {y + r + k} {x} {y + r}C{x} {y + r - k} {x + r - k} {y} {x + r} {y}Z")
 
 
-def two_way_switch(doc: Document, ident: str, box, key: str, sides: tuple, state: str, verbs: tuple) -> dict:
+def two_way_switch(doc: Document, ident: str, box, key: str, sides: tuple, state: str, verbs: tuple, *,
+                   icons: tuple[str, str] | None = None, tooltip: str | None = None) -> dict:
     """A switch between two choices (section 12.5): a capsule track in the
-    stock radio segments' border colour, both choices' names on it, and a
-    thumb in prey.radio.active behind the chosen one, whose name is white
-    while the other's stays prey.text.tab. A press anywhere on it, or Accept,
-    takes the other choice: the thumb glides across and the page asks the
-    session (`verbs`, the first for false). The pointer or focus brightens
-    the track and focus adds the prey.rail outline. `state` is the Boolean
-    the session publishes; the page writes it at once, so the thumb never
-    waits on the session."""
+    stock radio segments' border colour, both choices' names (and optional
+    vector icons) on it, and a thumb in prey.radio.active behind the chosen
+    one, whose name is white while the other's stays prey.text.tab."""
     x, y, w, h = box
     half = w / 2
     on = {"state": state}
     track_d, thumb_d = capsule_d(0.5, 0.5, w - 1, h - 1), capsule_d(2, 2, half - 4, h - 4)
     size = {**absolute(0, 0, w, h), **PASSIVE}
     border = stroke(solid(rgb("#CCDEFA", 0.65)), 1 * U, join="round")
-    # The thumb: a holder the state places at once, and inside it the glide,
-    # which a timeline carries from the side it left (separate nodes: a
-    # binding and a timeline may not own one property).
     holder = group(f"{ident}-thumb", {**absolute(0, 0, half, h), "transform": transform(), **PASSIVE}, [
         group(f"{ident}-glide", {**absolute(0, 0, half, h), "transform": transform(), **PASSIVE}, [
             vector(f"{ident}-thumb-plate", size | absolute(0, 0, half, h), [
                 svg("thumb", thumb_d, fill=linear([0, 0], [0, h * U], [(0, rgb("#99ABC7", 0.85)), (1, rgb("#99ABC7", 0.6))]),
                     stroke=stroke(solid(rgb("#CCDEFA", 0.8)), 1 * U, join="round"))])])])
     doc.bind(f"{ident}-thumb", "transform", [{"op": "select", "args": [on, round(half * U, 3), 0]}, 0, 1, 1, 0])
-    # A play takes its first key from the value it finds (Motion::Play), so
-    # the glide jumps to the side it left a millisecond in.
     for name, start in ((f"{ident}GlideOn", -half), (f"{ident}GlideOff", half)):
         doc.timeline(name, SWITCH_GLIDE_MS, [track(f"{ident}-glide", "transform", [
             (0, transform(0)), (1, transform(start), EASE_IN_OUT), (SWITCH_GLIDE_MS, transform(0))])])
     names = []
     for index, side_key in enumerate(sides):
         chosen = on if index else {"op": "!", "args": [on]}
-        made = label(f"{ident}-side{index}", side_key, (index * half, 0, half, h), BODY, 0.28, TAB_TEXT, shadow=True, ty=-1)
+        if icons and index < len(icons):
+            ic_sz = 9.5
+            ic_x = index * half + 8.0
+            ic_y = (h - ic_sz) / 2.0
+            names.append(shown_when(doc, mp_icon(f"{ident}-ic{index}-on", icons[index], (ic_x, ic_y, ic_sz, ic_sz), TEXT_HOVER), chosen))
+            names.append(shown_when(doc, mp_icon(f"{ident}-ic{index}-off", icons[index], (ic_x, ic_y, ic_sz, ic_sz), TAB_TEXT),
+                                    {"op": "!", "args": [chosen]}))
+            made = label(f"{ident}-side{index}", side_key, (index * half + 18.0, 0, half - 22.0, h), BODY, 0.27, TAB_TEXT,
+                         shadow=True, centre=True)
+        else:
+            made = label(f"{ident}-side{index}", side_key, (index * half, 0, half, h), BODY, 0.28, TAB_TEXT, shadow=True, ty=-1)
         doc.bind(made[-1]["id"], "color", [{"op": "select", "args": [chosen, bright, dim]}
                                            for bright, dim in zip(TEXT_HOVER, TAB_TEXT)])
         names += made
@@ -5438,79 +5680,99 @@ def two_way_switch(doc: Document, ident: str, box, key: str, sides: tuple, state
                 {"op": "playTimeline", "timeline": f"{ident}Glide{'On' if value else 'Off'}"},
                 {"op": "action", "action": doc.session(verbs[1 if value else 0])}]
     doc.events[f"{ident}Toggle"] = [{"op": "if", "condition": on, "then": take(False), "else": take(True)}]
-    return group(ident, absolute(x, y, w, h), parts, control=control(key, ids, event=f"{ident}Toggle"))
+    extra = {"tooltip": tooltip} if tooltip else {}
+    return group(ident, absolute(x, y, w, h), parts, control=control(key, ids, event=f"{ident}Toggle", **extra))
 
 
 def mp_find_page(doc: Document) -> tuple[list[dict], str]:
-    """Find Servers: the server list with its sortable headings, Quick
-    Refresh, Refresh All and the Internet and LAN source, over the Selected
-    Server tab (Summary, Details and Players of the chosen server), Filters
-    and IP Connect. A row chooses its server; Accept on the chosen one, or
-    Join Game, joins it."""
+    """Find Servers: modernized Prey steel-glass server browser with vector
+    status badges, live 4-bar ping quality meters, live scan progress bar,
+    graphical Internet/LAN switch, Spectate + Favorite + Join actions,
+    1-click segmented/toggle Filters, and full OSK/controller/VR/mobile
+    friendly IP Connect and Player Search."""
     px, py = MP_BOOK[0], MP_BOOK[1]
     place = lambda box: (px + box[0], py + box[1], box[2], box[3])
-    black = [0, 0, 0, 1]
     for key, kind, initial in (("count", "number", 0), ("listed", "number", 0), ("first", "number", 0), ("selected", "number", -1),
                                ("pick", "number", -1), ("detail", "number", -1), ("sort", "number", 0), ("ascending", "boolean", True),
-                               ("lan", "boolean", False), ("scanning", "boolean", False), ("favorite", "boolean", False)):
+                               ("lan", "boolean", False), ("scanning", "boolean", False), ("favorite", "boolean", False),
+                               ("progress", "number", 0)):
         doc.state[f"join.{key}"] = {"type": kind, "initial": initial}
     for key in ("notice", "status", "shot", "address", "addressError", "clientip", "find", "search",
                 *[f"sel.{field}" for field in ("name", "map", "type", "players", "address", "password")],
                 *[f"sel.player{index}" for index in range(2 * MP_PLAYER_ROWS)]):
         doc.state[f"join.{key}"] = {"type": "string", "initial": ""}
     doc.state["join.sel.rows"] = {"type": "number", "initial": 4}
+    doc.state.setdefault("ui.numberDraftsPending", {"type": "boolean", "initial": False})
     tick, click = doc.session("soundTick"), doc.session("soundClick")
-    nodes = []
-    # The headings sort by their column, as the stock buttons do.
+    nodes = [
+        modern_list_frame("find-table-frame", place((7, 6, 556, 190)), header_h=22.0, fill_alpha=0.70),
+    ]
+    # Sortable table header cells + subtle translucent vertical column dividers.
     for index, (box, key, verb, _) in enumerate(MP_FIND_COLUMNS):
         head = place(box)
-        cell = [box_fill(f"find-head{index}", head, LIST_WASH, border=black)]
+        if index > 0:
+            nodes.append(box_fill(f"find-hdiv{index}", place((box[0], 11, 0.8, 13)), rgb("#9CB6D6", 0.28)))
+            nodes.append(box_fill(f"find-cdiv{index}", place((box[0], 30, 0.75, 163)), rgb("#8CA6C6", 0.14)))
+        cell = []
         if key:
-            cell += label(f"find-head{index}-text", key, (head[0] + 3, head[1], head[2] - 3, head[3]), BODY, 0.33, TEXT_HOVER,
-                          align="left", shadow=True, ty=-2)
+            cell += label(f"find-head{index}-text", key, (head[0] + 4, head[1], head[2] - 14, head[3]), BODY, 0.28, TEXT_HOVER,
+                          align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS)
         if index == 0:
-            cell.append(_mp_star_icon("find-head-fav", (head[0] + 1, head[1] + 6, 13, 13), TEXT_HOVER))
+            cell.append(mp_icon("find-head-fav", "star", (head[0] + 4, head[1] + 5.5, 10, 10), TEXT_HOVER))
         elif index == 1:
-            cell.append(tex("find-head-lock", LOCK_ICON, (head[0], head[1] + 6, 13, 13)))
+            cell.append(mp_icon("find-head-lock", "lock", (head[0] + 4, head[1] + 5.5, 10, 10), TEXT_HOVER))
         sort_id = MP_FIND_SORTS[index]
         is_sort = {"op": "==", "args": [{"state": "join.sort"}, sort_id]}
         if index < 2:
-            # Narrow icon columns mark active sort with a crisp steel-blue rail bar along the bottom edge.
-            cell.append(shown_when(doc, box_fill(f"find-head{index}-sort", (head[0] + 1, head[1] + head[3] - 2.5, head[2] - 2, 2), RAIL),
+            cell.append(shown_when(doc, box_fill(f"find-head{index}-sort", (head[0] + 2, head[1] + head[3] - 2.5, head[2] - 4, 2), RAIL),
                                    is_sort))
         else:
-            cx, cy = head[0] + head[2] - 9, head[1] + 10
+            cx, cy = head[0] + head[2] - 9, head[1] + 8
             asc_arrow = vector(f"find-head{index}-asc", {**absolute(cx, cy, 6, 5), **PASSIVE}, [
                 poly("tri", [(3.0 * U, 0.5 * U), (5.5 * U, 4.5 * U), (0.5 * U, 4.5 * U)], fill=solid(RAIL))])
             desc_arrow = vector(f"find-head{index}-desc", {**absolute(cx, cy, 6, 5), **PASSIVE}, [
                 poly("tri", [(0.5 * U, 0.5 * U), (5.5 * U, 0.5 * U), (3.0 * U, 4.5 * U)], fill=solid(RAIL))])
             cell.append(shown_when(doc, asc_arrow, {"op": "&&", "args": [is_sort, {"state": "join.ascending"}]}))
             cell.append(shown_when(doc, desc_arrow, {"op": "&&", "args": [is_sort, {"op": "!", "args": [{"state": "join.ascending"}]}]}))
-        if verb:
-            doc.events[f"{verb}Pick"] = [{"op": "action", "action": tick}, {"op": "action", "action": doc.session(verb)}]
-            rim = box_fill(f"find_head{index}-rim", (0, 0, head[2], head[3]), [0, 0, 0, 0], border=RAIL, opacity=number(0))
-            ids = doc.states(f"find_head{index}", {state: [(f"find_head{index}-rim", "opacity", number(on))] for state, on in
-                                                   (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))},
-                             enter=1, leave=1)
-            nodes.append(group(f"find-head{index}-box", {**absolute(0, 0, FULL_FRAME[2], FULL_FRAME[3]), **PASSIVE}, cell))
-            head_label = key or ("#str_122447" if index == 0 else "#str_20188")
-            nodes.append(group(f"find_head{index}", absolute(*head), [rim], control=control(head_label, ids,
-                                                                                           event=f"{verb}Pick")))
-        else:
-            nodes += cell
-    for index, (box, _, _, _) in enumerate(MP_FIND_COLUMNS):
-        x, _, w, _ = box
-        last = index == len(MP_FIND_COLUMNS) - 1     # the scrollbar takes the last column's trailing 14 u
-        nodes.append(box_fill(f"find-box{index}", place((x, 34, w - 14 if last else w, 173)), LIST_WASH, border=black))
-    # The rows.
+        doc.events[f"{verb}Pick"] = [{"op": "action", "action": tick}, {"op": "action", "action": doc.session(verb)}]
+        hot = box_fill(f"find_head{index}-hot", (0, 0, head[2], head[3]), rgb("#8CA8CC", 0.18), opacity=number(0))
+        rim = box_fill(f"find_head{index}-rim", (0, 0, head[2], head[3]), [0, 0, 0, 0], border=RAIL, opacity=number(0))
+        ids = doc.states(f"find_head{index}", {
+            state: [(f"find_head{index}-hot", "opacity", number(h_on)), (f"find_head{index}-rim", "opacity", number(r_on))]
+            for state, h_on, r_on in (("default", 0, 0), ("hover", 0.75, 0.5), ("focus", 1, 1), ("pressed", 1, 1), ("disabled", 0, 0))
+        }, enter=1, leave=1)
+        nodes.append(group(f"find-head{index}-box", {**absolute(0, 0, FULL_FRAME[2], FULL_FRAME[3]), **PASSIVE}, cell))
+        head_label = key or ("#str_122447" if index == 0 else "#str_122863")
+        nodes.append(group(f"find_head{index}", absolute(*head), [hot, rim],
+                           control=control(head_label, ids, event=f"{verb}Pick", tooltip="#str_122885")))
+
+    # Live 20-segment Prey scan progress bar along the bottom edge of the header while scanning.
+    scan_segs = []
+    seg_count = 20
+    seg_step = 552.0 / seg_count
+    for s_idx in range(seg_count):
+        sx_p = round(8.0 + s_idx * seg_step, 2)
+        scan_segs.append(shown_when(
+            doc,
+            box_fill(f"find-scan-seg{s_idx}", place((sx_p, 27.5, round(seg_step - 1.5, 2), 1.8)), rgb("#B8D8FF", 0.92)),
+            {"op": ">=", "args": [{"state": "join.progress"}, round((s_idx + 0.25) / seg_count, 3)]},
+        ))
+    nodes.append(shown_when(doc, group("find-scan-bar", {**FULL, **PASSIVE}, scan_segs), {"state": "join.scanning"}))
+
+    # Server list rows: exact 10 * 16 u = 160 u viewport (zero half-clipped bottom row).
     doc.session("joinPick")
     doc.session("joinServer")
+    doc.session("joinSpectate")
+    doc.session("joinClearFilters")
+    doc.session("joinSortNext")
     rows = []
     for index in range(MP_SERVER_ROWS):
         for field in ("name", "ping", "players", "type", "map"):
             doc.state[f"join.row{index}.{field}"] = {"type": "string", "initial": ""}
         doc.state[f"join.row{index}.fav"] = {"type": "boolean", "initial": False}
         doc.state[f"join.row{index}.lock"] = {"type": "boolean", "initial": False}
+        doc.state[f"join.row{index}.ded"] = {"type": "boolean", "initial": False}
+        doc.state[f"join.row{index}.quality"] = {"type": "number", "initial": 0}
         at = {"op": "+", "args": [{"state": "join.first"}, index]}
         selected = {"op": "==", "args": [at, {"state": "join.selected"}]}
         doc.events[f"server{index}Pick"] = [{"op": "if", "condition": selected, "then": [{"op": "call", "event": "joinRequested"}],
@@ -5519,143 +5781,214 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
                                                       {"op": "action", "action": "joinPick"}]}]
         doc.events[f"joinFocus{index}"] = [{"op": "focus", "control": f"server-{index}"}]
         cells = [(cell[0], f"join.row{index}.{cell[0]}", cell[1], cell[2], cell[3]) for _, _, _, cell in MP_FIND_COLUMNS if cell]
-        row = mp_list_row(doc, f"server-{index}", 543, MP_SERVER_ROW_H, cells, selected, f"server{index}Pick",
+        row = mp_list_row(doc, f"server-{index}", 539, MP_SERVER_ROW_H, cells, selected, f"server{index}Pick",
                           {"op": "<", "args": [at, {"state": "join.count"}]})
-        row["children"].append(shown_when(doc, _mp_star_icon(f"server-{index}-fav", (3, 1.5, 13, 13)),
+        row["children"].append(shown_when(doc, mp_icon(f"server-{index}-fav", "star", (3.5, 3.0, 10, 10), rgb("#DCEEFF", 0.96)),
                                           {"state": f"join.row{index}.fav"}))
-        row["children"].append(shown_when(doc, tex(f"server-{index}-lock", LOCK_ICON, (19, 1.5, 13, 13)),
+        row["children"].append(shown_when(doc, mp_icon(f"server-{index}-lock", "lock", (21.5, 3.0, 10, 10), rgb("#B8D2F2", 0.92)),
                                           {"state": f"join.row{index}.lock"}))
+        row["children"].append(shown_when(doc, mp_icon(f"server-{index}-ded", "server", (225.0, 3.5, 9.0, 9.0), rgb("#8FB2D9", 0.78)),
+                                          {"state": f"join.row{index}.ded"}))
+        # Live 4-bar ascending network quality meter beside numeric ping (hidden if ping is empty).
+        has_ping = {"op": "!=", "args": [{"state": f"join.row{index}.ping"}, ""]}
+        for b_idx in range(4):
+            bh = 3.5 + b_idx * 2.0
+            bx_q = 301.0 + b_idx * 4.2
+            by_q = 12.5 - bh
+            row["children"].append(shown_when(doc, box_fill(f"server-{index}-qdim{b_idx}", (bx_q, by_q, 2.7, bh), rgb("#4C5F76", 0.40)), has_ping))
+            row["children"].append(shown_when(
+                doc,
+                box_fill(f"server-{index}-qlit{b_idx}", (bx_q, by_q, 2.7, bh), rgb("#C2DCFA", 0.94)),
+                {"op": "&&", "args": [has_ping, {"op": ">=", "args": [{"state": f"join.row{index}.quality"}, b_idx + 1]}]},
+            ))
         rows.append(row)
     doc.events["joinRowsReveal"] = []
-    newer = pager_row(doc, "join-newer", "#str_231425", doc.session("joinNewer"), 543, 0.25,
+    newer = pager_row(doc, "join-newer", "#str_231425", doc.session("joinNewer"), 539, 0.25,
                       {"op": ">", "args": [{"state": "join.first"}, 0]})
-    older = pager_row(doc, "join-older", "#str_231426", doc.session("joinOlder"), 543, 0.25,
+    older = pager_row(doc, "join-older", "#str_231426", doc.session("joinOlder"), 539, 0.25,
                       {"op": "<", "args": [{"op": "+", "args": [{"state": "join.first"}, MP_SERVER_ROWS]}, {"state": "join.count"}]})
     column_node = group("find-column", {"position": keyword("relative"), "display": keyword("flex"),
-                                       "flex-direction": keyword("column")}, [newer, *rows, older])
-    nodes.append(group("find-list", {**absolute(*place((5, 38, 543, 169))), "overflow": keyword("auto")}, [column_node]))
-    nodes.append(scrollbar(doc, "find_scroll", "find-list", place((548, 34, 16, 177)), "#str_20171", MP_SERVER_ROW_H))
-    # While the list is empty, the scan's notice says why.
-    nodes.append(shown_when(doc, group("find-notice", {**absolute(*place((60, 100, 440, 40))), **PASSIVE}, bound(doc, label(
-        "find-notice-text", PLACEHOLDER, (0, 0, 440, 40), BODY, 0.28, TEXT_VALUE, wrap=True, shadow=True), "join.notice")),
-        {"op": "==", "args": [{"state": "join.count"}, 0]}))
-    # Quick Refresh, Refresh All and the source.
-    doc.events["joinRefreshPick"] = [{"op": "action", "action": doc.session("soundClick")}, {"op": "action", "action": doc.session("joinRefresh")}]
-    doc.events["joinNewListPick"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("joinNewList")}]
-    nodes.append(button(doc, "find_refresh", "#str_20177", place((10, 209, 120, 24)), event="joinRefreshPick", scale=0.3))
-    nodes.append(button(doc, "find_refreshall", "#str_20178", place((135, 209, 120, 24)), event="joinNewListPick", scale=0.3))
-    nodes += label("find-source-title", "#str_20179", place((255, 209, 145, 24)), BODY, 0.28, TEXT_LABEL, align="right", shadow=True,
-                   ty=-2)
-    nodes.append(two_way_switch(doc, "find_source", place((406, 210, 140, 22)), "#str_20179", ("#str_20180", "#str_20181"),
-                                "join.lan", ("joinSourceInternet", "joinSourceLan")))
+                                        "flex-direction": keyword("column")}, [newer, *rows, older])
+    nodes.append(group("find-list", {**absolute(*place((8, 31, 539, 160))), "overflow": keyword("auto")}, [column_node]))
+    nodes.append(scrollbar(doc, "find_scroll", "find-list", place((548, 30, 14, 164)), "#str_20171", MP_SERVER_ROW_H))
 
-    # The tabs below: Selected Server, Filters and IP Connect, with scan status in the left bay.
-    bx, by = px + 9, py + 235
-    nodes.append(shown_when(doc, group("find-status", {**absolute(bx + 2, by + 1, 114, 18), **PASSIVE},
-                                       bound(doc, label("find-status-text", PLACEHOLDER, (0, 0, 114, 18), BODY, 0.23, TEXT_LIST,
-                                                        align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
-                                             "join.status")), {"op": "!=", "args": [{"state": "join.status"}, ""]}))
-    lower = (bx, by + 20, 553, 106)
+    # Empty-list notice + one-click Reset Filters button whenever filters hide all discovered servers.
+    search_act, search_clear = doc.session("joinSearch"), doc.session("joinSearchClear")
+    doc.events["joinResetFiltersPick"] = [
+        {"op": "action", "action": click},
+        {"op": "setState", "values": {"join.find": ""}},
+        {"op": "action", "action": search_clear},
+        {"op": "action", "action": "joinClearFilters"},
+    ]
+    nodes.append(shown_when(doc, group("find-notice", {**absolute(*place((60, 82, 440, 36))), **PASSIVE}, bound(doc, label(
+        "find-notice-text", PLACEHOLDER, (0, 0, 440, 36), BODY, 0.27, TEXT_VALUE, wrap=True, shadow=True), "join.notice")),
+        {"op": "==", "args": [{"state": "join.count"}, 0]}))
+    nodes.append(shown_when(
+        doc,
+        mp_icon_button(doc, "find_empty_reset", "#str_122856", place((216, 124, 138, 24)), "clear",
+                       label_key="#str_122856", event="joinResetFiltersPick", scale=0.25, tooltip="#str_122882", icon_size=10.0),
+        {"op": "&&", "args": [{"op": "==", "args": [{"state": "join.count"}, 0]}, {"op": ">", "args": [{"state": "join.listed"}, 0]}]},
+    ))
+
+    # Action bar: Quick Refresh, Refresh All, live server-count status pill, and icon Internet/LAN switch.
+    doc.events["joinRefreshPick"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("joinRefresh")}]
+    doc.events["joinNewListPick"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("joinNewList")}]
+    nodes.append(mp_icon_button(doc, "find_refresh", "#str_20177", place((7, 200, 118, 24)), "refresh",
+                                label_key="#str_20177", event="joinRefreshPick", scale=0.26, tooltip="#str_122870", icon_size=10.5))
+    nodes.append(mp_icon_button(doc, "find_refreshall", "#str_20178", place((131, 200, 114, 24)), "refresh_all",
+                                label_key="#str_20178", event="joinNewListPick", scale=0.26, tooltip="#str_122871", icon_size=10.5))
+    status_pill = group("find-status", {**absolute(*place((253, 202, 146, 20))), **PASSIVE}, [
+        box_fill("find-status-bg", (0, 0, 146, 20), [0.015, 0.028, 0.052, 0.72], border=rgb("#6F86A1", 0.48)),
+        vector("find-status-dot", {**absolute(8, 7, 6, 6), **PASSIVE}, [
+            svg("dot", ellipse_d(3, 3, 2.4, 2.4), fill=solid(rgb("#9AC0EB", 0.90))),
+        ]),
+        *bound(doc, label("find-status-text", PLACEHOLDER, (18, 0, 122, 20), BODY, 0.23, rgb("#CCDEFA", 0.92),
+                          align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "join.status"),
+    ])
+    nodes.append(shown_when(doc, status_pill, {"op": "!=", "args": [{"state": "join.status"}, ""]}))
+    nodes.append(two_way_switch(doc, "find_source", place((407, 201, 156, 22)), "#str_20179", ("#str_20180", "#str_20181"),
+                                "join.lan", ("joinSourceInternet", "joinSourceLan"),
+                                icons=("globe", "lan"), tooltip="#str_122872"))
+
+    # Lower tabbed inspector: Selected Server, Filters and IP Connect.
+    bx, by = px + 7, py + 229
+    lower = (bx, by + 20, 556, 113)
     doc.state["find.tab"] = {"type": "number", "initial": 0}
-    furniture, tabs = mp_top_tabs(doc, "find_lower", lower, (bx + 120, by, 433, 20), ["#str_20182", "#str_20192", "#str_20201"],
+    furniture, tabs = mp_top_tabs(doc, "find_lower", lower, (bx + 104, by, 452, 20), ["#str_20182", "#str_20192", "#str_20201"],
                                   "find.tab", [[], [], []])
     nodes += [*mp_page_shade("find-lower", lower), *furniture]
     chosen_server = {"op": ">=", "args": [{"state": "join.selected"}, 0]}
     doc.events["joinRequested"] = [{"op": "if", "condition": chosen_server, "then": [
         {"op": "action", "action": click}, {"op": "action", "action": "joinServer"}]}]
-
-    def join_button(ident: str, origin) -> dict:
-        return button(doc, ident, "#str_20190", (origin[0] + 315, origin[1] + 68, 120, 28), event="joinRequested", scale=0.33,
-                      enabled=chosen_server)
-    # Selected Server: its side tabs and their pages.
-    sx, sy = bx + 2, by + 20
-    doc.state["find.side"] = {"type": "number", "initial": 0}
-    side_furniture, side_tabs = mp_side_tabs(doc, "find", (sx, sy, 103, 106), [("#str_20183", []), ("#str_41121", []),
-                                                                               ("#str_20173", [])], "find.side", 0)
-    ox, oy = sx + 103, sy
-    info = lambda ident, state, box, scale=0.28, tint=MP_TEXT_VALUE: bound(doc, label(
-        ident, PLACEHOLDER, (ox + box[0], oy + box[1], box[2], box[3]), BODY, scale, tint, align="left", shadow=True,
-        overflow=keyword("hidden"), **ELLIPSIS), state)
-    shot = picture("find-shot", RETAINED_GENERIC_SHOT, {**absolute(ox + 4, oy + 8, 115, 92), **PASSIVE}, fit="cover")
-    doc.bind("find-shot", "image", {"state": "join.shot"})
+    doc.events["joinSpectateRequested"] = [{"op": "if", "condition": chosen_server, "then": [
+        {"op": "action", "action": click}, {"op": "action", "action": "joinSpectate"}]}]
     doc.events["joinFavoritePick"] = [{"op": "if", "condition": chosen_server, "then": [
         {"op": "action", "action": click}, {"op": "action", "action": doc.session("joinFavorite")}]}]
-    fav_add = shown_when(doc, button(doc, "find_fav_add", "#str_122447", (ox + 315, oy + 36, 120, 24),
-                                     event="joinFavoritePick", scale=0.29, enabled=chosen_server),
+
+    def spectate_button(ident: str, origin) -> dict:
+        return mp_icon_button(doc, ident, "#str_122850", (origin[0] + 324, origin[1] + 41, 118, 24), "eye",
+                              label_key="#str_122850", event="joinSpectateRequested", scale=0.26,
+                              enabled=chosen_server, tooltip="#str_122874", icon_size=11.0)
+
+    def join_button(ident: str, origin) -> dict:
+        return mp_icon_button(doc, ident, "#str_20190", (origin[0] + 324, origin[1] + 73, 118, 28), "connect",
+                              label_key="#str_20190", event="joinRequested", scale=0.30,
+                              enabled=chosen_server, tooltip="#str_122875", icon_size=11.0)
+
+    # Selected Server: side tabs (Summary, Details, Players).
+    sx, sy = bx + 2, by + 20
+    doc.state["find.side"] = {"type": "number", "initial": 0}
+    side_furniture, side_tabs = mp_side_tabs(doc, "find", (sx, sy, 102, 113), [("#str_20183", []), ("#str_41121", []),
+                                                                               ("#str_20173", [])], "find.side", 0)
+    ox, oy = sx + 102, sy
+    info = lambda ident, state, box, scale=0.27, tint=MP_TEXT_VALUE: bound(doc, label(
+        ident, PLACEHOLDER, (ox + box[0], oy + box[1], box[2], box[3]), BODY, scale, tint, align="left", centre=True,
+        shadow=True, overflow=keyword("hidden"), **ELLIPSIS), state)
+
+    fav_add = shown_when(doc, mp_icon_button(doc, "find_fav_add", "#str_122447", (ox + 324, oy + 10, 118, 24), "star_outline",
+                                             label_key="#str_122447", event="joinFavoritePick", scale=0.26,
+                                             enabled=chosen_server, tooltip="#str_122873", icon_size=10.5),
                          {"op": "!", "args": [{"state": "join.favorite"}]})
-    fav_rem = shown_when(doc, button(doc, "find_fav_rem", "#str_122448", (ox + 315, oy + 36, 120, 24),
-                                     event="joinFavoritePick", scale=0.29, enabled=chosen_server),
+    fav_rem = shown_when(doc, mp_icon_button(doc, "find_fav_rem", "#str_122448", (ox + 324, oy + 10, 118, 24), "star",
+                                             label_key="#str_122448", event="joinFavoritePick", scale=0.26,
+                                             enabled=chosen_server, tooltip="#str_122873", icon_size=10.5),
                          {"state": "join.favorite"})
-    summary = [
-        shown_when(doc, group("find-none", {**absolute(ox + 4, oy + 8, 115, 92), **PASSIVE},
-                               label("find-none-text", "#str_20184", (0, 6, 115, 80), BODY, 0.33, TEXT_LABEL, wrap=True, shadow=True)),
-                   {"op": "!", "args": [chosen_server]}),
-        shown_when(doc, shot, chosen_server),
-        picture_frame("find-shot-frame", (ox + 4, oy + 8, 115, 92)),
-        *info("find-sel-name", "join.sel.name", (120, 8, 190, 22), 0.33, TEXT_LABEL),
-        *info("find-sel-map", "join.sel.map", (120, 33, 190, 18)),
-        *info("find-sel-type", "join.sel.type", (120, 48, 190, 18)),
-        *info("find-sel-players", "join.sel.players", (120, 63, 190, 18)),
-        fav_add, fav_rem,
-        join_button("find_join0", (ox, oy)),
+
+    summary_vp = prey_arena_viewport(doc, "find-shot-vp", (ox + 8, oy + 10, 126, 92), "join.shot",
+                                     lobe=10.0, sweep=6.5, show_when=chosen_server, rivets=False)
+    summary_empty = shown_when(doc, group("find-none", {**absolute(ox + 8, oy + 10, 126, 92), **PASSIVE}, [
+        prey_steel_panel("find-none-panel", (0, 0, 126, 92), lobe=10.0, sweep=6.5, fill_alpha=0.58, rivets=False),
+        *label("find-none-text", "#str_20184", (8, 12, 110, 68), BODY, 0.28, TEXT_LABEL, align="center", wrap=True, shadow=True),
+    ]), {"op": "!", "args": [chosen_server]})
+    summary_meta = shown_when(doc, group("find-sum-meta", {**FULL, **PASSIVE}, [
+        *info("find-sel-name", "join.sel.name", (142, 10, 174, 22), 0.30, TEXT_HOVER),
+        prey_hook_hairline("find-sum-sep", (ox + 142, oy + 34, 170, 5), tint=rgb("#9AB1CA", 0.45), ring_r=1.3),
+        mp_icon("find-sum-ic-map", "map", (ox + 143, oy + 44.5, 10, 10), rgb("#9AB4D2", 0.88)),
+        *info("find-sel-map", "join.sel.map", (157, 41, 158, 17), 0.26),
+        mp_icon("find-sum-ic-type", "rules", (ox + 143, oy + 63.5, 10, 10), rgb("#9AB4D2", 0.88)),
+        *info("find-sel-type", "join.sel.type", (157, 60, 158, 17), 0.26),
+        mp_icon("find-sum-ic-plr", "users", (ox + 143, oy + 82.5, 10, 10), rgb("#9AB4D2", 0.88)),
+        *info("find-sel-players", "join.sel.players", (157, 79, 158, 17), 0.26),
+    ]), chosen_server)
+    summary = [summary_empty, summary_vp, summary_meta, fav_add, fav_rem,
+               spectate_button("find_spec0", (ox, oy)), join_button("find_join0", (ox, oy))]
+
+    details = [
+        *info("find-det-name", "join.sel.name", (10, 7, 304, 20), 0.29, TEXT_HOVER),
+        prey_hook_hairline("find-det-sep", (ox + 10, oy + 27, 302, 5), tint=rgb("#9AB1CA", 0.45), ring_r=1.3),
     ]
-    details = [*info("find-det-name", "join.sel.name", (10, 3, 428, 18), 0.3, TEXT_LABEL)]
-    for at, (key, state) in enumerate((("#str_20185", "join.sel.address"), ("#str_20186", "join.sel.map"),
-                                       ("#str_20187", "join.sel.type"), ("#str_20188", "join.sel.password"),
-                                       ("#str_20191", "join.sel.players"))):
-        details += label(f"find-det{at}-title", key, (ox + 10, oy + 20 + 15 * at, 115, 15), BODY, 0.25, TEXT_LABEL, align="left",
-                         shadow=True)
-        details += info(f"find-det{at}", state, (125, 20 + 15 * at, 180, 15), 0.25)
-    details.append(join_button("find_join1", (ox, oy)))
-    # Players: the stock's two boxes of four, the first half of the names
-    # down the leading box and the rest down the other. A server of more
-    # than eight (openPR06's take 32) lengthens both columns, which scroll
-    # together inside the boxes. The session publishes the names a pair a
-    # row (join.sel.player<2 row + column>) and the rows in use.
-    players = [box_fill("find-players-a", (ox + 20, oy + 15, 140, 80), [0, 0, 0, 0.3], border=SEPARATOR),
-               box_fill("find-players-b", (ox + 159, oy + 15, 140, 80), [0, 0, 0, 0.3], border=SEPARATOR)]
+    for at, (icon_k, key, state) in enumerate((
+            ("globe", "#str_122862", "join.sel.address"),
+            ("map", "#str_122861", "join.sel.map"),
+            ("rules", "#str_20149", "join.sel.type"),
+            ("lock", "#str_122863", "join.sel.password"),
+            ("users", "#str_20173", "join.sel.players"))):
+        ry = oy + 33 + 14.5 * at
+        details.append(mp_icon(f"find-det{at}-ic", icon_k, (ox + 11, ry + 2.5, 9.5, 9.5), rgb("#9AB4D2", 0.82)))
+        details += label(f"find-det{at}-title", key, (ox + 24, ry, 86, 14), BODY, 0.24, TEXT_LABEL, align="left", centre=True, shadow=True)
+        details += info(f"find-det{at}", state, (112, ry - oy, 202, 14), 0.24)
+    details += [spectate_button("find_spec1", (ox, oy)), join_button("find_join1", (ox, oy))]
+
+    # Players: unified modernized 2-column player roster + sleek scrollbar.
+    players = [
+        modern_list_frame("find-players-frame", (ox + 10, oy + 10, 304, 92)),
+        box_fill("find-players-div", (ox + 154, oy + 16, 0.8, 80), rgb("#8CA6C6", 0.22)),
+    ]
     pairs = []
     for row_index in range(MP_PLAYER_ROWS):
         cells = []
         for column in range(2):
             index = 2 * row_index + column
-            # the trailing column stops short of the scroll bar
-            cells += bound(doc, label(f"find-player{index}", PLACEHOLDER, (4 + 139 * column, 0, 116 if column else 130, 14), BODY,
-                                      0.25, MP_TEXT_VALUE, align="left", shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+            cells += bound(doc, label(f"find-player{index}", PLACEHOLDER, (6 + 144 * column, 0, 126 if column else 134, 18), BODY,
+                                      0.25, MP_TEXT_VALUE, align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
                            f"join.sel.player{index}")
         pair = group(f"find-players-row{row_index}", {"position": keyword("relative"), "display": keyword("none"),
-                                                      "width": ul(277), "height": ul(15), "flex-shrink": number(0), **PASSIVE}, cells)
+                                                      "width": ul(280), "height": ul(19), "flex-shrink": number(0), **PASSIVE}, [
+            box_fill(f"find-players-rule{row_index}", (4, 18.5, 272, 0.5), rgb("#8CA6C6", 0.10)),
+            *cells,
+        ])
         doc.bind(pair["id"], "display", {"op": "select", "args": [{"op": "<", "args": [row_index, {"state": "join.sel.rows"}]},
                                                                   "block", "none"]})
         pairs.append(pair)
-    players.append(group("find-players-list", {**absolute(ox + 21, oy + 25, 277, 60), "overflow": keyword("auto")}, [
+    players.append(group("find-players-list", {**absolute(ox + 14, oy + 18, 280, 76), "overflow": keyword("auto")}, [
         group("find-players-column", {"position": keyword("relative"), "display": keyword("flex"),
                                       "flex-direction": keyword("column")}, pairs)]))
-    players.append(shown_when(doc, scrollbar(doc, "find_players_scroll", "find-players-list", (ox + 284, oy + 16, 14, 78), "#str_20173",
-                                             15, caps=False), {"op": ">", "args": [{"state": "join.sel.rows"}, 4]}))
-    players += label("find-players-title", "#str_20191", (ox + 310, oy + 15, 130, 25), BODY, 0.3, TEXT_LABEL, shadow=True)
-    players += info("find-players-limit", "join.sel.players", (340, 40, 70, 20), 0.3)
-    players.append(join_button("find_join2", (ox, oy)))
+    players.append(shown_when(doc, scrollbar(doc, "find_players_scroll", "find-players-list", (ox + 297, oy + 14, 14, 84), "#str_20173",
+                                             19, caps=False), {"op": ">", "args": [{"state": "join.sel.rows"}, 4]}))
+    players += [
+        box_fill("find-plr-badge", (ox + 324, oy + 10, 118, 24), [0.015, 0.028, 0.052, 0.72], border=rgb("#6F86A1", 0.50)),
+        mp_icon("find-plr-ic", "users", (ox + 332, oy + 16.5, 11, 11), rgb("#9AB4D2", 0.88)),
+        *label("find-players-title", "#str_20173", (ox + 346, oy + 10, 52, 24), BODY, 0.25, TEXT_LABEL, align="left", centre=True, shadow=True),
+        *bound(doc, label("find-players-limit", PLACEHOLDER, (ox + 394, oy + 10, 40, 24), BODY, 0.26, TEXT_HOVER, align="right", centre=True,
+                          shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "join.sel.players"),
+        spectate_button("find_spec2", (ox, oy)),
+        join_button("find_join2", (ox, oy)),
+    ]
     side_pages = [shown_when(doc, layer(f"find-side{index}", page),
                              {"op": "==", "args": [{"state": "find.side"}, index]})
                   for index, page in enumerate((summary, details, players))]
     selected_tab = [*side_furniture, *side_pages, *side_tabs]
-    # Filters: the stock filter dropdowns on the left and Player Search on the right.
-    fx, fy = bx + 5, by + 20
-    filters = []
-    for at, (cvar, key, options, values) in enumerate((
-            ("gui_filter_gameType", "#str_20193", "#str_20194", ["0", "1", "2"]),
-            ("gui_filter_password", "#str_20163", "#str_20195", ["0", "1", "2"]),
-            # Hide both hides full and empty servers, as the browser reads the CVar.
-            ("gui_filter_players", "#str_20196", "#str_20197", ["0", "1", "3"]),
-            ("gui_filter_idle", "#str_20198", "#str_20199", ["0", "1"]))):
-        row = mp_row((0, 23 * at, 268, 21), key, (8, 0, 126, 21), (136, 0, 124, 21), cvar, choices=options, values=values,
-                     scale=0.27)
-        row["centre"] = True
-        filters.append(setting_row(doc, f"opt_{cvar.lower()}", row, (fx + 6, fy + 8)))
+
+    # Filters: 1-click segmented bars + slide switch on left; unified recessed Player Search + Reset on right.
+    fx, fy = bx + 8, by + 20
+    filters = [
+        mp_segmented_row(doc, "opt_gui_filter_gametype", (fx, fy + 8, 308, 22), "#str_20149", "gui_filter_gameType",
+                         [("#str_122774", 0), ("#str_122777", 1), ("#str_122778", 2)],
+                         track_rect=(84, 2.5, 213, 17), label_rect=(8, 0, 72, 22), scale=0.22, label_scale=0.25,
+                         tooltip="#str_122876", check_enabled=False),
+        mp_segmented_row(doc, "opt_gui_filter_password", (fx, fy + 33, 308, 22), "#str_122863", "gui_filter_password",
+                         [("#str_122774", 0), ("#str_122851", 1), ("#str_122803", 2)],
+                         track_rect=(84, 2.5, 213, 17), label_rect=(8, 0, 72, 22), scale=0.22, label_scale=0.25,
+                         tooltip="#str_122877", check_enabled=False),
+        mp_segmented_row(doc, "opt_gui_filter_players", (fx, fy + 58, 308, 22), "#str_20173", "gui_filter_players",
+                         [("#str_122774", 0), ("#str_122852", 1), ("#str_122853", 2), ("#str_122854", 3)],
+                         track_rect=(84, 2.5, 212, 17), label_rect=(8, 0, 72, 22), scale=0.20, label_scale=0.25,
+                         tooltip="#str_122878", check_enabled=False),
+        mp_toggle_row(doc, "opt_gui_filter_idle", (fx, fy + 83, 308, 22), "#str_122855", "gui_filter_idle",
+                      scale=0.25, compact=True, tooltip="#str_122879", check_enabled=False),
+    ]
     doc.actions["enter.join.find"] = {"input": "string", "operation": "ui.state.set",
                                       "arguments": {"key": "join.find", "value": {"input": "value"}, "event": "joinFindEntered"}}
-    search_act, search_clear = doc.session("joinSearch"), doc.session("joinSearchClear")
     doc.events["joinFindEntered"] = [{"op": "action", "action": click}, {"op": "action", "action": search_act}]
     doc.events["joinSearchPick"] = [{"op": "if", "condition": {"state": "ui.numberDraftsPending"},
                                      "then": [{"op": "action", "action": "editAddress"}],
@@ -5663,19 +5996,25 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     doc.events["joinSearchClearPick"] = [{"op": "action", "action": click},
                                          {"op": "setState", "values": {"join.find": ""}},
                                          {"op": "action", "action": search_clear}]
-    search_field = name_field(doc, (fx + 286, fy + 31, 246, 20), ident="find-search", state="join.find",
-                              action="enter.join.find", key="#str_122444", max_bytes=64, tint=TEXT_HOVER, scale=0.28, wash=False)
+    sx_f = fx + 318
+    search_field = name_field(doc, (sx_f + 19, fy + 31, 179, 22), ident="find-search", state="join.find",
+                              action="enter.join.find", key="#str_122444", max_bytes=64, tint=TEXT_HOVER, scale=0.26,
+                              wash=False, allow_empty=True, placeholder="#str_122857", tooltip="#str_122880", pad_x=4.0)
     filters += [
-        *label("find-search-label", "#str_122444", (fx + 284, fy + 8, 250, 18), BODY, 0.28, TEXT_LABEL, align="left", shadow=True),
-        box_fill("find-search-box", (fx + 284, fy + 29, 250, 24), [0, 0, 0, 0.55]),
-        picture_frame("find-search-frame", (fx + 284, fy + 29, 250, 24)),
+        *label("find-search-label", "#str_122444", (sx_f + 2, fy + 8, 218, 18), BODY, 0.26, TEXT_LABEL, align="left", centre=True, shadow=True),
+        box_fill("find-search-box", (sx_f, fy + 30, 222, 24), [0.015, 0.028, 0.052, 0.80], border=rgb("#6F86A1", 0.68)),
+        mp_icon("find-search-ic", "search", (sx_f + 6, fy + 36.5, 11, 11), rgb("#9AB4D2", 0.82)),
         search_field,
-        button(doc, "find_search_go", "#str_122445", (fx + 284, fy + 62, 118, 24), event="joinSearchPick", scale=0.29),
-        button(doc, "find_search_clear", "#str_122446", (fx + 416, fy + 62, 118, 24), event="joinSearchClearPick", scale=0.29),
+        mp_icon_button(doc, "find_search_clear", "#str_122446", (sx_f + 201, fy + 32.5, 19, 19), "close",
+                       event="joinSearchClearPick", enabled={"op": "!=", "args": [{"state": "join.find"}, ""]},
+                       tooltip="#str_122881", icon_size=8.5, flat_chip=True),
+        mp_icon_button(doc, "find_search_go", "#str_122445", (sx_f, fy + 66, 106, 26), "search",
+                       label_key="#str_122445", event="joinSearchPick", scale=0.26, tooltip="#str_122880", icon_size=10.0),
+        mp_icon_button(doc, "find_filters_reset", "#str_122856", (sx_f + 112, fy + 66, 110, 26), "clear",
+                       label_key="#str_122856", event="joinResetFiltersPick", scale=0.25, tooltip="#str_122882", icon_size=10.0),
     ]
-    # IP Connect: the address, typed, and Connect to IP; a refusal says why
-    # in place of the instructions.
-    doc.state["ui.numberDraftsPending"] = {"type": "boolean", "initial": False}
+
+    # IP Connect: wide modernized recessed address box + direct Connect button (full OSK/VR/mobile support).
     doc.actions["enter.join.address"] = {"input": "string", "operation": "ui.state.set",
                                          "arguments": {"key": "join.address", "value": {"input": "value"}, "event": "joinAddressEntered"}}
     doc.actions["editAddress"] = {"operation": "ui.numberDrafts.commit", "arguments": {}}
@@ -5685,20 +6024,23 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
                                       "then": [{"op": "action", "action": "editAddress"}],
                                       "else": [{"op": "action", "action": click}, {"op": "action", "action": connect}]}]
     error = {"op": "!=", "args": [{"state": "join.addressError"}, ""]}
-    address = name_field(doc, (fx + 202, fy + 72, 146, 20), ident="find-address", state="join.address", action="enter.join.address",
-                         key="#str_20201", max_bytes=99, tint=TEXT_HOVER, scale=0.3, wash=False)
+    address = name_field(doc, (fx + 22, fy + 40, 358, 28), ident="find-address", state="join.address", action="enter.join.address",
+                         key="#str_20201", max_bytes=99, tint=TEXT_HOVER, scale=0.29, placeholder="#str_122859",
+                         tooltip="#str_122883", pad_x=7.0)
     connect_tab = [
-        shown_when(doc, group("find-ip-help", {**absolute(fx + 100, fy + 10, 350, 50), **PASSIVE},
-                              label("find-ip-help-text", "#str_20202", (0, 0, 350, 50), BODY, 0.28, TEXT_LABEL, wrap=True, shadow=True)),
-                   {"op": "!", "args": [error]}),
-        shown_when(doc, group("find-ip-error", {**absolute(fx + 60, fy + 10, 430, 50), **PASSIVE}, bound(doc, label(
-            "find-ip-error-text", PLACEHOLDER, (0, 0, 430, 50), BODY, 0.26, TEXT_LABEL, wrap=True, shadow=True), "join.addressError")),
-            error),
-        box_fill("find-ip-box", (fx + 200, fy + 70, 150, 25), [0, 0, 0, 0.4]),
-        box_fill("find-ip-field", (fx + 202, fy + 72, 146, 20), [0, 0, 0, 0.6]),
+        shown_when(doc, group("find-ip-help", {**absolute(fx + 22, fy + 14, 496, 20), **PASSIVE}, [
+            mp_icon("find-ip-ic", "globe", (0, 4.5, 11, 11), rgb("#9AB4D2", 0.88)),
+            *label("find-ip-help-text", "#str_122858", (16, 0, 220, 20), BODY, 0.28, TEXT_LABEL, align="left", centre=True, shadow=True),
+        ]), {"op": "!", "args": [error]}),
+        shown_when(doc, group("find-ip-error", {**absolute(fx + 22, fy + 12, 496, 24), **PASSIVE}, bound(doc, label(
+            "find-ip-error-text", PLACEHOLDER, (0, 0, 496, 24), BODY, 0.25, rgb("#FFD0D0", 0.96), align="left",
+            centre=True, wrap=True, shadow=True), "join.addressError")), error),
         address,
-        button(doc, "find_ip_connect", "#str_20203", (fx + 415, fy + 68, 120, 28), event="joinConnectPick", scale=0.33,
-               enabled={"op": "||", "args": [{"op": "!=", "args": [{"state": "join.address"}, ""]}, {"state": "ui.numberDraftsPending"}]}),
+        mp_icon_button(doc, "find_ip_connect", "#str_122860", (fx + 390, fy + 40, 128, 28), "connect",
+                       label_key="#str_122860", event="joinConnectPick", scale=0.30, tooltip="#str_122884", icon_size=11.0,
+                       enabled={"op": "||", "args": [{"op": "!=", "args": [{"state": "join.address"}, ""]}, {"state": "ui.numberDraftsPending"}]}),
+        *label("find-ip-hint", "#str_122883", (fx + 24, fy + 75, 492, 18), BODY, 0.22, rgb("#9AB1CA", 0.72),
+               align="left", centre=True, shadow=True),
     ]
     for index, page in enumerate((selected_tab, filters, connect_tab)):
         nodes.append(shown_when(doc, layer(f"find-lower{index}", page),
@@ -5755,14 +6097,33 @@ def multiprey_document() -> dict:
                    "then": [{"op": "call", "event": "book_tab2Pick"}],
                    "else": [{"op": "call", "event": "book_tab0Pick"}]}]},
     ]
-    def _create_side_step(step: int) -> list:
-        prog = [{"op": "call", "event": f"create_side{(3 + step) % 4}Pick"}]
+    def _section_step(step: int) -> list:
+        create_prog = [{"op": "call", "event": f"create_side{(3 + step) % 4}Pick"}]
         for idx in reversed(range(3)):
-            prog = [{"op": "if", "condition": {"op": "==", "args": [{"state": "create.side"}, idx]},
-                     "then": [{"op": "call", "event": f"create_side{(idx + step) % 4}Pick"}], "else": prog}]
-        return [{"op": "if", "condition": {"op": "==", "args": [{"state": "tab.top"}, 1]}, "then": prog}]
-    doc.events["onSectionPrevious"] = _create_side_step(-1)
-    doc.events["onSectionNext"] = _create_side_step(1)
+            create_prog = [{"op": "if", "condition": {"op": "==", "args": [{"state": "create.side"}, idx]},
+                            "then": [{"op": "call", "event": f"create_side{(idx + step) % 4}Pick"}], "else": create_prog}]
+        find_prog = [{"op": "call", "event": f"find_lower_tab{(2 + step) % 3}Pick"}]
+        for idx in reversed(range(2)):
+            find_prog = [{"op": "if", "condition": {"op": "==", "args": [{"state": "find.tab"}, idx]},
+                          "then": [{"op": "call", "event": f"find_lower_tab{(idx + step) % 3}Pick"}], "else": find_prog}]
+        return [
+            {"op": "if", "condition": {"op": "==", "args": [{"state": "tab.top"}, 1]},
+             "then": create_prog,
+             "else": [{"op": "if", "condition": {"op": "==", "args": [{"state": "tab.top"}, 2]}, "then": find_prog}]},
+        ]
+    doc.events["onSectionPrevious"] = _section_step(-1)
+    doc.events["onSectionNext"] = _section_step(1)
+    # Controller face shortcuts on Find Servers: West (X) toggles Favorite (or Quick Refresh), North (Y) cycles sort.
+    doc.events["onSecondary"] = [
+        {"op": "if", "condition": {"op": "==", "args": [{"state": "tab.top"}, 2]},
+         "then": [{"op": "if", "condition": {"op": ">=", "args": [{"state": "join.selected"}, 0]},
+                   "then": [{"op": "call", "event": "joinFavoritePick"}],
+                   "else": [{"op": "call", "event": "joinRefreshPick"}]}]},
+    ]
+    doc.events["onTertiary"] = [
+        {"op": "if", "condition": {"op": "==", "args": [{"state": "tab.top"}, 2]},
+         "then": [{"op": "action", "action": doc.session("soundTick")}, {"op": "action", "action": "joinSortNext"}]},
+    ]
     result = page_document(doc, page, [*mp_cycle_modals(doc), tooltip_card(doc)])
     result["tooltip"] = {"state": TIP_STATE, "card": TIP_CARD, "enter": TIP_ENTER, "leave": TIP_LEAVE}
     return result
@@ -5849,7 +6210,7 @@ def card_document() -> dict:
     # The tab pages.
     pages = []
     # Chat: the newest lines, the say mode and the line being typed.
-    chat = [box_fill("chat-wash", book((10, 20, 480, 170)), [0, 0, 0, 0.5]), picture_frame("chat-frame", book((10, 20, 480, 170)))]
+    chat = [modern_list_frame("chat-frame", book((10, 20, 480, 170)))]
     for index in range(CARD_CHAT_LINES):
         doc.state[f"mp.chat{index}"] = {"type": "string", "initial": ""}
         chat += bound(doc, label(f"chat-line{index}", PLACEHOLDER, book((14, 24 + 13.5 * index, 472, 13.5)), BODY, 0.25, TEXT_LABEL,
@@ -5869,9 +6230,8 @@ def card_document() -> dict:
     doc.actions["enter.mp.chat.text"] = {"input": "string", "operation": "ui.state.set",
                                          "arguments": {"key": "mp.chat.text", "value": {"input": "value"}, "event": "chatEntered"}}
     doc.events["chatEntered"] = [{"op": "action", "action": "mpPreyChat"}]
-    chat += [box_fill("chat-field-box", book((100, 200, 390, 20)), [0, 0, 0, 0.5], border=PICTURE_FRAME),
-             name_field(doc, book((100, 200, 390, 20)), ident="chat-field", state="mp.chat.text", action="enter.mp.chat.text",
-                        key="#str_20249", max_bytes=80, wash=False, tint=TEXT_LABEL, scale=0.25)]
+    chat += [name_field(doc, book((100, 200, 390, 20)), ident="chat-field", state="mp.chat.text", action="enter.mp.chat.text",
+                        key="#str_20249", max_bytes=80, tint=TEXT_LABEL, scale=0.25)]
     pages.append((chat, "chat-field"))
 
     # Player: the model, its portraits on two pages, weapon switch, team and name.
@@ -6081,9 +6441,9 @@ def card_document() -> dict:
             column_node = group("call5-column", {"position": keyword("relative"), "display": keyword("flex"),
                                                  "flex-direction": keyword("column")}, rows)
             queue_ok = {"op": "&&", "args": [{"state": "mp.rot.queue_open"}, {"op": ">=", "args": [{"state": "mp.map.selected"}, 0]}]}
-            content += [box_fill("call5-wash", page_at((18, 34, 146, 178)), [0, 0, 0, 0.5]), picture_frame("call5-frame", page_at((18, 34, 146, 178))),
+            content += [modern_list_frame("call5-frame", page_at((18, 34, 146, 178))),
                         group("call5-list", {**absolute(*page_at((20, 37, 126, 172))), "overflow": keyword("auto")}, [column_node]),
-                        scrollbar(doc, "call5_scroll", "call5-list", page_at((147, 35, 16, 176)), "#str_20590", 15),
+                        scrollbar(doc, "call5_scroll", "call5-list", page_at((147, 36, 15, 174)), "#str_20590", 15),
                         *label("call5-none", "#str_20589", page_at((174, 16, 220, 156)), BODY, 0.33, TEXT_LABEL, shadow=True)]
             call5_vp = prey_arena_viewport(doc, "call5-shot-vp", page_at((174, 16, 220, 156)), "current_levelshot",
                                            lobe=14.0, sweep=8.5,

@@ -2041,8 +2041,7 @@ and 4.5x at 720p, so their material keeps mipmaps where every other retained
 image samples one level, and the rasteriser gives each transparent texel the
 colour of the drawn texels beside it, since the engine filters and shrinks
 straight alpha and a black one would darken the edge. The others (`tabedge`, `tabstrip` and their active
-forms, `scrollbarv`, `scrollbar_thumb`, the lock icon) are drawn as the stock
-draws them. A 3-slice draws its
+forms) are drawn as the stock draws them. A 3-slice draws its
 start piece, stretches its middle and mirrors the start piece for a missing
 end (`DrawRetailSegments`); a frame mirrors one corner into four and
 stretches its strips between them (`DrawRetailSuperWindowFrame`). A mirrored
@@ -2052,12 +2051,18 @@ same pixel. The traces keep one colour at every alpha, as the stock art
 does, and where the stock pieces disagree they agree: `tabhstrip` is filled
 at the alpha of `tabtop` and `tabbottom` (0.40, where the stock strip has
 0.46), so an idle side tab is one surface, and the corners of the setting
-rows and buttons carry their strip's rims to the joint. Vectors remain only
-where the stock has no texture: focus
-outlines, the choice and tile lists, pager arrows and dots, the two-way
-switch, prompts and their key glyphs, list selection bands, field wells and
-separators. The other bitmaps are pictures, not furniture: Tommy's three New
-Game portraits, the save previews and the map shots.
+rows and buttons carry their strip's rims to the joint. Vectors remain where
+the stock has no crisp texture or where modern precision improves readability:
+focus outlines, modernized steel-glass list frames (translucent glass body,
+0.9 u steel border, top rim and corner instrument ticks) with hairline row
+dividers and luminous leading-rail selection bands, capsule vector scroll bars
+(14–16 u touch/VR hit target with a recessed capsule trough, steel end ticks
+and a cylindrical metallic pill thumb with a 3-line grip), recessed steel-glass
+text and number wells with built-in subtle placeholders, choice and tile lists,
+pager arrows and dots, the two-way switch, segmented controls, prompts and
+their key glyphs, and server-browser status icons (star, lock, dedicated,
+4-bar ping quality). The other bitmaps are pictures, not furniture: Tommy's
+three New Game portraits, the save previews and the map shots.
 
 - **Canvas.** 720 dp spans the view's height; the stock 4:3 canvas is the
   central 960 dp (1 u = 1.5 dp), so the navigation stays in the leading half
@@ -2445,26 +2450,29 @@ remastered-HUD settings, which no Prey HUD document reads yet, and HRTF
     walks or runs and Z zooms.
 - **Choices.** The value shows the current option, named from its language
   list. Left and Right cycle it, as a click cycles the stock control; Accept
-  or a click unfolds a list across the row, black with the `prey.separator`
-  outline, 18 u a row, with each option under the value.
+  or a click unfolds a modernized steel-glass popup across the row (dark
+  translucent navy-black with a 0.9 u steel-blue border, top highlight rim,
+  18 u rows with hairline dividers and a rounded pill scrollbar thumb), with
+  each option under the value.
 - **Settings change at once**, as the stock controls' do, through the
   engine's list of settings a page may change (`FindPlayerSetting`), which
   bounds each one to the values its row offers. The generator refuses to
   write the page while a row names a setting the list does not hold, or one
   no Reset Defaults box resets.
-- **Tooltips.** A row whose setting needs more than its label (the tree's
-  `tip`) explains itself in a tooltip; the stock page has none. The card is
-  the choice list's body, black at 0.96 inside a 1 u `prey.separator`
-  outline, sized to its text and wrapping at 214 u, about a column's width,
-  with 6 u of padding at the sides and 4 u above and 5 u below. The text is
-  the rows' body face at 0.28 in `prey.text.label`, ranged left. The runtime
-  shows it once the pointer has rested 300 ms on the row, or the focus 500
-  ms, and places it beside the pointer or under the focused row. It fades
-  in over the stock 150 ms hover transition and does not move: only the
-  navigation moves on hover (section 7). It never shows under a finger or
-  over an open list, any press or key hides it until the next row, and
-  `ui_tooltips 0` turns tooltips off. Soft Particles and Original Game
-  Sound name one.
+- **Tooltips.** Controls whose setting or icon benefits from extra context
+  (Options rows and MultiPrey icon buttons, switches and filters) explain
+  themselves in a compact tooltip card; the stock pages have none. The card is
+  translucent navy-black (`[0.016, 0.026, 0.046, 0.94]`) inside a 0.85 u
+  steel-blue border (`#99B2D0`), sized to its text and wrapping at 186 u with
+  5 u horizontal and 3 u vertical padding. The text is the body face scaled
+  slightly down at 0.23 in `prey.text.label`, ranged left (and scaled upward
+  by `ui_retainedVRTextScale` in VR). The runtime shows it once the pointer
+  has rested 300 ms on the control, focus 500 ms, or a touch long-press 500 ms,
+  placing it beside the pointer or under the focused control. It fades in over
+  the stock 150 ms hover transition and does not move: only the navigation
+  moves on hover (section 7). It never shows over an open list, any press or
+  key hides it until the next control, and `ui_tooltips 0` turns tooltips off.
+  Soft Particles, Original Game Sound and Find Servers' controls name one.
 - **Video.** Four side tabs (Display, Quality, Post FX, Advanced FX), 82.5 u
   tall each:
   - *Lists the session builds.* Video Resolution, Monitor, Refresh Rate and
@@ -2722,39 +2730,70 @@ the 570x370 u tab page as Options' do.
     (`MP_PLAYER_MAXFRAGS`). `Server Type` and `Dedicated` bind
     `net_menulanserver` and `net_serverMenuDedicated`, which the stock page
     now binds too: it kept them in GUI keys nothing read.
-- **Find Servers.** The server list with its column headings (each sorts its
-  column; the lock column, which leads, sorts by password, and Server takes
-  the 228 u the stock game and PunkBuster icon columns left), the passworded
-  servers' lock, Quick Refresh, Refresh All and the source switch: a
-  140x22 u capsule track (black at 0.6 under a `#CCDEFA` edge at 0.65) with
-  Internet and LAN on it, the chosen one white on a thumb in
-  `prey.radio.active` and the other in `prey.text.tab`. A press anywhere on
-  it, or Accept, takes the other source and scans it; the thumb glides
-  across in 140 ms (at once under reduced motion), the pointer or focus
-  brightens the track and focus adds the `prey.rail` outline. While the list is empty the scan's notice stands in it. Under it the
-  Selected Server tab (Summary with the map's picture, Details with the
-  address, map, game type, password and players, and Players with every
-  name: the first half down the stock's leading box of four and the rest
-  down the other, as the stock's eight were; past eight both columns
-  lengthen and scroll together by whole 15 u rows inside the boxes, with a
-  scroll bar at the trailing box's edge), the Filters tab with the stock filters as plated rows
-  (400x21 u on a 23 u pitch, at 0.29), which the list follows as each
-  changes (`idSessionLocal::UpdateRetainedJoinGame`), and IP Connect with its
-  field and Connect to IP; a refused address says why in place of the
-  instructions. A row chooses its server, and Accept on the chosen one, or
-  Join Game, joins it. The verbs are the Join Game page's
-  (`HandleRetainedJoinGameRequest`); a join that fails returns to the title.
+- **Find Servers.** A modernized steel-glass server table (`modern_list_frame`
+  with slate-gradient sortable column headings and translucent steel column
+  dividers; the star/lock columns lead and sort by favorite/password, while
+  Server takes the width left by removing the retired game and PunkBuster
+  columns). Each row displays crisp vector favorite-star, lock and dedicated
+  server icons, a live 4-bar ascending ping quality meter beside the numeric
+  ping (`join.row{i}.quality`), and fits ten exact 16 u rows cleanly inside its
+  viewport beside the modernized capsule scroll bar. While scanning
+  (`join.scanning`), a 20-segment Prey progress rule sweeps along the header
+  foot (`join.progress`). While empty, the scan's notice stands in the table,
+  offering a 1-click `Reset Filters` button whenever servers were listed but
+  filtered out (`join.count == 0 && join.listed > 0`).
+  - *Action bar.* Drops static prose in favour of compact icon buttons (`Quick
+    Refresh`, `Refresh All`), a recessed live `• N Servers` status pill, and a
+    158x22 u capsule `two_way_switch` with globe and LAN node icons for
+    `Internet | LAN` (140 ms thumb glide, instant under reduced motion, hover
+    and `prey.rail` focus feedback, and compact tooltips).
+  - *Selected Server.* Three sub-tabs (`Summary`, `Details`, `Players`) above a
+    bottom action rail with `Favorite`/`Unfavorite` (star toggle), `Spectate`
+    (`joinSpectate`) and `Join Game`. *Summary* shows the map inside the curved
+    `prey_arena_viewport` thumbnail beside icon-led `Arena`, `Game Type` and
+    `Players` readouts; *Details* pairs crisp micro-icons with Title Case
+    `IP Address`, `Arena`, `Game Type`, `Password`, `Dedicated` and `Players`
+    telemetry; *Players* renders the 2-column roster inside a single unified
+    steel-glass list frame with a center hairline divider, synchronized 15 u
+    scrolling past eight players and an aligned `Players N/M` badge.
+  - *Filters.* Replaces dropdown menus with 1-click graphical controls that
+    update the browser live (`idSessionLocal::UpdateRetainedJoinGame`): 3-way
+    segmented bars for `Game Type` (`Any | DM | Team DM`) and `Password`
+    (`Any | Locked | Open`), a 4-way segmented bar for `Players` (`Any | Not
+    Full | Not Empty | Active`, unlocking `gui_filter_players = 2` for Hide
+    Empty alongside Hide Full and Hide Both), and a `Show Idle` slide switch
+    (`gui_filter_idle`). Below sits a unified recessed steel-glass `Search
+    Player` input well with subtle placeholder text, docked `×` clear chip,
+    `Search` and `Reset Filters` icon buttons.
+  - *IP Connect.* Concise `Direct Address` heading (swapping to a refused-join
+    reason on failure), a wide 358x28 u recessed steel-glass address well
+    (`host:port (default 27719)` placeholder) and a `Connect` icon button.
+  - *Controller, VR, mobile & on-screen keyboard.* On Find Servers, controller
+    triggers (`onSectionPrevious`/`onSectionNext`) cycle `Selected Server`,
+    `Filters` and `IP Connect`; West (`onSecondary`) toggles Favorite (or runs
+    Quick Refresh when none is selected); North (`onTertiary`) cycles column
+    sort (`joinSortNext`). Focusing any text field activates native system
+    text input (`SDL_StartTextInput`) on mobile or automatically opens Prey's
+    retained on-screen keyboard (`guis/menu/keyboard.rui`, docked top or bottom
+    clear of the focused field) on controllers, VR headsets / VR interface
+    variant, and touch setups without native OSK support
+    (`idSessionLocal::UpdateOnScreenKeyboard`). A row chooses its server, and
+    Accept on the chosen one, or Join Game, joins it. The verbs are the Join
+    Game page's (`HandleRetainedJoinGameRequest`); a join that fails returns to
+    the title.
 
 Differences from the stock page: PunkBuster, a discontinued service, has no
-row, column or filter; the game column is not drawn; the players filter's
-Hide both hides full and empty servers, as the browser reads the setting,
-where the stock choice wrote the value that hides empty ones only; the
-filters apply as they change, so Apply Filters has no button; Create Server
-has Team Balance and the Bots tab, and dims the rows that do not apply; Data
-Rate offers Broadband; Configure Server Rate offers today's upload speeds;
-the portraits page with arrows rather than numbered tabs; the source is a
-switch rather than two buttons; and Run Map Cycle Script is in Title Case (the stock
-`#str_41025` is not). The page names `guis/loading/loading` until the
+row, column or filter; the game column is not drawn; the players filter offers
+all four live states (`Any`, `Not Full`, `Not Empty`, `Active`) matching the
+browser's bitmask (`gui_filter_players` 0–3), whereas the stock dropdown wrote
+the hide-empty value for "Hide both"; the filters apply as they change, so
+Apply Filters has no button; Find Servers adds 1-click `Spectate`, favorite
+toggling, 4-bar ping meters, and a live scan progress bar; Create Server has
+Team Balance and the Bots tab, and dims the rows that do not apply; Data Rate
+offers Broadband; Configure Server Rate offers today's upload speeds; the
+portraits page with arrows rather than numbered tabs; the source is an icon
+switch rather than two buttons; and Run Map Cycle Script is in Title Case (the
+stock `#str_41025` is not). The page names `guis/loading/loading` until the
 session fills a portrait: the stock windows named
 `guis/assets/menu/questionmark`, which no retail archive holds.
 
@@ -3541,6 +3580,27 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.37, 21 December 2026
+
+- Section 12.5, Find Servers & Modernized Retained Controls: redesigned
+  `guis/menu/multiplayer.rui`'s Find Servers tree with Prey steel-glass widgets
+  (vector star/lock/dedicated icons, 4-bar ascending ping quality meters,
+  20-segment header scan bar, icon Action Bar with `• N Servers` pill and
+  icon `Internet | LAN` capsule switch, curved `prey_arena_viewport` summary,
+  unified 2-column `Players` roster, 1-click `Spectate`, segmented 1-click
+  Filters unlocking `gui_filter_players = 2` (`Not Empty`) and `Show Idle`
+  slide switch, unified `Search Player` and wide `Direct Address` IP Connect),
+  controller shortcuts (`LT/RT` side-tab cycling, `West/X` favorite/refresh,
+  `North/Y` sort cycling), and VR/touch on-screen keyboard auto-activation
+  (`idSessionLocal::UpdateOnScreenKeyboard`).
+- Section 12.5, Tooltips, List Boxes, Text Boxes & Scroll Bars: scaled tooltips
+  down globally (`0.23` body text, `186 u` wrap, translucent steel-glass card)
+  and modernized shared retained list frames (`modern_list_frame`, hairline row
+  dividers, luminous leading-rail selection bands), capsule vector scroll bars
+  (14–16 u touch/VR hit target with cylindrical metallic pill thumb and 3-line
+  grip), choice popups, and recessed steel-glass text/number input wells across
+  all retained menus.
 
 ### Version 1.36, 14 December 2026
 

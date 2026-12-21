@@ -595,12 +595,12 @@ const PlayerSetting* FindPlayerSetting(const std::string& cvar) {
 		{"s_outputLimiter",{1}},{"s_muteUnfocused",{1}},
 		// Its MultiPrey page: Player Settings' data rate, Create Server's
 		// advanced rows that are not Create Server verbs, and Find Servers'
-		// filters (the players filter as the browser reads it: 1 hides full
-		// servers, 3 full and empty ones), Data Rate's stock three and openPR06's
+		// filters (the players filter as the browser reads it: bit 0 hides full
+		// servers, bit 1 hides empty ones, 3 hides both), Data Rate's stock three and openPR06's
 		// default, and Create Server's bot rows.
 		{"net_clientMaxRate",{0,0,0,true,{},{16000,24000,32000,128000}}},{"net_serverReloadEngine",{0,0,1,true,{},{0,1}}},
 		{"g_runMapCycle",{1}},{"gui_filter_gameType",{0,0,2,true,{},{0,1,2}}},{"gui_filter_password",{0,0,2,true,{},{0,1,2}}},
-		{"gui_filter_players",{0,0,3,true,{},{0,1,3}}},{"gui_filter_idle",{0,0,1,true,{},{0,1}}},
+		{"gui_filter_players",{0,0,3,true,{},{0,1,2,3}}},{"gui_filter_idle",{0,0,1,true,{},{0,1}}},
 		{"bot_skillVariance",{0,0,2,false,{},{0,1,2}}},{"bot_chat",{0,0,2,true,{},{0,1,2}}},{"bot_characters",{1}},
 		// GENERAL's VIDEO CAPTURE section (recordVideo, src/framework/VideoCapture.cpp).
 		{"com_videoFormat",{2,0,0,false,{"mp4","mkv","webm","mov","avi","gif"}}},{"com_videoQuality",{0,1,100,true}},

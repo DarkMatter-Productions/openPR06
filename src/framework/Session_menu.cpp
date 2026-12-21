@@ -14205,10 +14205,14 @@ void idSessionLocal::UpdateOnScreenKeyboard() {
 		}
 		return;
 	}
-	// In a headset the system's own screen keyboard would open on the desktop
-	// no one is looking at: the laser pointer types on this one (VR-09).
+	// In a headset (or VR interface variant) the system's own screen keyboard
+	// would open on the desktop no one is looking at: the laser pointer types
+	// on this one (VR-09). Touch devices without a system keyboard use it too.
+	const openq4::ui::InterfaceVariant variant = RetainedUI_InterfaceVariant();
 	const bool wanted = edit != 0 && ( mode == 2 || VR_HasInputFocus() ||
-		( ( idKeyInput::LastInputWasController() || idKeyInput::LastPointerWasTouch() ) && !Sys_HasScreenKeyboardSupport() ) );
+		variant == openq4::ui::InterfaceVariant::Vr ||
+		( ( idKeyInput::LastInputWasController() || idKeyInput::LastPointerWasTouch() ||
+			variant == openq4::ui::InterfaceVariant::Touch ) && !Sys_HasScreenKeyboardSupport() ) );
 	if ( !wanted ) {
 		if ( oskOwner != NULL ) {
 			oskOwner = NULL;
