@@ -1964,41 +1964,6 @@ bool idEntity::StartSound( const char *soundName, const s_channelType channel, i
 
 /*
 ================
-idEntity::FindWeaponShotAccentShaderName
-================
-*/
-const char *idEntity::FindWeaponShotAccentShaderName( const char *shaderName ) {
-	if ( shaderName == NULL || shaderName[0] == '\0' ) {
-		return NULL;
-	}
-
-	const char first = shaderName[0];
-	if ( first == 'w' || first == 'W' ) {
-		if ( !idStr::Icmp( shaderName, "weapon_rifle_fire" ) ) {
-			return "openpr06_rifle_fire_accent";
-		}
-		if ( !idStr::Icmp( shaderName, "weapon_rifle_sniper_fire" ) ) {
-			return "openpr06_rifle_sniper_accent";
-		}
-		if ( !idStr::Icmp( shaderName, "weapon_autocannon_fire" ) ) {
-			return "openpr06_autocannon_fire_accent";
-		}
-		if ( !idStr::Icmp( shaderName, "weapon_autocannon_altfire" ) ) {
-			return "openpr06_autocannon_altfire_accent";
-		}
-	} else if ( first == 'm' || first == 'M' ) {
-		if ( !idStr::Icmp( shaderName, "monster_hunter_missileattack" ) ) {
-			return "openpr06_hunter_rifle_accent";
-		}
-		if ( !idStr::Icmp( shaderName, "monster_hunter_snipe_1" ) ) {
-			return "openpr06_hunter_sniper_accent";
-		}
-	}
-	return NULL;
-}
-
-/*
-================
 idEntity::StartSoundShader
 ================
 */
@@ -2049,15 +2014,6 @@ bool idEntity::StartSoundShader( const idSoundShader *shader, const s_channelTyp
 	len = refSound.referenceSound->StartSound( shader, channel, diversity, soundShaderFlags );
 	if ( length ) {
 		*length = len;
-	}
-	if ( len > 0 && g_weaponSoundVariety.GetBool() ) {
-		const char *accentShaderName = FindWeaponShotAccentShaderName( shader->GetName() );
-		if ( accentShaderName != NULL ) {
-			const idSoundShader *accentShader = declManager->FindSound( accentShaderName, false );
-			if ( accentShader != NULL ) {
-				refSound.referenceSound->StartSound( accentShader, SND_CHANNEL_ANY, gameLocal.random.RandomFloat(), soundShaderFlags );
-			}
-		}
 	}
 	TrackScriptVoiceSilence( channel, len );
 
