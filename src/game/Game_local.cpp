@@ -2374,7 +2374,7 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 		case 's':
 			if ( !idStr::Icmp( key, "s_shader" ) || !idStr::Icmpn( key, "snd", 3 ) ) {
 				declManager->FindType( DECL_SOUND, valStr );
-				const char *accentShaderName = idEntity::FindRifleShotAccentShaderName( valStr.c_str() );
+				const char *accentShaderName = idEntity::FindWeaponShotAccentShaderName( valStr.c_str() );
 				if ( accentShaderName != NULL ) {
 					declManager->FindType( DECL_SOUND, accentShaderName, false );
 				}

@@ -433,4 +433,4 @@ idCVar g_mapCycle(					"g_mapCycle",				"mapcycle",		CVAR_GAME | CVAR_ARCHIVE, "
 idCVar net_serverDownload(			"net_serverDownload",		"0",			CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "enable server download redirects. 0: off 1: redirect to si_serverURL 2: use builtin download. see net_serverDl cvars for configuration" );
 idCVar net_serverDlBaseURL(			"net_serverDlBaseURL",		"",				CVAR_GAME | CVAR_ARCHIVE, "base URL for the download redirection" );
 idCVar net_serverDlTable(			"net_serverDlTable",		"",				CVAR_GAME | CVAR_ARCHIVE, "pak names for which download is provided, seperated by ;" );
-idCVar g_rifleSoundVariety(			"g_rifleSoundVariety",		"1",			CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE, "layer subtle randomized accent variations onto Hunter rifle shots" );	// openPR06
+idCVar g_weaponSoundVariety(		"g_weaponSoundVariety",		"1",			CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE, "layer subtle randomized accent variations onto single-sample weapon shots" );	// openPR06

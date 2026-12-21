@@ -117,7 +117,7 @@ extern idCVar	g_showEnemies;
 
 extern idCVar	g_artificialPlayerCount; //HUMANHEAD rww
 extern idCVar	bot_minPlayers;	// openPR06
-extern idCVar	g_rifleSoundVariety;	// openPR06
+extern idCVar	g_weaponSoundVariety;	// openPR06
 
 // Data-driven multiplayer bot personalities.
 extern idCVar	bot_skill;

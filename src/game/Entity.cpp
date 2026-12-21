@@ -1964,10 +1964,10 @@ bool idEntity::StartSound( const char *soundName, const s_channelType channel, i
 
 /*
 ================
-idEntity::FindRifleShotAccentShaderName
+idEntity::FindWeaponShotAccentShaderName
 ================
 */
-const char *idEntity::FindRifleShotAccentShaderName( const char *shaderName ) {
+const char *idEntity::FindWeaponShotAccentShaderName( const char *shaderName ) {
 	if ( shaderName == NULL || shaderName[0] == '\0' ) {
 		return NULL;
 	}
@@ -1979,6 +1979,12 @@ const char *idEntity::FindRifleShotAccentShaderName( const char *shaderName ) {
 		}
 		if ( !idStr::Icmp( shaderName, "weapon_rifle_sniper_fire" ) ) {
 			return "openpr06_rifle_sniper_accent";
+		}
+		if ( !idStr::Icmp( shaderName, "weapon_autocannon_fire" ) ) {
+			return "openpr06_autocannon_fire_accent";
+		}
+		if ( !idStr::Icmp( shaderName, "weapon_autocannon_altfire" ) ) {
+			return "openpr06_autocannon_altfire_accent";
 		}
 	} else if ( first == 'm' || first == 'M' ) {
 		if ( !idStr::Icmp( shaderName, "monster_hunter_missileattack" ) ) {
@@ -2044,8 +2050,8 @@ bool idEntity::StartSoundShader( const idSoundShader *shader, const s_channelTyp
 	if ( length ) {
 		*length = len;
 	}
-	if ( len > 0 && g_rifleSoundVariety.GetBool() ) {
-		const char *accentShaderName = FindRifleShotAccentShaderName( shader->GetName() );
+	if ( len > 0 && g_weaponSoundVariety.GetBool() ) {
+		const char *accentShaderName = FindWeaponShotAccentShaderName( shader->GetName() );
 		if ( accentShaderName != NULL ) {
 			const idSoundShader *accentShader = declManager->FindSound( accentShaderName, false );
 			if ( accentShader != NULL ) {

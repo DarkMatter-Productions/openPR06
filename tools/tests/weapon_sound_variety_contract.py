@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Hunter rifle shot accent layering assets, shader, and game wiring."""
+"""Verify Hunter rifle and auto-cannon shot accent layering assets, shader, and game wiring."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -32,7 +32,7 @@ def main() -> int:
             failures.append(message)
 
     pak0 = ROOT / "content" / "basepr" / "pak0"
-    sndshd_path = pak0 / "sound" / "openpr06_rifle_variety.sndshd"
+    sndshd_path = pak0 / "sound" / "openpr06_weapon_variety.sndshd"
     require(sndshd_path.is_file(), f"missing {sndshd_path}")
     if not sndshd_path.is_file():
         print("FAIL:", failures[-1])
@@ -40,14 +40,16 @@ def main() -> int:
 
     blocks = parse_sndshd_blocks(sndshd_path.read_text(encoding="utf-8"))
     expected = {
-        "openpr06_rifle_fire_accent": ("mindistance", "5", "maxdistance", "40", True),
-        "openpr06_rifle_sniper_accent": ("mindistance", "5", "maxdistance", "40", True),
-        "openpr06_hunter_rifle_accent": ("mindistance", "1", "maxdistance", "44", False),
-        "openpr06_hunter_sniper_accent": ("mindistance", "1", "maxdistance", "2000", False),
+        "openpr06_rifle_fire_accent": ("5", "40", True),
+        "openpr06_rifle_sniper_accent": ("5", "40", True),
+        "openpr06_hunter_rifle_accent": ("1", "44", False),
+        "openpr06_hunter_sniper_accent": ("1", "2000", False),
+        "openpr06_autocannon_fire_accent": ("3", "20", True),
+        "openpr06_autocannon_altfire_accent": ("3", "20", True),
     }
 
     seen_wavs: set[str] = set()
-    for name, (_, min_d, _, max_d, omni_close) in expected.items():
+    for name, (min_d, max_d, omni_close) in expected.items():
         require(name in blocks, f"missing sound shader {name}")
         if name not in blocks:
             continue
@@ -95,26 +97,28 @@ def main() -> int:
         ("weapon_rifle_sniper_fire", "openpr06_rifle_sniper_accent"),
         ("monster_hunter_missileattack", "openpr06_hunter_rifle_accent"),
         ("monster_hunter_snipe_1", "openpr06_hunter_sniper_accent"),
+        ("weapon_autocannon_fire", "openpr06_autocannon_fire_accent"),
+        ("weapon_autocannon_altfire", "openpr06_autocannon_altfire_accent"),
     ):
         require(f'"{retail}"' in entity_cpp and f'"{accent}"' in entity_cpp,
                 f"Entity.cpp must map {retail} -> {accent}")
 
-    require("g_rifleSoundVariety.GetBool()" in entity_cpp,
-            "Entity.cpp must gate accent layering behind g_rifleSoundVariety")
+    require("g_weaponSoundVariety.GetBool()" in entity_cpp,
+            "Entity.cpp must gate accent layering behind g_weaponSoundVariety")
     require("declManager->FindSound( accentShaderName, false )" in entity_cpp,
             "Entity.cpp must look up accent shader with makeDefault=false")
-    require("FindRifleShotAccentShaderName" in game_local_cpp,
-            "Game_local.cpp must precache rifle accent shaders in CacheDictionaryMedia")
-    require('"g_rifleSoundVariety"' in syscvar_cpp and "CVAR_ARCHIVE" in syscvar_cpp,
-            "SysCvar.cpp must define archived g_rifleSoundVariety cvar")
-    require("extern idCVar\tg_rifleSoundVariety;" in syscvar_h,
-            "SysCvar.h must declare extern g_rifleSoundVariety")
+    require("FindWeaponShotAccentShaderName" in game_local_cpp,
+            "Game_local.cpp must precache weapon accent shaders in CacheDictionaryMedia")
+    require('"g_weaponSoundVariety"' in syscvar_cpp and "CVAR_ARCHIVE" in syscvar_cpp,
+            "SysCvar.cpp must define archived g_weaponSoundVariety cvar")
+    require("extern idCVar\tg_weaponSoundVariety;" in syscvar_h,
+            "SysCvar.h must declare extern g_weaponSoundVariety")
 
     if failures:
         for f in failures:
             print("FAIL:", f)
         return 1
-    print(f"rifle sound variety contract: OK ({len(expected)} shaders, {len(seen_wavs)} WAVs)")
+    print(f"weapon sound variety contract: OK ({len(expected)} shaders, {len(seen_wavs)} WAVs)")
     return 0
 
 
