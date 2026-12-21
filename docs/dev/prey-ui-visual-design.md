@@ -833,6 +833,7 @@ in `guis/hud/`, `guis/mphud.gui`, `guis/scoreboard.gui` and `guis/cursor.gui`
 | Tips | 420x164 window from 220,200 | A keycap image (96x48) with its key label, the tip text starting at the screen centre; a controller's plate while one is in use (section 12.1) | `hud/hud_tips.guifragment:51-97` |
 | Subtitles | 640x50 line at y 400, centred | Body face 0.5, white with shadow | `hud/hud_subtitles.guifragment:5-36` |
 | Game saved banner | Dynamic-width 3-slice curved Prey steel-glass plate (`banner_state_lead` / `banner_state_mid`, 26 u tall at y 14, `screenaligny top`) | Matches the multiplayer game-state banner (`GameState*`), body face 0.34, `#F0F7FF` with shadow | `save.gui:11-68` |
+| Quickload confirm banner | Dynamic-width 3-slice curved Prey steel-glass plate (`banner_tall_lead` / `banner_tall_mid`, 42 u tall at y 14, `screenaligny top`) | Wraps localized prefix/suffix text (`0.34`, `#F0F7FF`, shadow) around the 72x36 keycap or controller tip plate (`gui::keymaterial`) | `save.gui:71-275` |
 | Letterbox | 50 u black bars | Hides everything except tips and subtitles during scripted scenes | `hud.gui:36-52`; `src/Prey/game_playerview.cpp:7-8` |
 
 The groups are edge clusters: health and lighter at the bottom left, ammo at
@@ -925,7 +926,10 @@ The HUD plays no sound for weapon switches or pickups; the player entity plays
   clock, a top-centre curved button-arch vote banner (`VoteBanner`, 364x42 u at
   `138,58`, with live tally bar, countdown and bound Yes/No key hints), a
   dynamic-width 3-slice curved game-state banner (`GameStateLead/Mid/Trail` at
-  `y = 14`), the player's name under the figure and the aimed player's name
+  `y = 14`), a top-right dynamic-width curved spectating status pill
+  (`spectate.gui:9-169`, pinned to right edge `x = 632`, `y = 114` directly
+  beneath the standings + meta cluster, using 26 u `banner_state_*` for one
+  line and 42 u `banner_tall_*` for two lines), the player's name under the figure and the aimed player's name
   above the crosshair. Its weapon bar uses 60x50 u tiles without enlargement.
 - In deathmatch the standings card adapts its height to 1–4 active players
   (`standings_dm_1..4`, 26/43/60/77 u tall, zero hollow empty rows), mounts
@@ -3635,6 +3639,15 @@ carries their summaries.
 
 ### Version 1.40, 21 December 2026
 
+- Section 10.1 and Section 10.6, Unified Curved Steel-Glass Top Banners:
+  added a 42 u tall 3-slice curved Prey button-arch plate (`banner_tall_lead` /
+  `banner_tall_mid`, 22 u caps) in `tools/ui/mp_hud_plates.py`, restyled the
+  single-player quickload confirmation (`GameLoadMessage` in `guis/save.gui`)
+  off legacy `plaque.tga` onto a dynamic-width `y = 14..56 u`, `screenaligny top`
+  plate sized around the localized text and 72x36 keycap / controller plate, and
+  wrapped multiplayer `spectate.gui`'s top-right status lines (`SpectatePill`)
+  in dynamic-width curved steel-glass pills (`banner_state_*` for 1-line,
+  `banner_tall_*` for 2-line) right-aligned beneath the standings + meta pod.
 - Section 10.1, Single-Player Game Saved Banner: restyled `GameSavedMessage` in
   `guis/save.gui` to match the multiplayer game-state banner (`GameState*`,
   `y = 14..40 u`, `screenaligny top`), using the dynamic-width 3-slice curved

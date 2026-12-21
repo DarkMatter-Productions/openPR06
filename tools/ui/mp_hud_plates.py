@@ -679,6 +679,29 @@ def build_banner_state() -> dict[str, Image.Image]:
     }
 
 
+def build_banner_tall() -> dict[str, Image.Image]:
+    """3-slice symmetric curved Prey button-arch tall banner (42 u tall, 22 u caps)
+    for taller top notifications (SP quickload keycap prompt and 2-line MP spectator pill).
+    Trail reuses banner_tall_lead mirrored via matscalex -1."""
+    W, H, CAP = 240.0, 42.0, 22.0
+    c = Canvas(W, H)
+    hull = prey_button_hull_pts(1.2, 1.2, W - 2.4, H - 2.4, top_inset=12.0, top_r=6.5, bot_r=12.0)
+    c.fill_vgrad(hull, 1.2, H - 1.2, [
+        (0.0, rgba("#182738", 0.84)),
+        (0.45, rgba("#0C141E", 0.78)),
+        (1.0, rgba("#080E16", 0.82)),
+    ])
+    c.fill_vgrad(hull, 1.2, 18.0, [
+        (0.0, rgba("#7B98BA", 0.22)),
+        (1.0, rgba("#6F86A1", 0.0)),
+    ])
+    draw_steel_rim(c, hull, 1.2, H - 1.2, bright=False, key_w=2.0, body_w=1.28, crest_w=0.62, inner_inset=1.35)
+    return {
+        "banner_tall_lead": c.finish((0.0, 0.0, CAP, H)),
+        "banner_tall_mid": c.finish((118.0, 0.0, 122.0, H)),
+    }
+
+
 def build_chat_prompt() -> dict[str, Image.Image]:
     """Curved Prey steel-glass quick-chat card & inset input well for mpmsgmode.gui."""
     W, H = 400.0, 44.0
@@ -722,6 +745,7 @@ def build_all() -> dict[str, Image.Image]:
     out["standings_meta"] = build_standings_meta()
     out["banner_vote"] = build_banner_vote()
     out.update(build_banner_state())
+    out.update(build_banner_tall())
     out.update(build_chat_prompt())
     return out
 

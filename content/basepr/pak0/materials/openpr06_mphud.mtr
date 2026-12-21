@@ -262,6 +262,32 @@ guis/assets/hud/mp/banner_state_mid {
 	}
 }
 
+guis/assets/hud/mp/banner_tall_lead {
+	noshadows
+	sort gui
+	{
+		blend blend
+		map guis/assets/hud/mp/banner_tall_lead.tga
+		clamp
+		nopicmip
+		highquality
+		colored
+	}
+}
+
+guis/assets/hud/mp/banner_tall_mid {
+	noshadows
+	sort gui
+	{
+		blend blend
+		map guis/assets/hud/mp/banner_tall_mid.tga
+		clamp
+		nopicmip
+		highquality
+		colored
+	}
+}
+
 guis/assets/hud/mp/chat_prompt_bg {
 	noshadows
 	sort gui
