@@ -16647,11 +16647,12 @@ void idSessionLocal::RetireRetainedMultiplayer( bool release ) {
 	}
 	const int now = common->GetPresentationTime();
 	guiRetainedMultiplayer = NULL;
+	const bool isChatLine = retainedMultiplayerTarget != NULL && Session_IsChatLine( retainedMultiplayerTarget );
 	if ( retainedMultiplayerTarget != NULL && Session_IsGameMenu( retainedMultiplayerTarget ) ) {
 		// openPR06: the stock menu the card hid (see UpdateRetainedMultiplayer).
 		retainedMultiplayerTarget->SetPresentationValue( "BoxParent::visible", "1", false );
 		retainedMultiplayerTarget->SetPresentationValue( "Desktop::hideCursor", "0", false );
-	} else if ( retainedMultiplayerTarget != NULL && Session_IsChatLine( retainedMultiplayerTarget ) ) {
+	} else if ( isChatLine ) {
 		retainedMultiplayerTarget->SetPresentationValue( "MessageMode::visible", "1", false );
 		retainedMultiplayerTarget->SetPresentationValue( "Desktop::hideCursor", "0", false );
 	}
@@ -16663,7 +16664,7 @@ void idSessionLocal::RetireRetainedMultiplayer( bool release ) {
 		PreyGame_HandleMainMenuCommands( "retainedMultiplayerUncover", card );
 	}
 	card->Activate( false, now );
-	if ( release && mapSpawned && guiActive == NULL ) {
+	if ( release && mapSpawned && guiActive == NULL && !isChatLine ) {
 		card->HandleNamedEvent( "release" );
 		guiRetainedReleasing = card;
 		retainedReleaseUntil = now + RETAINED_RELEASE_MSEC;

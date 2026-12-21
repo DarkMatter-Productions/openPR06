@@ -115,9 +115,14 @@ SHADOW = [0, 0, 0, 0.95]                # the engine drop shadow
 
 # Stock motion (section 8).
 EASE_IN_OUT = [0.455, 0.03, 0.515, 0.955]   # "500" "500" "500": an even ease-in-out
+EASE_OUT = [0.22, 1.0, 0.36, 1.0]
 GROW_MS = 500
 HOVER_IN_MS, HOVER_OUT_MS = 150, 200
 OPEN_FADE_MS = 100
+INGAME_SOFT_FOCUS_OPEN_MS = 250
+INGAME_SOFT_FOCUS_FADE_MS = 150
+INGAME_SOFT_FOCUS_RELEASE_MS = 250          # matches RETAINED_RELEASE_MSEC in Session_menu.cpp
+INGAME_SCRIM_ALPHA = 0.5
 
 
 # -------------------------------------------------------------- typed values
@@ -918,6 +923,65 @@ def frames_soft_focus(doc: Document) -> dict:
     Quit Game): shown while a frame is open, it ramps in with the frame's
     growth and out with its shrinking (small_frame)."""
     return soft_focus_layer(doc, FRAMES_SOFT_FOCUS, {"state": "page.open"}, 0, 1)
+
+
+def ingame_scene_backdrop(doc: Document, stage: dict, *, release: bool = False) -> list[dict]:
+    """Full-screen soft focus (prey.softfocus) under an in-game menu while
+    active, softening everything drawn beneath it (3D world, HUD, obituaries,
+    subtitles). When the renderer cannot soften the screen or the opaque
+    backing option is set (ui_retainedSoftFocus == 0), a translucent black
+    scrim stands in. In VR, the menu floats in 3D space and leaves the world
+    around it unblurred and undimmed."""
+    doc.state.setdefault("soft_focus", {"type": "boolean", "initial": False, "cvar": "ui_retainedSoftFocus"})
+    doc.state.setdefault("view.variant", {"type": "string", "initial": "", "view": "variant"})
+    vr = {"op": "==", "args": [{"state": "view.variant"}, "vr"]}
+    not_vr = {"op": "!", "args": [vr]}
+    softened = group("scene-softfocus", {
+        **FULL, "display": keyword("none"),
+        "backdrop-blur": length(SOFT_FOCUS_BLUR),
+        "backdrop-saturate": number(SOFT_FOCUS_SATURATION),
+        **PASSIVE,
+    })
+    scrim = group("scene-scrim", {
+        **FULL, "display": keyword("none"),
+        "background-color": colour([0, 0, 0, INGAME_SCRIM_ALPHA]),
+        "opacity": number(1),
+        **PASSIVE,
+    })
+    doc.bind("scene-softfocus", "display",
+             {"op": "select", "args": [{"op": "&&", "args": [{"state": "soft_focus"}, not_vr]}, "block", "none"]})
+    doc.bind("scene-scrim", "display",
+             {"op": "select", "args": [{"op": "||", "args": [{"state": "soft_focus"}, vr]}, "none", "block"]})
+
+    stage["properties"] = {**stage["properties"], "opacity": number(1)}
+    blur_on, blur_off = length(SOFT_FOCUS_BLUR), length(0)
+    sat_on, sat_off = number(SOFT_FOCUS_SATURATION), number(1)
+    # Each opening restarts from nothing at 1 ms: playTimeline retargets only
+    # its first key from the current value, and the document outlives each open.
+    doc.timeline("open", INGAME_SOFT_FOCUS_OPEN_MS, [
+        track("scene-softfocus", "backdrop-blur", [(0, blur_off), (1, blur_off, EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, blur_on)]),
+        track("scene-softfocus", "backdrop-saturate", [(0, sat_off), (1, sat_off, EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, sat_on)]),
+        track("scene-scrim", "opacity", [(0, number(0)), (1, number(0), EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, number(1))]),
+        track("stage", "opacity", [(0, number(0)), (1, number(0), EASE_OUT), (INGAME_SOFT_FOCUS_FADE_MS, number(1))]),
+    ])
+    if not release:
+        return [softened, scrim, stage]
+
+    doc.state["card.released"] = {"type": "boolean", "initial": False}
+    chrome = group("chrome", {**FULL, "display": keyword("block")}, [stage])
+    doc.bind("chrome", "display", {"op": "select", "args": [{"state": "card.released"}, "none", "block"]})
+    doc.timeline("release", INGAME_SOFT_FOCUS_RELEASE_MS, [
+        track("scene-softfocus", "backdrop-blur", [(0, blur_on, EASE_OUT), (INGAME_SOFT_FOCUS_RELEASE_MS, blur_off)]),
+        track("scene-softfocus", "backdrop-saturate", [(0, sat_on, EASE_OUT), (INGAME_SOFT_FOCUS_RELEASE_MS, sat_off)]),
+        track("scene-scrim", "opacity", [(0, number(1), EASE_OUT), (INGAME_SOFT_FOCUS_RELEASE_MS, number(0))]),
+    ])
+    doc.timeline("unrelease", INGAME_SOFT_FOCUS_OPEN_MS, [
+        track("scene-softfocus", "backdrop-blur", [(0, blur_off), (1, blur_off, EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, blur_on)]),
+        track("scene-softfocus", "backdrop-saturate", [(0, sat_off), (1, sat_off, EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, sat_on)]),
+        track("scene-scrim", "opacity", [(0, number(0)), (1, number(0), EASE_OUT), (INGAME_SOFT_FOCUS_OPEN_MS, number(1))]),
+        track("stage", "opacity", [(0, number(1)), (INGAME_SOFT_FOCUS_OPEN_MS, number(1))]),
+    ])
+    return [softened, scrim, chrome]
 
 
 def small_frame(doc: Document, ident: str, title_key: str, title_scale: float, title_ty: float,
@@ -6916,8 +6980,9 @@ def multiprey_document() -> dict:
 # them, at the stock rectangles (BoxParent at 70,110). The game keeps its
 # stock menu; the session copies its state onto the card and answers the
 # card's verbs with the stock menu's commands (Session_MirrorPreyGameMenu,
-# HandleRetainedMultiplayerRequest). Like the stock menu it draws over the
-# running match with no scrim.
+# HandleRetainedMultiplayerRequest). While active, it applies prey.softfocus to
+# everything beneath it (falling back to a translucent scrim when soft focus is
+# unavailable) and releases the soft focus cleanly over 250 ms on close.
 
 CARD_BOX = (70, 110, 500, 315)
 CARD_BOOK = (0, 50, 500, 230)              # MainTabs less its 20 u of tabs, in the box
@@ -7385,20 +7450,36 @@ def card_document() -> dict:
             doc.bind(node["id"], "text", {"state": "spectext"})
     nodes += [spectate, button(doc, "card_disconnect", "#str_20599", at((338, 285, 160, 26)), event=press("card_disconnect", "mpDisconnect"),
                                scale=0.33)]
-    # Each opening starts on Chat with the field ready, or on Vote while a
-    # vote is in progress, as the stock menu's onActivate does.
-    doc.events["open"] = [{"op": "setState", "values": {"card.tab": {"op": "select", "args": [{"op": "==", "args": [
-        {"state": "callvote"}, 2]}, 2, 0]}}},
-        {"op": "if", "condition": {"op": "==", "args": [{"state": "callvote"}, 2]}, "then": [{"op": "focus", "control": "vote_yes"}],
-         "else": [{"op": "focus", "control": "chat-field"}]}]
-    doc.events["release"] = []
-    doc.events["onBack"] = [{"op": "action", "action": "mpClose"}]
     # Select and Back (Resume, closing the card on the match) on a raised
     # section under the card's trailing button.
     nodes.append(prompt_riser(doc, "prompts", [accept_prompt(doc), back_prompt(doc, PROMPT_RESUME)],
                               right=CANVAS_W - (bx + CARD_BOX[2]) + 2, bottom=by + CARD_BOX[3] + 25))
     stage = group("stage", STAGE, [group("page", {**FULL}, nodes)])   # a choice unfolds within the page
-    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, [stage])
+    root_children = ingame_scene_backdrop(doc, stage, release=True)
+    # Each opening starts on Chat with the field ready, or on Vote while a
+    # vote is in progress, as the stock menu's onActivate does, and ramps
+    # prey.softfocus in over everything beneath the menu.
+    doc.events["open"] = [
+        {"op": "setState", "values": {
+            "card.released": False,
+            "card.tab": {"op": "select", "args": [{"op": "==", "args": [{"state": "callvote"}, 2]}, 2, 0]},
+        }},
+        {"op": "playTimeline", "timeline": "open"},
+        {"op": "if", "condition": {"op": "==", "args": [{"state": "callvote"}, 2]},
+         "then": [{"op": "focus", "control": "vote_yes"}],
+         "else": [{"op": "focus", "control": "chat-field"}]},
+    ]
+    doc.events["release"] = [
+        {"op": "setState", "values": {"card.released": True}},
+        {"op": "playTimeline", "timeline": "release"},
+    ]
+    doc.events["onActivate"] = [
+        {"op": "if", "condition": {"state": "card.released"},
+         "then": [{"op": "setState", "values": {"card.released": False}},
+                  {"op": "playTimeline", "timeline": "unrelease"}]},
+    ]
+    doc.events["onBack"] = [{"op": "action", "action": "mpClose"}]
+    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, root_children)
     return doc.build(root)
 
 
@@ -7662,10 +7743,11 @@ def mappick_document() -> dict:
         title_bar("mappick-foot-bar", (32, fh - 28, fw - 64, 19), inverted=True),
         *label("mappick-foot", "#str_122766", (32, fh - 28, fw - 64, 19), BODY, 0.24, TEXT_BOTTOM, align="center", centre=True, shadow=True),
     ]
-    doc.events["open"] = [{"op": "focus", "control": "pick0"}]
     frame = group("mappick-frame", absolute(fx, fy, fw, fh), [*frame_parts("mappick-frame", 0.86, 1), *contents])
     stage = group("stage", STAGE, [frame])
-    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, [stage])
+    root_children = ingame_scene_backdrop(doc, stage, release=False)
+    doc.events["open"] = [{"op": "playTimeline", "timeline": "open"}, {"op": "focus", "control": "pick0"}]
+    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, root_children)
     return doc.build(root)
 
 
@@ -8369,7 +8451,6 @@ walk_nodes = walk     # check_ids shadows walk with its own
 
 NOTICE_SLOTS = 3
 NOTICE_ENTER_MS, NOTICE_LEAVE_MS = 160, 200
-EASE_OUT = [0.22, 1.0, 0.36, 1.0]
 
 
 def _notice_camera_symbol(ident: str) -> dict:

@@ -11948,6 +11948,7 @@ void idSessionLocal::Draw() {
 	bool fullConsole = false;
 	float menuIntroBlackoutAlpha = 0.0f;
 	bool drawingFallbackLoadingScreen = false;
+	bool subtitlesDrawn = false;
 
 	if ( insideExecuteMapChange ) {
 		if ( guiLoading ) {
@@ -12025,6 +12026,10 @@ void idSessionLocal::Draw() {
 				if ( !gameDraw ) {
 					renderSystem->SetColor( colorBlack );
 					renderSystem->DrawStretchPic( 0, 0, 640, 480, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
+				}
+				if ( guiSubtitles != NULL && !readDemo ) {
+					guiSubtitles->Redraw( presentationTime );
+					subtitlesDrawn = true;
 				}
 			} else {
 				renderSystem->SetColor( colorBlack );
@@ -12117,6 +12122,10 @@ void idSessionLocal::Draw() {
 		if ( writeDemo ) {
 			EndRenderDemoRecordFrame();
 		}
+		if ( guiSubtitles != NULL ) {
+			guiSubtitles->Redraw( presentationTime );
+			subtitlesDrawn = true;
+		}
 		// A pause screen that just closed releases the softened view.
 		if ( guiRetainedReleasing != NULL ) {
 			guiRetainedReleasing->Redraw( presentationTime );
@@ -12199,7 +12208,7 @@ void idSessionLocal::Draw() {
 #endif
 	}
 
-	if ( guiSubtitles != NULL && mapSpawned && !insideExecuteMapChange && !readDemo ) {
+	if ( !subtitlesDrawn && guiSubtitles != NULL && mapSpawned && !insideExecuteMapChange && !readDemo ) {
 		guiSubtitles->Redraw( presentationTime );
 	}
 	if ( mapSpawned && !insideExecuteMapChange && guiActive == NULL && !readDemo ) {

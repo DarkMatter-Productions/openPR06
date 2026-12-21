@@ -334,7 +334,7 @@ one place, and from sampled interface art (Appendix B).
 | `prey.slider` | rail `#323C45` with `#94B2CC` ticks, knob `#BBCDDE` | Sliders |
 | `prey.arc` | `#859BAF` to `#9DB8D0`; bars `#9AB1CA` | Navigation arc and bars |
 | `prey.scrim` | `#000000` at 0.80 (Reset Defaults); 0.40–0.50 (confirmations); 0.60 (`msg`) | Dialog overlay |
-| `prey.softfocus` | A 5 u (7.5 dp) Gaussian blur at 0.80 saturation of the screen beneath, under any scrim | Retained pop-ups (openPR06; section 12.5); in no stock screen |
+| `prey.softfocus` | A 5 u (7.5 dp) Gaussian blur at 0.80 saturation of the screen beneath, under any scrim | Retained pop-ups and in-game multiplayer menus (`mp_escape.rui`, `mp_mappick.rui`) (openPR06; section 12.5); in no stock screen |
 
 ### World and brand
 
@@ -2859,9 +2859,17 @@ A match's Escape menu (`guis/mpmain.gui`) presents under
 at 70,110): the status bar (350x25 u) with Ready or Not Ready while the match
 warms up, else Game in Progress; the Chat, Player, Vote and Call Vote tabs
 (at 0.25) over the 500x230 u page; and Main Menu, Spectate (or Play) and
-Disconnect. Like the stock menu it draws over the running match with no
-scrim, and each opening starts on Chat with the field ready, or on Vote while
-a vote is in progress.
+Disconnect. While active over the running match it applies `prey.softfocus`
+across everything beneath it (the live 3D scene, HUD, obituaries and active
+subtitles), ramping in over 250 ms on open and hiding the menu at once on close
+while releasing the soft focus smoothly over 250 ms (`ui_retainedReducedMotion`
+jumps the blur immediately). Where soft focus is unavailable or
+`ui_retainedOpaqueBacking` is set (`ui_retainedSoftFocus` is 0) a 0.50 black
+scrim stands in; in VR the floating panel leaves the surrounding world sharp
+and undimmed. The end-of-match arena pick overlay (`guis/menu/mp_mappick.rui`)
+uses the same `prey.softfocus` and fallback treatment over the arena review
+view. Each opening of `mp_escape.rui` starts on Chat with the field ready, or
+on Vote while a vote is in progress.
 
 - **Chat.** The twelve newest lines (colour codes removed), the say mode
   (Global or Team, which a press toggles) and the line being typed; Enter
@@ -3617,6 +3625,16 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.40, 21 December 2026
+
+- Section 4 and Section 12.5, In-Game Menu Soft Focus: applied full-screen
+  `prey.softfocus` (5 u / 7.5 dp Gaussian blur at 0.80 saturation, with a 0.50
+  black scrim fallback when `ui_retainedSoftFocus` is 0 and VR passthrough)
+  under `mp_escape.rui` and `mp_mappick.rui` while active, with 250 ms open and
+  close-release ramps, ordered `guiSubtitles` beneath active in-game menus so
+  every gameplay layer under the menu softens, and skipped the 250 ms release
+  hold for the one-line `mp_chat.rui` prompt.
 
 ### Version 1.39, 21 December 2026
 
