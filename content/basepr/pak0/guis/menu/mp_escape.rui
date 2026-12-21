@@ -27822,141 +27822,101 @@
            {
             "id": "body",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 122.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 143.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 143.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 143.25], [0.75, 139.221], [0.75, 134.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 49.44], [718.8, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 133.56], [709.56, 142.8], [697.8, 142.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 142.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 142.8], [1.2, 94.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "fill": {
              "type": "linear",
              "from": [0, 0],
              "to": [720.0, 0],
              "stops": [
-              {"at": 0.0, "color": {"type": "color", "value": [0.055, 0.082, 0.118, 0.58]}},
-              {"at": 0.55, "color": {"type": "color", "value": [0.022, 0.036, 0.056, 0.5336]}},
-              {"at": 1.0, "color": {"type": "color", "value": [0.012, 0.02, 0.032, 0.45239999999999997]}}
+              {"at": 0.0, "color": {"type": "color", "value": [0.068, 0.098, 0.138, 0.58]}},
+              {"at": 0.45, "color": {"type": "color", "value": [0.032, 0.048, 0.072, 0.5336]}},
+              {"at": 1.0, "color": {"type": "color", "value": [0.012, 0.02, 0.032, 0.42919999999999997]}}
+             ]
+            }
+           },
+           {
+            "id": "glass-sheen",
+            "commands": [
+             {"id": "p0", "op": "move", "points": [[22.2, 3.6]]},
+             {"id": "p1", "op": "line", "points": [[696.6, 3.6]]},
+             {"id": "p2", "op": "cubic", "points": [[713.694, 3.6], [716.4, 50.88], [716.4, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[716.4, 132.216], [708.216, 140.4], [697.8, 140.4]]},
+             {"id": "p4", "op": "line", "points": [[23.4, 140.4]]},
+             {"id": "p5", "op": "cubic", "points": [[6.306, 140.4], [3.6, 93.12], [3.6, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[3.6, 11.784], [11.784, 3.6], [22.2, 3.6]]},
+             {"id": "p7", "op": "close"}
+            ],
+            "fill": {
+             "type": "linear",
+             "from": [0, 0],
+             "to": [720.0, 0],
+             "stops": [
+              {"at": 0.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.22]}},
+              {"at": 0.45, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.08]}},
+              {"at": 1.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.0]}}
              ]
             }
            },
            {
             "id": "shadow-bevel",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 122.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 143.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 143.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 143.25], [0.75, 139.221], [0.75, 134.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 49.44], [718.8, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 133.56], [709.56, 142.8], [697.8, 142.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 142.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 142.8], [1.2, 94.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "stroke": {
              "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}},
-             "widthDp": 3.6,
+             "widthDp": 3.9,
              "minimumPixels": 2,
              "join": "round",
              "cap": "butt"
             }
            },
            {
-            "id": "mid-rim",
+            "id": "steel-body",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 122.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 143.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 143.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 143.25], [0.75, 139.221], [0.75, 134.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 49.44], [718.8, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 133.56], [709.56, 142.8], [697.8, 142.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 142.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 142.8], [1.2, 94.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.3647, 0.4275, 0.5098, 0.85]}},
-             "widthDp": 2.175,
+             "paint": {"type": "solid", "color": {"type": "color", "value": [0.3725, 0.4549, 0.549, 0.92]}},
+             "widthDp": 2.475,
              "minimumPixels": 1,
              "join": "round",
              "cap": "butt"
             }
            },
            {
-            "id": "top-rail",
+            "id": "steel-hi",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[18.0, 1.125]]},
-             {"id": "p1", "op": "line", "points": [[712.5, 1.125]]}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 49.44], [718.8, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 133.56], [709.56, 142.8], [697.8, 142.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 142.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 142.8], [1.2, 94.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
-             "widthDp": 1.575,
-             "minimumPixels": 1,
-             "join": "miter",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "foot-rail",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[10.5, 142.875]]},
-             {"id": "p1", "op": "line", "points": [[697.5, 142.875]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.86]}},
-             "widthDp": 1.5,
-             "minimumPixels": 1,
-             "join": "miter",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "br-brace",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[718.8, 114.0]]},
-             {"id": "p1", "op": "line", "points": [[718.8, 123.0]]},
-             {"id": "p2", "op": "line", "points": [[699.0, 142.8]]},
-             {"id": "p3", "op": "line", "points": [[687.0, 142.8]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.8, 0.8706, 0.9804, 0.92]}},
-             "widthDp": 2.025,
-             "minimumPixels": 1,
-             "join": "round",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "br-inner",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[714.6, 120.0]]},
-             {"id": "p1", "op": "line", "points": [[714.6, 125.25]]},
-             {"id": "p2", "op": "line", "points": [[701.25, 138.6]]},
-             {"id": "p3", "op": "line", "points": [[694.5, 138.6]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.55]}},
-             "widthDp": 1.2,
-             "minimumPixels": 1,
-             "join": "round",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "tl-ear",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[0.9, 24.0]]},
-             {"id": "p1", "op": "line", "points": [[0.9, 16.5]]},
-             {"id": "p2", "op": "line", "points": [[16.5, 0.9]]},
-             {"id": "p3", "op": "line", "points": [[27.0, 0.9]]},
-             {"id": "p4", "op": "line", "points": [[21.0, 6.9]]},
-             {"id": "p5", "op": "line", "points": [[6.9, 21.0]]},
-             {"id": "p6", "op": "close"}
-            ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.302, 0.3569, 0.4314, 0.88]}},
             "stroke": {
              "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.88]}},
              "widthDp": 1.2,
@@ -27966,21 +27926,22 @@
             }
            },
            {
-            "id": "tl-socket",
+            "id": "inner-rim",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[8.055, 10.38]]},
-             {"id": "p1", "op": "cubic", "points": [[8.055, 9.096], [9.096, 8.055], [10.38, 8.055]]},
-             {"id": "p2", "op": "cubic", "points": [[11.664, 8.055], [12.705, 9.096], [12.705, 10.38]]},
-             {"id": "p3", "op": "cubic", "points": [[12.705, 11.664], [11.664, 12.705], [10.38, 12.705]]},
-             {"id": "p4", "op": "cubic", "points": [[9.096, 12.705], [8.055, 11.664], [8.055, 10.38]]},
-             {"id": "p5", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 3.6]]},
+             {"id": "p1", "op": "line", "points": [[696.6, 3.6]]},
+             {"id": "p2", "op": "cubic", "points": [[713.694, 3.6], [716.4, 50.88], [716.4, 121.8]]},
+             {"id": "p3", "op": "cubic", "points": [[716.4, 132.216], [708.216, 140.4], [697.8, 140.4]]},
+             {"id": "p4", "op": "line", "points": [[23.4, 140.4]]},
+             {"id": "p5", "op": "cubic", "points": [[6.306, 140.4], [3.6, 93.12], [3.6, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[3.6, 11.784], [11.784, 3.6], [22.2, 3.6]]},
+             {"id": "p7", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.0902, 0.1059, 0.1255, 0.95]}},
             "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.5922, 0.698, 0.8431, 0.75]}},
-             "widthDp": 0.825,
+             "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.3]}},
+             "widthDp": 1.125,
              "minimumPixels": 1,
-             "join": "miter",
+             "join": "round",
              "cap": "butt"
             }
            }
@@ -29530,7 +29491,7 @@
                "position": {"type": "keyword", "value": "absolute"},
                "left": {"type": "length", "value": 288.0, "unit": "dp"},
                "top": {"type": "length", "value": 345.0, "unit": "dp"},
-               "width": {"type": "length", "value": 52.5, "unit": "dp"},
+               "width": {"type": "length", "value": 54.0, "unit": "dp"},
                "height": {"type": "length", "value": 24.0, "unit": "dp"},
                "pointer-events": {"type": "keyword", "value": "none"},
                "display": {"type": "keyword", "value": "none"}
@@ -29543,7 +29504,7 @@
                  "position": {"type": "keyword", "value": "absolute"},
                  "left": {"type": "length", "value": 0.0, "unit": "dp"},
                  "top": {"type": "length", "value": 0.0, "unit": "dp"},
-                 "width": {"type": "length", "value": 52.5, "unit": "dp"},
+                 "width": {"type": "length", "value": 54.0, "unit": "dp"},
                  "height": {"type": "length", "value": 24.0, "unit": "dp"},
                  "pointer-events": {"type": "keyword", "value": "none"}
                 },
@@ -29551,13 +29512,24 @@
                  {
                   "id": "tab",
                   "commands": [
-                   {"id": "p0", "op": "move", "points": [[6.0, 0.75]]},
-                   {"id": "p1", "op": "line", "points": [[51.75, 0.75]]},
-                   {"id": "p2", "op": "line", "points": [[46.5, 23.25]]},
-                   {"id": "p3", "op": "line", "points": [[0.75, 23.25]]},
-                   {"id": "p4", "op": "close"}
+                   {"id": "p0", "op": "move", "points": [[11.4, 0.9]]},
+                   {"id": "p1", "op": "line", "points": [[42.6, 0.9]]},
+                   {"id": "p2", "op": "cubic", "points": [[51.0, 0.9], [53.1, 5.922], [53.1, 14.85]]},
+                   {"id": "p3", "op": "cubic", "points": [[53.1, 19.47], [49.47, 23.1], [44.85, 23.1]]},
+                   {"id": "p4", "op": "line", "points": [[9.15, 23.1]]},
+                   {"id": "p5", "op": "cubic", "points": [[4.53, 23.1], [0.9, 19.47], [0.9, 14.85]]},
+                   {"id": "p6", "op": "cubic", "points": [[0.9, 5.922], [3.0, 0.9], [11.4, 0.9]]},
+                   {"id": "p7", "op": "close"}
                   ],
-                  "fill": {"type": "solid", "color": {"type": "color", "value": [0.2314, 0.2824, 0.3529, 0.88]}},
+                  "fill": {
+                   "type": "linear",
+                   "from": [0, 0],
+                   "to": [54.0, 0],
+                   "stops": [
+                    {"at": 0.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.65]}},
+                    {"at": 1.0, "color": {"type": "color", "value": [0.3294, 0.3961, 0.4745, 0.25]}}
+                   ]
+                  },
                   "stroke": {
                    "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
                    "widthDp": 1.35,
@@ -29576,7 +29548,7 @@
                  "position": {"type": "keyword", "value": "absolute"},
                  "left": {"type": "length", "value": 0.0, "unit": "dp"},
                  "top": {"type": "length", "value": -0.792, "unit": "dp"},
-                 "width": {"type": "length", "value": 52.5, "unit": "dp"},
+                 "width": {"type": "length", "value": 54.0, "unit": "dp"},
                  "height": {"type": "length", "value": 24.0, "unit": "dp"},
                  "font-family": {"type": "font", "value": "chain"},
                  "font-size": {"type": "length", "value": 16.79, "unit": "dp"},
@@ -29836,7 +29808,7 @@
                "position": {"type": "keyword", "value": "absolute"},
                "left": {"type": "length", "value": 504.0, "unit": "dp"},
                "top": {"type": "length", "value": 345.0, "unit": "dp"},
-               "width": {"type": "length", "value": 52.5, "unit": "dp"},
+               "width": {"type": "length", "value": 54.0, "unit": "dp"},
                "height": {"type": "length", "value": 24.0, "unit": "dp"},
                "pointer-events": {"type": "keyword", "value": "none"},
                "display": {"type": "keyword", "value": "none"}
@@ -29849,7 +29821,7 @@
                  "position": {"type": "keyword", "value": "absolute"},
                  "left": {"type": "length", "value": 0.0, "unit": "dp"},
                  "top": {"type": "length", "value": 0.0, "unit": "dp"},
-                 "width": {"type": "length", "value": 52.5, "unit": "dp"},
+                 "width": {"type": "length", "value": 54.0, "unit": "dp"},
                  "height": {"type": "length", "value": 24.0, "unit": "dp"},
                  "pointer-events": {"type": "keyword", "value": "none"}
                 },
@@ -29857,13 +29829,24 @@
                  {
                   "id": "tab",
                   "commands": [
-                   {"id": "p0", "op": "move", "points": [[6.0, 0.75]]},
-                   {"id": "p1", "op": "line", "points": [[51.75, 0.75]]},
-                   {"id": "p2", "op": "line", "points": [[46.5, 23.25]]},
-                   {"id": "p3", "op": "line", "points": [[0.75, 23.25]]},
-                   {"id": "p4", "op": "close"}
+                   {"id": "p0", "op": "move", "points": [[11.4, 0.9]]},
+                   {"id": "p1", "op": "line", "points": [[42.6, 0.9]]},
+                   {"id": "p2", "op": "cubic", "points": [[51.0, 0.9], [53.1, 5.922], [53.1, 14.85]]},
+                   {"id": "p3", "op": "cubic", "points": [[53.1, 19.47], [49.47, 23.1], [44.85, 23.1]]},
+                   {"id": "p4", "op": "line", "points": [[9.15, 23.1]]},
+                   {"id": "p5", "op": "cubic", "points": [[4.53, 23.1], [0.9, 19.47], [0.9, 14.85]]},
+                   {"id": "p6", "op": "cubic", "points": [[0.9, 5.922], [3.0, 0.9], [11.4, 0.9]]},
+                   {"id": "p7", "op": "close"}
                   ],
-                  "fill": {"type": "solid", "color": {"type": "color", "value": [0.2314, 0.2824, 0.3529, 0.88]}},
+                  "fill": {
+                   "type": "linear",
+                   "from": [0, 0],
+                   "to": [54.0, 0],
+                   "stops": [
+                    {"at": 0.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.65]}},
+                    {"at": 1.0, "color": {"type": "color", "value": [0.3294, 0.3961, 0.4745, 0.25]}}
+                   ]
+                  },
                   "stroke": {
                    "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 1.0]}},
                    "widthDp": 1.35,
@@ -29882,7 +29865,7 @@
                  "position": {"type": "keyword", "value": "absolute"},
                  "left": {"type": "length", "value": 0.0, "unit": "dp"},
                  "top": {"type": "length", "value": -0.792, "unit": "dp"},
-                 "width": {"type": "length", "value": 52.5, "unit": "dp"},
+                 "width": {"type": "length", "value": 54.0, "unit": "dp"},
                  "height": {"type": "length", "value": 24.0, "unit": "dp"},
                  "font-family": {"type": "font", "value": "chain"},
                  "font-size": {"type": "length", "value": 16.79, "unit": "dp"},
@@ -29914,141 +29897,101 @@
            {
             "id": "body",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 137.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 158.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 158.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 158.25], [0.75, 154.221], [0.75, 149.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 55.44], [718.8, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 148.56], [709.56, 157.8], [697.8, 157.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 157.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 157.8], [1.2, 103.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "fill": {
              "type": "linear",
              "from": [0, 0],
              "to": [720.0, 0],
              "stops": [
-              {"at": 0.0, "color": {"type": "color", "value": [0.055, 0.082, 0.118, 0.58]}},
-              {"at": 0.55, "color": {"type": "color", "value": [0.022, 0.036, 0.056, 0.5336]}},
-              {"at": 1.0, "color": {"type": "color", "value": [0.012, 0.02, 0.032, 0.45239999999999997]}}
+              {"at": 0.0, "color": {"type": "color", "value": [0.068, 0.098, 0.138, 0.58]}},
+              {"at": 0.45, "color": {"type": "color", "value": [0.032, 0.048, 0.072, 0.5336]}},
+              {"at": 1.0, "color": {"type": "color", "value": [0.012, 0.02, 0.032, 0.42919999999999997]}}
+             ]
+            }
+           },
+           {
+            "id": "glass-sheen",
+            "commands": [
+             {"id": "p0", "op": "move", "points": [[22.2, 3.6]]},
+             {"id": "p1", "op": "line", "points": [[696.6, 3.6]]},
+             {"id": "p2", "op": "cubic", "points": [[713.694, 3.6], [716.4, 56.88], [716.4, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[716.4, 147.216], [708.216, 155.4], [697.8, 155.4]]},
+             {"id": "p4", "op": "line", "points": [[23.4, 155.4]]},
+             {"id": "p5", "op": "cubic", "points": [[6.306, 155.4], [3.6, 102.12], [3.6, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[3.6, 11.784], [11.784, 3.6], [22.2, 3.6]]},
+             {"id": "p7", "op": "close"}
+            ],
+            "fill": {
+             "type": "linear",
+             "from": [0, 0],
+             "to": [720.0, 0],
+             "stops": [
+              {"at": 0.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.22]}},
+              {"at": 0.45, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.08]}},
+              {"at": 1.0, "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.0]}}
              ]
             }
            },
            {
             "id": "shadow-bevel",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 137.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 158.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 158.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 158.25], [0.75, 154.221], [0.75, 149.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 55.44], [718.8, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 148.56], [709.56, 157.8], [697.8, 157.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 157.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 157.8], [1.2, 103.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "stroke": {
              "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}},
-             "widthDp": 3.6,
+             "widthDp": 3.9,
              "minimumPixels": 2,
              "join": "round",
              "cap": "butt"
             }
            },
            {
-            "id": "mid-rim",
+            "id": "steel-body",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[17.25, 0.75]]},
-             {"id": "p1", "op": "line", "points": [[713.25, 0.75]]},
-             {"id": "p2", "op": "cubic", "points": [[716.563, 0.75], [719.25, 3.436], [719.25, 6.75]]},
-             {"id": "p3", "op": "line", "points": [[719.25, 137.25]]},
-             {"id": "p4", "op": "line", "points": [[698.25, 158.25]]},
-             {"id": "p5", "op": "line", "points": [[9.75, 158.25]]},
-             {"id": "p6", "op": "cubic", "points": [[4.779, 158.25], [0.75, 154.221], [0.75, 149.25]]},
-             {"id": "p7", "op": "line", "points": [[0.75, 17.25]]},
-             {"id": "p8", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 55.44], [718.8, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 148.56], [709.56, 157.8], [697.8, 157.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 157.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 157.8], [1.2, 103.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
             "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.3647, 0.4275, 0.5098, 0.85]}},
-             "widthDp": 2.175,
+             "paint": {"type": "solid", "color": {"type": "color", "value": [0.3725, 0.4549, 0.549, 0.92]}},
+             "widthDp": 2.475,
              "minimumPixels": 1,
              "join": "round",
              "cap": "butt"
             }
            },
            {
-            "id": "top-rail",
+            "id": "steel-hi",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[18.0, 1.125]]},
-             {"id": "p1", "op": "line", "points": [[712.5, 1.125]]}
+             {"id": "p0", "op": "move", "points": [[22.2, 1.2]]},
+             {"id": "p1", "op": "line", "points": [[697.8, 1.2]]},
+             {"id": "p2", "op": "cubic", "points": [[715.83, 1.2], [718.8, 55.44], [718.8, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[718.8, 148.56], [709.56, 157.8], [697.8, 157.8]]},
+             {"id": "p4", "op": "line", "points": [[22.2, 157.8]]},
+             {"id": "p5", "op": "cubic", "points": [[4.17, 157.8], [1.2, 103.56], [1.2, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[1.2, 10.44], [10.44, 1.2], [22.2, 1.2]]},
+             {"id": "p7", "op": "close"}
             ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
-             "widthDp": 1.575,
-             "minimumPixels": 1,
-             "join": "miter",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "foot-rail",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[10.5, 157.875]]},
-             {"id": "p1", "op": "line", "points": [[697.5, 157.875]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.86]}},
-             "widthDp": 1.5,
-             "minimumPixels": 1,
-             "join": "miter",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "br-brace",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[718.8, 129.0]]},
-             {"id": "p1", "op": "line", "points": [[718.8, 138.0]]},
-             {"id": "p2", "op": "line", "points": [[699.0, 157.8]]},
-             {"id": "p3", "op": "line", "points": [[687.0, 157.8]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.8, 0.8706, 0.9804, 0.92]}},
-             "widthDp": 2.025,
-             "minimumPixels": 1,
-             "join": "round",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "br-inner",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[714.6, 135.0]]},
-             {"id": "p1", "op": "line", "points": [[714.6, 140.25]]},
-             {"id": "p2", "op": "line", "points": [[701.25, 153.6]]},
-             {"id": "p3", "op": "line", "points": [[694.5, 153.6]]}
-            ],
-            "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.55]}},
-             "widthDp": 1.2,
-             "minimumPixels": 1,
-             "join": "round",
-             "cap": "round"
-            }
-           },
-           {
-            "id": "tl-ear",
-            "commands": [
-             {"id": "p0", "op": "move", "points": [[0.9, 24.0]]},
-             {"id": "p1", "op": "line", "points": [[0.9, 16.5]]},
-             {"id": "p2", "op": "line", "points": [[16.5, 0.9]]},
-             {"id": "p3", "op": "line", "points": [[27.0, 0.9]]},
-             {"id": "p4", "op": "line", "points": [[21.0, 6.9]]},
-             {"id": "p5", "op": "line", "points": [[6.9, 21.0]]},
-             {"id": "p6", "op": "close"}
-            ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.302, 0.3569, 0.4314, 0.88]}},
             "stroke": {
              "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.88]}},
              "widthDp": 1.2,
@@ -30058,119 +30001,120 @@
             }
            },
            {
-            "id": "tl-socket",
+            "id": "inner-rim",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[8.055, 10.38]]},
-             {"id": "p1", "op": "cubic", "points": [[8.055, 9.096], [9.096, 8.055], [10.38, 8.055]]},
-             {"id": "p2", "op": "cubic", "points": [[11.664, 8.055], [12.705, 9.096], [12.705, 10.38]]},
-             {"id": "p3", "op": "cubic", "points": [[12.705, 11.664], [11.664, 12.705], [10.38, 12.705]]},
-             {"id": "p4", "op": "cubic", "points": [[9.096, 12.705], [8.055, 11.664], [8.055, 10.38]]},
-             {"id": "p5", "op": "close"}
+             {"id": "p0", "op": "move", "points": [[22.2, 3.6]]},
+             {"id": "p1", "op": "line", "points": [[696.6, 3.6]]},
+             {"id": "p2", "op": "cubic", "points": [[713.694, 3.6], [716.4, 56.88], [716.4, 136.8]]},
+             {"id": "p3", "op": "cubic", "points": [[716.4, 147.216], [708.216, 155.4], [697.8, 155.4]]},
+             {"id": "p4", "op": "line", "points": [[23.4, 155.4]]},
+             {"id": "p5", "op": "cubic", "points": [[6.306, 155.4], [3.6, 102.12], [3.6, 22.2]]},
+             {"id": "p6", "op": "cubic", "points": [[3.6, 11.784], [11.784, 3.6], [22.2, 3.6]]},
+             {"id": "p7", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.0902, 0.1059, 0.1255, 0.95]}},
             "stroke": {
-             "paint": {"type": "solid", "color": {"type": "color", "value": [0.5922, 0.698, 0.8431, 0.75]}},
-             "widthDp": 0.825,
+             "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.3]}},
+             "widthDp": 1.125,
              "minimumPixels": 1,
-             "join": "miter",
+             "join": "round",
              "cap": "butt"
             }
            },
            {
             "id": "rv-bg--5.5",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[351.15, 154.35]]},
-             {"id": "p1", "op": "line", "points": [[352.35, 154.35]]},
-             {"id": "p2", "op": "cubic", "points": [[353.261, 154.35], [354.0, 155.089], [354.0, 156.0]]},
-             {"id": "p3", "op": "line", "points": [[354.0, 157.2]]},
-             {"id": "p4", "op": "cubic", "points": [[354.0, 158.111], [353.261, 158.85], [352.35, 158.85]]},
-             {"id": "p5", "op": "line", "points": [[351.15, 158.85]]},
-             {"id": "p6", "op": "cubic", "points": [[350.239, 158.85], [349.5, 158.111], [349.5, 157.2]]},
-             {"id": "p7", "op": "line", "points": [[349.5, 156.0]]},
-             {"id": "p8", "op": "cubic", "points": [[349.5, 155.089], [350.239, 154.35], [351.15, 154.35]]},
+             {"id": "p0", "op": "move", "points": [[351.15, 154.2]]},
+             {"id": "p1", "op": "line", "points": [[352.35, 154.2]]},
+             {"id": "p2", "op": "cubic", "points": [[353.261, 154.2], [354.0, 154.939], [354.0, 155.85]]},
+             {"id": "p3", "op": "line", "points": [[354.0, 157.05]]},
+             {"id": "p4", "op": "cubic", "points": [[354.0, 157.961], [353.261, 158.7], [352.35, 158.7]]},
+             {"id": "p5", "op": "line", "points": [[351.15, 158.7]]},
+             {"id": "p6", "op": "cubic", "points": [[350.239, 158.7], [349.5, 157.961], [349.5, 157.05]]},
+             {"id": "p7", "op": "line", "points": [[349.5, 155.85]]},
+             {"id": "p8", "op": "cubic", "points": [[349.5, 154.939], [350.239, 154.2], [351.15, 154.2]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.72]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.74]}}
            },
            {
             "id": "rv-st--5.5",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[351.3, 155.4]]},
-             {"id": "p1", "op": "line", "points": [[352.2, 155.4]]},
-             {"id": "p2", "op": "cubic", "points": [[352.697, 155.4], [353.1, 155.803], [353.1, 156.3]]},
-             {"id": "p3", "op": "line", "points": [[353.1, 156.9]]},
-             {"id": "p4", "op": "cubic", "points": [[353.1, 157.397], [352.697, 157.8], [352.2, 157.8]]},
-             {"id": "p5", "op": "line", "points": [[351.3, 157.8]]},
-             {"id": "p6", "op": "cubic", "points": [[350.803, 157.8], [350.4, 157.397], [350.4, 156.9]]},
-             {"id": "p7", "op": "line", "points": [[350.4, 156.3]]},
-             {"id": "p8", "op": "cubic", "points": [[350.4, 155.803], [350.803, 155.4], [351.3, 155.4]]},
+             {"id": "p0", "op": "move", "points": [[351.3, 155.25]]},
+             {"id": "p1", "op": "line", "points": [[352.2, 155.25]]},
+             {"id": "p2", "op": "cubic", "points": [[352.697, 155.25], [353.1, 155.653], [353.1, 156.15]]},
+             {"id": "p3", "op": "line", "points": [[353.1, 156.75]]},
+             {"id": "p4", "op": "cubic", "points": [[353.1, 157.247], [352.697, 157.65], [352.2, 157.65]]},
+             {"id": "p5", "op": "line", "points": [[351.3, 157.65]]},
+             {"id": "p6", "op": "cubic", "points": [[350.803, 157.65], [350.4, 157.247], [350.4, 156.75]]},
+             {"id": "p7", "op": "line", "points": [[350.4, 156.15]]},
+             {"id": "p8", "op": "cubic", "points": [[350.4, 155.653], [350.803, 155.25], [351.3, 155.25]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.85]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.88]}}
            },
            {
             "id": "rv-bg-0",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[359.4, 154.35]]},
-             {"id": "p1", "op": "line", "points": [[360.6, 154.35]]},
-             {"id": "p2", "op": "cubic", "points": [[361.511, 154.35], [362.25, 155.089], [362.25, 156.0]]},
-             {"id": "p3", "op": "line", "points": [[362.25, 157.2]]},
-             {"id": "p4", "op": "cubic", "points": [[362.25, 158.111], [361.511, 158.85], [360.6, 158.85]]},
-             {"id": "p5", "op": "line", "points": [[359.4, 158.85]]},
-             {"id": "p6", "op": "cubic", "points": [[358.489, 158.85], [357.75, 158.111], [357.75, 157.2]]},
-             {"id": "p7", "op": "line", "points": [[357.75, 156.0]]},
-             {"id": "p8", "op": "cubic", "points": [[357.75, 155.089], [358.489, 154.35], [359.4, 154.35]]},
+             {"id": "p0", "op": "move", "points": [[359.4, 154.2]]},
+             {"id": "p1", "op": "line", "points": [[360.6, 154.2]]},
+             {"id": "p2", "op": "cubic", "points": [[361.511, 154.2], [362.25, 154.939], [362.25, 155.85]]},
+             {"id": "p3", "op": "line", "points": [[362.25, 157.05]]},
+             {"id": "p4", "op": "cubic", "points": [[362.25, 157.961], [361.511, 158.7], [360.6, 158.7]]},
+             {"id": "p5", "op": "line", "points": [[359.4, 158.7]]},
+             {"id": "p6", "op": "cubic", "points": [[358.489, 158.7], [357.75, 157.961], [357.75, 157.05]]},
+             {"id": "p7", "op": "line", "points": [[357.75, 155.85]]},
+             {"id": "p8", "op": "cubic", "points": [[357.75, 154.939], [358.489, 154.2], [359.4, 154.2]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.72]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.74]}}
            },
            {
             "id": "rv-st-0",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[359.55, 155.4]]},
-             {"id": "p1", "op": "line", "points": [[360.45, 155.4]]},
-             {"id": "p2", "op": "cubic", "points": [[360.947, 155.4], [361.35, 155.803], [361.35, 156.3]]},
-             {"id": "p3", "op": "line", "points": [[361.35, 156.9]]},
-             {"id": "p4", "op": "cubic", "points": [[361.35, 157.397], [360.947, 157.8], [360.45, 157.8]]},
-             {"id": "p5", "op": "line", "points": [[359.55, 157.8]]},
-             {"id": "p6", "op": "cubic", "points": [[359.053, 157.8], [358.65, 157.397], [358.65, 156.9]]},
-             {"id": "p7", "op": "line", "points": [[358.65, 156.3]]},
-             {"id": "p8", "op": "cubic", "points": [[358.65, 155.803], [359.053, 155.4], [359.55, 155.4]]},
+             {"id": "p0", "op": "move", "points": [[359.55, 155.25]]},
+             {"id": "p1", "op": "line", "points": [[360.45, 155.25]]},
+             {"id": "p2", "op": "cubic", "points": [[360.947, 155.25], [361.35, 155.653], [361.35, 156.15]]},
+             {"id": "p3", "op": "line", "points": [[361.35, 156.75]]},
+             {"id": "p4", "op": "cubic", "points": [[361.35, 157.247], [360.947, 157.65], [360.45, 157.65]]},
+             {"id": "p5", "op": "line", "points": [[359.55, 157.65]]},
+             {"id": "p6", "op": "cubic", "points": [[359.053, 157.65], [358.65, 157.247], [358.65, 156.75]]},
+             {"id": "p7", "op": "line", "points": [[358.65, 156.15]]},
+             {"id": "p8", "op": "cubic", "points": [[358.65, 155.653], [359.053, 155.25], [359.55, 155.25]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.85]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.88]}}
            },
            {
             "id": "rv-bg-5.5",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[367.65, 154.35]]},
-             {"id": "p1", "op": "line", "points": [[368.85, 154.35]]},
-             {"id": "p2", "op": "cubic", "points": [[369.761, 154.35], [370.5, 155.089], [370.5, 156.0]]},
-             {"id": "p3", "op": "line", "points": [[370.5, 157.2]]},
-             {"id": "p4", "op": "cubic", "points": [[370.5, 158.111], [369.761, 158.85], [368.85, 158.85]]},
-             {"id": "p5", "op": "line", "points": [[367.65, 158.85]]},
-             {"id": "p6", "op": "cubic", "points": [[366.739, 158.85], [366.0, 158.111], [366.0, 157.2]]},
-             {"id": "p7", "op": "line", "points": [[366.0, 156.0]]},
-             {"id": "p8", "op": "cubic", "points": [[366.0, 155.089], [366.739, 154.35], [367.65, 154.35]]},
+             {"id": "p0", "op": "move", "points": [[367.65, 154.2]]},
+             {"id": "p1", "op": "line", "points": [[368.85, 154.2]]},
+             {"id": "p2", "op": "cubic", "points": [[369.761, 154.2], [370.5, 154.939], [370.5, 155.85]]},
+             {"id": "p3", "op": "line", "points": [[370.5, 157.05]]},
+             {"id": "p4", "op": "cubic", "points": [[370.5, 157.961], [369.761, 158.7], [368.85, 158.7]]},
+             {"id": "p5", "op": "line", "points": [[367.65, 158.7]]},
+             {"id": "p6", "op": "cubic", "points": [[366.739, 158.7], [366.0, 157.961], [366.0, 157.05]]},
+             {"id": "p7", "op": "line", "points": [[366.0, 155.85]]},
+             {"id": "p8", "op": "cubic", "points": [[366.0, 154.939], [366.739, 154.2], [367.65, 154.2]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.72]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.74]}}
            },
            {
             "id": "rv-st-5.5",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[367.8, 155.4]]},
-             {"id": "p1", "op": "line", "points": [[368.7, 155.4]]},
-             {"id": "p2", "op": "cubic", "points": [[369.197, 155.4], [369.6, 155.803], [369.6, 156.3]]},
-             {"id": "p3", "op": "line", "points": [[369.6, 156.9]]},
-             {"id": "p4", "op": "cubic", "points": [[369.6, 157.397], [369.197, 157.8], [368.7, 157.8]]},
-             {"id": "p5", "op": "line", "points": [[367.8, 157.8]]},
-             {"id": "p6", "op": "cubic", "points": [[367.303, 157.8], [366.9, 157.397], [366.9, 156.9]]},
-             {"id": "p7", "op": "line", "points": [[366.9, 156.3]]},
-             {"id": "p8", "op": "cubic", "points": [[366.9, 155.803], [367.303, 155.4], [367.8, 155.4]]},
+             {"id": "p0", "op": "move", "points": [[367.8, 155.25]]},
+             {"id": "p1", "op": "line", "points": [[368.7, 155.25]]},
+             {"id": "p2", "op": "cubic", "points": [[369.197, 155.25], [369.6, 155.653], [369.6, 156.15]]},
+             {"id": "p3", "op": "line", "points": [[369.6, 156.75]]},
+             {"id": "p4", "op": "cubic", "points": [[369.6, 157.247], [369.197, 157.65], [368.7, 157.65]]},
+             {"id": "p5", "op": "line", "points": [[367.8, 157.65]]},
+             {"id": "p6", "op": "cubic", "points": [[367.303, 157.65], [366.9, 157.247], [366.9, 156.75]]},
+             {"id": "p7", "op": "line", "points": [[366.9, 156.15]]},
+             {"id": "p8", "op": "cubic", "points": [[366.9, 155.653], [367.303, 155.25], [367.8, 155.25]]},
              {"id": "p9", "op": "close"}
             ],
-            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.85]}}
+            "fill": {"type": "solid", "color": {"type": "color", "value": [0.5451, 0.6431, 0.7686, 0.88]}}
            }
           ]
          },
@@ -30219,15 +30163,14 @@
               {
                "id": "mask",
                "commands": [
-                {"id": "p0", "op": "move", "points": [[16.5, 1.5]]},
-                {"id": "p1", "op": "line", "points": [[191.25, 1.5]]},
-                {"id": "p2", "op": "cubic", "points": [[194.149, 1.5], [196.5, 3.85], [196.5, 6.75]]},
-                {"id": "p3", "op": "line", "points": [[196.5, 111.0]]},
-                {"id": "p4", "op": "line", "points": [[177.0, 130.5]]},
-                {"id": "p5", "op": "line", "points": [[9.0, 130.5]]},
-                {"id": "p6", "op": "cubic", "points": [[4.858, 130.5], [1.5, 127.142], [1.5, 123.0]]},
-                {"id": "p7", "op": "line", "points": [[1.5, 16.5]]},
-                {"id": "p8", "op": "close"}
+                {"id": "p0", "op": "move", "points": [[18.3, 1.8]]},
+                {"id": "p1", "op": "line", "points": [[178.2, 1.8]]},
+                {"id": "p2", "op": "cubic", "points": [[193.89, 1.8], [196.2, 46.56], [196.2, 113.7]]},
+                {"id": "p3", "op": "cubic", "points": [[196.2, 122.94], [188.94, 130.2], [179.7, 130.2]]},
+                {"id": "p4", "op": "line", "points": [[19.8, 130.2]]},
+                {"id": "p5", "op": "cubic", "points": [[4.11, 130.2], [1.8, 85.44], [1.8, 18.3]]},
+                {"id": "p6", "op": "cubic", "points": [[1.8, 9.06], [9.06, 1.8], [18.3, 1.8]]},
+                {"id": "p7", "op": "close"}
                ],
                "fill": {"type": "solid", "color": {"type": "color", "value": [1, 1, 1, 1]}}
               }
@@ -30249,19 +30192,18 @@
              {
               "id": "outer-dark",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[15.9, 0.9]]},
-               {"id": "p1", "op": "line", "points": [[191.85, 0.9]]},
-               {"id": "p2", "op": "cubic", "points": [[194.75, 0.9], [197.1, 3.25], [197.1, 6.15]]},
-               {"id": "p3", "op": "line", "points": [[197.1, 111.6]]},
-               {"id": "p4", "op": "line", "points": [[177.6, 131.1]]},
-               {"id": "p5", "op": "line", "points": [[8.4, 131.1]]},
-               {"id": "p6", "op": "cubic", "points": [[4.258, 131.1], [0.9, 127.742], [0.9, 123.6]]},
-               {"id": "p7", "op": "line", "points": [[0.9, 15.9]]},
-               {"id": "p8", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[17.55, 1.05]]},
+               {"id": "p1", "op": "line", "points": [[178.95, 1.05]]},
+               {"id": "p2", "op": "cubic", "points": [[194.64, 1.05], [196.95, 46.41], [196.95, 114.45]]},
+               {"id": "p3", "op": "cubic", "points": [[196.95, 123.69], [189.69, 130.95], [180.45, 130.95]]},
+               {"id": "p4", "op": "line", "points": [[19.05, 130.95]]},
+               {"id": "p5", "op": "cubic", "points": [[3.36, 130.95], [1.05, 85.59], [1.05, 17.55]]},
+               {"id": "p6", "op": "cubic", "points": [[1.05, 8.31], [8.31, 1.05], [17.55, 1.05]]},
+               {"id": "p7", "op": "close"}
               ],
               "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.82]}},
-               "widthDp": 3.75,
+               "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.84]}},
+               "widthDp": 4.2,
                "minimumPixels": 2,
                "join": "round",
                "cap": "butt"
@@ -30270,19 +30212,18 @@
              {
               "id": "steel-mid",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[15.9, 0.9]]},
-               {"id": "p1", "op": "line", "points": [[191.85, 0.9]]},
-               {"id": "p2", "op": "cubic", "points": [[194.75, 0.9], [197.1, 3.25], [197.1, 6.15]]},
-               {"id": "p3", "op": "line", "points": [[197.1, 111.6]]},
-               {"id": "p4", "op": "line", "points": [[177.6, 131.1]]},
-               {"id": "p5", "op": "line", "points": [[8.4, 131.1]]},
-               {"id": "p6", "op": "cubic", "points": [[4.258, 131.1], [0.9, 127.742], [0.9, 123.6]]},
-               {"id": "p7", "op": "line", "points": [[0.9, 15.9]]},
-               {"id": "p8", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[17.55, 1.05]]},
+               {"id": "p1", "op": "line", "points": [[178.95, 1.05]]},
+               {"id": "p2", "op": "cubic", "points": [[194.64, 1.05], [196.95, 46.41], [196.95, 114.45]]},
+               {"id": "p3", "op": "cubic", "points": [[196.95, 123.69], [189.69, 130.95], [180.45, 130.95]]},
+               {"id": "p4", "op": "line", "points": [[19.05, 130.95]]},
+               {"id": "p5", "op": "cubic", "points": [[3.36, 130.95], [1.05, 85.59], [1.05, 17.55]]},
+               {"id": "p6", "op": "cubic", "points": [[1.05, 8.31], [8.31, 1.05], [17.55, 1.05]]},
+               {"id": "p7", "op": "close"}
               ],
               "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.3569, 0.4314, 0.5176, 0.9]}},
-               "widthDp": 2.25,
+               "paint": {"type": "solid", "color": {"type": "color", "value": [0.3961, 0.4824, 0.5804, 0.94]}},
+               "widthDp": 2.625,
                "minimumPixels": 1,
                "join": "round",
                "cap": "butt"
@@ -30291,18 +30232,17 @@
              {
               "id": "steel-hi",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[15.9, 0.9]]},
-               {"id": "p1", "op": "line", "points": [[191.85, 0.9]]},
-               {"id": "p2", "op": "cubic", "points": [[194.75, 0.9], [197.1, 3.25], [197.1, 6.15]]},
-               {"id": "p3", "op": "line", "points": [[197.1, 111.6]]},
-               {"id": "p4", "op": "line", "points": [[177.6, 131.1]]},
-               {"id": "p5", "op": "line", "points": [[8.4, 131.1]]},
-               {"id": "p6", "op": "cubic", "points": [[4.258, 131.1], [0.9, 127.742], [0.9, 123.6]]},
-               {"id": "p7", "op": "line", "points": [[0.9, 15.9]]},
-               {"id": "p8", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[17.55, 1.05]]},
+               {"id": "p1", "op": "line", "points": [[178.95, 1.05]]},
+               {"id": "p2", "op": "cubic", "points": [[194.64, 1.05], [196.95, 46.41], [196.95, 114.45]]},
+               {"id": "p3", "op": "cubic", "points": [[196.95, 123.69], [189.69, 130.95], [180.45, 130.95]]},
+               {"id": "p4", "op": "line", "points": [[19.05, 130.95]]},
+               {"id": "p5", "op": "cubic", "points": [[3.36, 130.95], [1.05, 85.59], [1.05, 17.55]]},
+               {"id": "p6", "op": "cubic", "points": [[1.05, 8.31], [8.31, 1.05], [17.55, 1.05]]},
+               {"id": "p7", "op": "close"}
               ],
               "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.92]}},
+               "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
                "widthDp": 1.275,
                "minimumPixels": 1,
                "join": "round",
@@ -30310,58 +30250,23 @@
               }
              },
              {
-              "id": "tl-ear",
+              "id": "inner-edge",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[1.2, 21.0]]},
-               {"id": "p1", "op": "line", "points": [[1.2, 15.0]]},
-               {"id": "p2", "op": "line", "points": [[15.0, 1.2]]},
-               {"id": "p3", "op": "line", "points": [[24.0, 1.2]]},
-               {"id": "p4", "op": "line", "points": [[18.0, 6.3]]},
-               {"id": "p5", "op": "line", "points": [[6.3, 18.0]]},
-               {"id": "p6", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[17.55, 3.45]]},
+               {"id": "p1", "op": "line", "points": [[177.75, 3.45]]},
+               {"id": "p2", "op": "cubic", "points": [[192.504, 3.45], [194.55, 47.85], [194.55, 114.45]]},
+               {"id": "p3", "op": "cubic", "points": [[194.55, 122.346], [188.346, 128.55], [180.45, 128.55]]},
+               {"id": "p4", "op": "line", "points": [[20.25, 128.55]]},
+               {"id": "p5", "op": "cubic", "points": [[5.496, 128.55], [3.45, 84.15], [3.45, 17.55]]},
+               {"id": "p6", "op": "cubic", "points": [[3.45, 9.654], [9.654, 3.45], [17.55, 3.45]]},
+               {"id": "p7", "op": "close"}
               ],
-              "fill": {"type": "solid", "color": {"type": "color", "value": [0.2902, 0.349, 0.4235, 0.92]}},
               "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
+               "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.36]}},
                "widthDp": 1.125,
                "minimumPixels": 1,
                "join": "round",
                "cap": "butt"
-              }
-             },
-             {
-              "id": "tl-dot",
-              "commands": [
-               {"id": "p0", "op": "move", "points": [[6.975, 9.0]]},
-               {"id": "p1", "op": "cubic", "points": [[6.975, 7.882], [7.882, 6.975], [9.0, 6.975]]},
-               {"id": "p2", "op": "cubic", "points": [[10.118, 6.975], [11.025, 7.882], [11.025, 9.0]]},
-               {"id": "p3", "op": "cubic", "points": [[11.025, 10.118], [10.118, 11.025], [9.0, 11.025]]},
-               {"id": "p4", "op": "cubic", "points": [[7.882, 11.025], [6.975, 10.118], [6.975, 9.0]]},
-               {"id": "p5", "op": "close"}
-              ],
-              "fill": {"type": "solid", "color": {"type": "color", "value": [0.0902, 0.1059, 0.1255, 0.96]}},
-              "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.75]}},
-               "widthDp": 0.75,
-               "minimumPixels": 1,
-               "join": "miter",
-               "cap": "butt"
-              }
-             },
-             {
-              "id": "br-brace",
-              "commands": [
-               {"id": "p0", "op": "move", "points": [[196.8, 103.5]]},
-               {"id": "p1", "op": "line", "points": [[196.8, 112.5]]},
-               {"id": "p2", "op": "line", "points": [[178.5, 130.8]]},
-               {"id": "p3", "op": "line", "points": [[166.5, 130.8]]}
-              ],
-              "stroke": {
-               "paint": {"type": "solid", "color": {"type": "color", "value": [0.8, 0.8706, 0.9804, 0.95]}},
-               "widthDp": 2.025,
-               "minimumPixels": 1,
-               "join": "round",
-               "cap": "round"
               }
              }
             ]
@@ -30414,7 +30319,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 477.0, "unit": "dp"},
            "top": {"type": "length", "value": 421.291, "unit": "dp"},
-           "width": {"type": "length", "value": 345.0, "unit": "dp"},
+           "width": {"type": "length", "value": 336.0, "unit": "dp"},
            "height": {"type": "length", "value": 24.0, "unit": "dp"},
            "font-family": {"type": "font", "value": "chain"},
            "font-size": {"type": "length", "value": 17.554, "unit": "dp"},
@@ -30435,7 +30340,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 349.5, "unit": "dp"},
            "top": {"type": "length", "value": 449.43, "unit": "dp"},
-           "width": {"type": "length", "value": 477.0, "unit": "dp"},
+           "width": {"type": "length", "value": 471.0, "unit": "dp"},
            "height": {"type": "length", "value": 33.0, "unit": "dp"},
            "font-family": {"type": "font", "value": "chain"},
            "font-size": {"type": "length", "value": 25.949, "unit": "dp"},
@@ -30456,7 +30361,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 348.0, "unit": "dp"},
            "top": {"type": "length", "value": 447.93, "unit": "dp"},
-           "width": {"type": "length", "value": 477.0, "unit": "dp"},
+           "width": {"type": "length", "value": 471.0, "unit": "dp"},
            "height": {"type": "length", "value": 33.0, "unit": "dp"},
            "font-family": {"type": "font", "value": "chain"},
            "font-size": {"type": "length", "value": 25.949, "unit": "dp"},
@@ -30477,7 +30382,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 349.5, "unit": "dp"},
            "top": {"type": "length", "value": 483.303, "unit": "dp"},
-           "width": {"type": "length", "value": 477.0, "unit": "dp"},
+           "width": {"type": "length", "value": 471.0, "unit": "dp"},
            "height": {"type": "length", "value": 24.0, "unit": "dp"},
            "font-family": {"type": "font", "value": "chain"},
            "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
@@ -30498,7 +30403,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 348.0, "unit": "dp"},
            "top": {"type": "length", "value": 481.803, "unit": "dp"},
-           "width": {"type": "length", "value": 477.0, "unit": "dp"},
+           "width": {"type": "length", "value": 471.0, "unit": "dp"},
            "height": {"type": "length", "value": 24.0, "unit": "dp"},
            "font-family": {"type": "font", "value": "chain"},
            "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
@@ -30518,7 +30423,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 345.0, "unit": "dp"},
            "top": {"type": "length", "value": 507.0, "unit": "dp"},
-           "width": {"type": "length", "value": 474.0, "unit": "dp"},
+           "width": {"type": "length", "value": 468.0, "unit": "dp"},
            "height": {"type": "length", "value": 9.0, "unit": "dp"},
            "pointer-events": {"type": "keyword", "value": "none"}
           },
@@ -30526,9 +30431,9 @@
            {
             "id": "stem",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[0.0, 7.8]]},
-             {"id": "p1", "op": "line", "points": [[4.8, 4.5]]},
-             {"id": "p2", "op": "line", "points": [[466.5, 4.5]]}
+             {"id": "p0", "op": "move", "points": [[0.0, 7.5]]},
+             {"id": "p1", "op": "cubic", "points": [[1.5, 5.1], [3.3, 4.5], [6.0, 4.5]]},
+             {"id": "p2", "op": "line", "points": [[460.5, 4.5]]}
             ],
             "stroke": {
              "paint": {"type": "solid", "color": {"type": "color", "value": [0.6039, 0.6941, 0.7922, 0.72]}},
@@ -30541,11 +30446,11 @@
            {
             "id": "ring",
             "commands": [
-             {"id": "p0", "op": "move", "points": [[466.5, 4.5]]},
-             {"id": "p1", "op": "cubic", "points": [[466.5, 2.843], [467.843, 1.5], [469.5, 1.5]]},
-             {"id": "p2", "op": "cubic", "points": [[471.157, 1.5], [472.5, 2.843], [472.5, 4.5]]},
-             {"id": "p3", "op": "cubic", "points": [[472.5, 6.157], [471.157, 7.5], [469.5, 7.5]]},
-             {"id": "p4", "op": "cubic", "points": [[467.843, 7.5], [466.5, 6.157], [466.5, 4.5]]},
+             {"id": "p0", "op": "move", "points": [[460.5, 4.5]]},
+             {"id": "p1", "op": "cubic", "points": [[460.5, 2.843], [461.843, 1.5], [463.5, 1.5]]},
+             {"id": "p2", "op": "cubic", "points": [[465.157, 1.5], [466.5, 2.843], [466.5, 4.5]]},
+             {"id": "p3", "op": "cubic", "points": [[466.5, 6.157], [465.157, 7.5], [463.5, 7.5]]},
+             {"id": "p4", "op": "cubic", "points": [[461.843, 7.5], [460.5, 6.157], [460.5, 4.5]]},
              {"id": "p5", "op": "close"}
             ],
             "stroke": {
@@ -30603,7 +30508,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 462.0, "unit": "dp"},
            "top": {"type": "length", "value": 523.5, "unit": "dp"},
-           "width": {"type": "length", "value": 219.0, "unit": "dp"},
+           "width": {"type": "length", "value": 216.0, "unit": "dp"},
            "height": {"type": "length", "value": 27.0, "unit": "dp"},
            "pointer-events": {"type": "keyword", "value": "none"},
            "display": {"type": "keyword", "value": "none"}
@@ -30617,7 +30522,7 @@
              "position": {"type": "keyword", "value": "absolute"},
              "left": {"type": "length", "value": 3.0, "unit": "dp"},
              "top": {"type": "length", "value": -1.197, "unit": "dp"},
-             "width": {"type": "length", "value": 219.0, "unit": "dp"},
+             "width": {"type": "length", "value": 216.0, "unit": "dp"},
              "height": {"type": "length", "value": 27.0, "unit": "dp"},
              "font-family": {"type": "font", "value": "chain"},
              "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
@@ -30637,7 +30542,7 @@
            "position": {"type": "keyword", "value": "absolute"},
            "left": {"type": "length", "value": 462.0, "unit": "dp"},
            "top": {"type": "length", "value": 523.5, "unit": "dp"},
-           "width": {"type": "length", "value": 219.0, "unit": "dp"},
+           "width": {"type": "length", "value": 216.0, "unit": "dp"},
            "height": {"type": "length", "value": 27.0, "unit": "dp"},
            "pointer-events": {"type": "keyword", "value": "none"},
            "display": {"type": "keyword", "value": "none"}
@@ -30651,7 +30556,7 @@
              "position": {"type": "keyword", "value": "absolute"},
              "left": {"type": "length", "value": 3.0, "unit": "dp"},
              "top": {"type": "length", "value": -1.197, "unit": "dp"},
-             "width": {"type": "length", "value": 219.0, "unit": "dp"},
+             "width": {"type": "length", "value": 216.0, "unit": "dp"},
              "height": {"type": "length", "value": 27.0, "unit": "dp"},
              "font-family": {"type": "font", "value": "chain"},
              "font-size": {"type": "length", "value": 18.317, "unit": "dp"},
@@ -30671,7 +30576,7 @@
           "type": "group",
           "properties": {
            "position": {"type": "keyword", "value": "absolute"},
-           "left": {"type": "length", "value": 684.0, "unit": "dp"},
+           "left": {"type": "length", "value": 678.0, "unit": "dp"},
            "top": {"type": "length", "value": 522.0, "unit": "dp"},
            "width": {"type": "length", "value": 138.0, "unit": "dp"},
            "height": {"type": "length", "value": 33.0, "unit": "dp"},
@@ -42599,15 +42504,14 @@
                 {
                  "id": "mask",
                  "commands": [
-                  {"id": "p0", "op": "move", "points": [[19.5, 1.5]]},
-                  {"id": "p1", "op": "line", "points": [[322.5, 1.5]]},
-                  {"id": "p2", "op": "cubic", "points": [[325.813, 1.5], [328.5, 4.186], [328.5, 7.5]]},
-                  {"id": "p3", "op": "line", "points": [[328.5, 208.5]]},
-                  {"id": "p4", "op": "line", "points": [[304.5, 232.5]]},
-                  {"id": "p5", "op": "line", "points": [[10.5, 232.5]]},
-                  {"id": "p6", "op": "cubic", "points": [[5.529, 232.5], [1.5, 228.471], [1.5, 223.5]]},
-                  {"id": "p7", "op": "line", "points": [[1.5, 19.5]]},
-                  {"id": "p8", "op": "close"}
+                  {"id": "p0", "op": "move", "points": [[22.8, 1.8]]},
+                  {"id": "p1", "op": "line", "points": [[307.95, 1.8]]},
+                  {"id": "p2", "op": "cubic", "points": [[325.395, 1.8], [328.2, 85.56], [328.2, 211.2]]},
+                  {"id": "p3", "op": "cubic", "points": [[328.2, 222.96], [318.96, 232.2], [307.2, 232.2]]},
+                  {"id": "p4", "op": "line", "points": [[22.05, 232.2]]},
+                  {"id": "p5", "op": "cubic", "points": [[4.605, 232.2], [1.8, 148.44], [1.8, 22.8]]},
+                  {"id": "p6", "op": "cubic", "points": [[1.8, 11.04], [11.04, 1.8], [22.8, 1.8]]},
+                  {"id": "p7", "op": "close"}
                  ],
                  "fill": {"type": "solid", "color": {"type": "color", "value": [1, 1, 1, 1]}}
                 }
@@ -42629,19 +42533,18 @@
                {
                 "id": "outer-dark",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[18.9, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[323.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[326.413, 0.9], [329.1, 3.586], [329.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[329.1, 209.1]]},
-                 {"id": "p4", "op": "line", "points": [[305.1, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 233.1], [0.9, 229.071], [0.9, 224.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 18.9]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[22.05, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[308.7, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[326.145, 1.05], [328.95, 85.41], [328.95, 211.95]]},
+                 {"id": "p3", "op": "cubic", "points": [[328.95, 223.71], [319.71, 232.95], [307.95, 232.95]]},
+                 {"id": "p4", "op": "line", "points": [[21.3, 232.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.855, 232.95], [1.05, 148.59], [1.05, 22.05]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 10.29], [10.29, 1.05], [22.05, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.82]}},
-                 "widthDp": 3.75,
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.84]}},
+                 "widthDp": 4.2,
                  "minimumPixels": 2,
                  "join": "round",
                  "cap": "butt"
@@ -42650,19 +42553,18 @@
                {
                 "id": "steel-mid",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[18.9, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[323.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[326.413, 0.9], [329.1, 3.586], [329.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[329.1, 209.1]]},
-                 {"id": "p4", "op": "line", "points": [[305.1, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 233.1], [0.9, 229.071], [0.9, 224.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 18.9]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[22.05, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[308.7, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[326.145, 1.05], [328.95, 85.41], [328.95, 211.95]]},
+                 {"id": "p3", "op": "cubic", "points": [[328.95, 223.71], [319.71, 232.95], [307.95, 232.95]]},
+                 {"id": "p4", "op": "line", "points": [[21.3, 232.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.855, 232.95], [1.05, 148.59], [1.05, 22.05]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 10.29], [10.29, 1.05], [22.05, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.3569, 0.4314, 0.5176, 0.9]}},
-                 "widthDp": 2.25,
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.3961, 0.4824, 0.5804, 0.94]}},
+                 "widthDp": 2.625,
                  "minimumPixels": 1,
                  "join": "round",
                  "cap": "butt"
@@ -42671,18 +42573,17 @@
                {
                 "id": "steel-hi",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[18.9, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[323.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[326.413, 0.9], [329.1, 3.586], [329.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[329.1, 209.1]]},
-                 {"id": "p4", "op": "line", "points": [[305.1, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 233.1], [0.9, 229.071], [0.9, 224.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 18.9]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[22.05, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[308.7, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[326.145, 1.05], [328.95, 85.41], [328.95, 211.95]]},
+                 {"id": "p3", "op": "cubic", "points": [[328.95, 223.71], [319.71, 232.95], [307.95, 232.95]]},
+                 {"id": "p4", "op": "line", "points": [[21.3, 232.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.855, 232.95], [1.05, 148.59], [1.05, 22.05]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 10.29], [10.29, 1.05], [22.05, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.92]}},
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
                  "widthDp": 1.275,
                  "minimumPixels": 1,
                  "join": "round",
@@ -42690,19 +42591,19 @@
                 }
                },
                {
-                "id": "tl-ear",
+                "id": "inner-edge",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[1.2, 24.0]]},
-                 {"id": "p1", "op": "line", "points": [[1.2, 18.0]]},
-                 {"id": "p2", "op": "line", "points": [[18.0, 1.2]]},
-                 {"id": "p3", "op": "line", "points": [[27.0, 1.2]]},
-                 {"id": "p4", "op": "line", "points": [[21.0, 6.3]]},
-                 {"id": "p5", "op": "line", "points": [[6.3, 21.0]]},
-                 {"id": "p6", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[22.05, 3.45]]},
+                 {"id": "p1", "op": "line", "points": [[307.5, 3.45]]},
+                 {"id": "p2", "op": "cubic", "points": [[324.009, 3.45], [326.55, 86.85], [326.55, 211.95]]},
+                 {"id": "p3", "op": "cubic", "points": [[326.55, 222.366], [318.366, 230.55], [307.95, 230.55]]},
+                 {"id": "p4", "op": "line", "points": [[22.5, 230.55]]},
+                 {"id": "p5", "op": "cubic", "points": [[5.991, 230.55], [3.45, 147.15], [3.45, 22.05]]},
+                 {"id": "p6", "op": "cubic", "points": [[3.45, 11.634], [11.634, 3.45], [22.05, 3.45]]},
+                 {"id": "p7", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.2902, 0.349, 0.4235, 0.92]}},
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.36]}},
                  "widthDp": 1.125,
                  "minimumPixels": 1,
                  "join": "round",
@@ -42710,135 +42611,100 @@
                 }
                },
                {
-                "id": "tl-dot",
-                "commands": [
-                 {"id": "p0", "op": "move", "points": [[8.475, 10.5]]},
-                 {"id": "p1", "op": "cubic", "points": [[8.475, 9.382], [9.382, 8.475], [10.5, 8.475]]},
-                 {"id": "p2", "op": "cubic", "points": [[11.618, 8.475], [12.525, 9.382], [12.525, 10.5]]},
-                 {"id": "p3", "op": "cubic", "points": [[12.525, 11.618], [11.618, 12.525], [10.5, 12.525]]},
-                 {"id": "p4", "op": "cubic", "points": [[9.382, 12.525], [8.475, 11.618], [8.475, 10.5]]},
-                 {"id": "p5", "op": "close"}
-                ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.0902, 0.1059, 0.1255, 0.96]}},
-                "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.75]}},
-                 "widthDp": 0.75,
-                 "minimumPixels": 1,
-                 "join": "miter",
-                 "cap": "butt"
-                }
-               },
-               {
-                "id": "br-brace",
-                "commands": [
-                 {"id": "p0", "op": "move", "points": [[328.8, 201.0]]},
-                 {"id": "p1", "op": "line", "points": [[328.8, 210.0]]},
-                 {"id": "p2", "op": "line", "points": [[306.0, 232.8]]},
-                 {"id": "p3", "op": "line", "points": [[294.0, 232.8]]}
-                ],
-                "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.8, 0.8706, 0.9804, 0.95]}},
-                 "widthDp": 2.025,
-                 "minimumPixels": 1,
-                 "join": "round",
-                 "cap": "round"
-                }
-               },
-               {
                 "id": "rv-o--4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[157.275, 229.95]]},
-                 {"id": "p1", "op": "line", "points": [[158.325, 229.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[159.153, 229.95], [159.825, 230.622], [159.825, 231.45]]},
-                 {"id": "p3", "op": "line", "points": [[159.825, 232.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[159.825, 233.328], [159.153, 234.0], [158.325, 234.0]]},
-                 {"id": "p5", "op": "line", "points": [[157.275, 234.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[156.447, 234.0], [155.775, 233.328], [155.775, 232.5]]},
-                 {"id": "p7", "op": "line", "points": [[155.775, 231.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[155.775, 230.622], [156.447, 229.95], [157.275, 229.95]]},
+                 {"id": "p0", "op": "move", "points": [[157.275, 229.8]]},
+                 {"id": "p1", "op": "line", "points": [[158.325, 229.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[159.153, 229.8], [159.825, 230.472], [159.825, 231.3]]},
+                 {"id": "p3", "op": "line", "points": [[159.825, 232.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[159.825, 233.178], [159.153, 233.85], [158.325, 233.85]]},
+                 {"id": "p5", "op": "line", "points": [[157.275, 233.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[156.447, 233.85], [155.775, 233.178], [155.775, 232.35]]},
+                 {"id": "p7", "op": "line", "points": [[155.775, 231.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[155.775, 230.472], [156.447, 229.8], [157.275, 229.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s--4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[157.425, 230.85]]},
-                 {"id": "p1", "op": "line", "points": [[158.175, 230.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[158.631, 230.85], [159.0, 231.219], [159.0, 231.675]]},
-                 {"id": "p3", "op": "line", "points": [[159.0, 232.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[159.0, 232.731], [158.631, 233.1], [158.175, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[157.425, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[156.969, 233.1], [156.6, 232.731], [156.6, 232.275]]},
-                 {"id": "p7", "op": "line", "points": [[156.6, 231.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[156.6, 231.219], [156.969, 230.85], [157.425, 230.85]]},
+                 {"id": "p0", "op": "move", "points": [[157.425, 230.7]]},
+                 {"id": "p1", "op": "line", "points": [[158.175, 230.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[158.631, 230.7], [159.0, 231.069], [159.0, 231.525]]},
+                 {"id": "p3", "op": "line", "points": [[159.0, 232.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[159.0, 232.581], [158.631, 232.95], [158.175, 232.95]]},
+                 {"id": "p5", "op": "line", "points": [[157.425, 232.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[156.969, 232.95], [156.6, 232.581], [156.6, 232.125]]},
+                 {"id": "p7", "op": "line", "points": [[156.6, 231.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[156.6, 231.069], [156.969, 230.7], [157.425, 230.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                },
                {
                 "id": "rv-o-0",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[164.475, 229.95]]},
-                 {"id": "p1", "op": "line", "points": [[165.525, 229.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[166.353, 229.95], [167.025, 230.622], [167.025, 231.45]]},
-                 {"id": "p3", "op": "line", "points": [[167.025, 232.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[167.025, 233.328], [166.353, 234.0], [165.525, 234.0]]},
-                 {"id": "p5", "op": "line", "points": [[164.475, 234.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[163.647, 234.0], [162.975, 233.328], [162.975, 232.5]]},
-                 {"id": "p7", "op": "line", "points": [[162.975, 231.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[162.975, 230.622], [163.647, 229.95], [164.475, 229.95]]},
+                 {"id": "p0", "op": "move", "points": [[164.475, 229.8]]},
+                 {"id": "p1", "op": "line", "points": [[165.525, 229.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[166.353, 229.8], [167.025, 230.472], [167.025, 231.3]]},
+                 {"id": "p3", "op": "line", "points": [[167.025, 232.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[167.025, 233.178], [166.353, 233.85], [165.525, 233.85]]},
+                 {"id": "p5", "op": "line", "points": [[164.475, 233.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[163.647, 233.85], [162.975, 233.178], [162.975, 232.35]]},
+                 {"id": "p7", "op": "line", "points": [[162.975, 231.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[162.975, 230.472], [163.647, 229.8], [164.475, 229.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s-0",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[164.625, 230.85]]},
-                 {"id": "p1", "op": "line", "points": [[165.375, 230.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[165.831, 230.85], [166.2, 231.219], [166.2, 231.675]]},
-                 {"id": "p3", "op": "line", "points": [[166.2, 232.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[166.2, 232.731], [165.831, 233.1], [165.375, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[164.625, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[164.169, 233.1], [163.8, 232.731], [163.8, 232.275]]},
-                 {"id": "p7", "op": "line", "points": [[163.8, 231.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[163.8, 231.219], [164.169, 230.85], [164.625, 230.85]]},
+                 {"id": "p0", "op": "move", "points": [[164.625, 230.7]]},
+                 {"id": "p1", "op": "line", "points": [[165.375, 230.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[165.831, 230.7], [166.2, 231.069], [166.2, 231.525]]},
+                 {"id": "p3", "op": "line", "points": [[166.2, 232.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[166.2, 232.581], [165.831, 232.95], [165.375, 232.95]]},
+                 {"id": "p5", "op": "line", "points": [[164.625, 232.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[164.169, 232.95], [163.8, 232.581], [163.8, 232.125]]},
+                 {"id": "p7", "op": "line", "points": [[163.8, 231.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[163.8, 231.069], [164.169, 230.7], [164.625, 230.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                },
                {
                 "id": "rv-o-4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[171.675, 229.95]]},
-                 {"id": "p1", "op": "line", "points": [[172.725, 229.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[173.553, 229.95], [174.225, 230.622], [174.225, 231.45]]},
-                 {"id": "p3", "op": "line", "points": [[174.225, 232.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[174.225, 233.328], [173.553, 234.0], [172.725, 234.0]]},
-                 {"id": "p5", "op": "line", "points": [[171.675, 234.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[170.847, 234.0], [170.175, 233.328], [170.175, 232.5]]},
-                 {"id": "p7", "op": "line", "points": [[170.175, 231.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[170.175, 230.622], [170.847, 229.95], [171.675, 229.95]]},
+                 {"id": "p0", "op": "move", "points": [[171.675, 229.8]]},
+                 {"id": "p1", "op": "line", "points": [[172.725, 229.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[173.553, 229.8], [174.225, 230.472], [174.225, 231.3]]},
+                 {"id": "p3", "op": "line", "points": [[174.225, 232.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[174.225, 233.178], [173.553, 233.85], [172.725, 233.85]]},
+                 {"id": "p5", "op": "line", "points": [[171.675, 233.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[170.847, 233.85], [170.175, 233.178], [170.175, 232.35]]},
+                 {"id": "p7", "op": "line", "points": [[170.175, 231.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[170.175, 230.472], [170.847, 229.8], [171.675, 229.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s-4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[171.825, 230.85]]},
-                 {"id": "p1", "op": "line", "points": [[172.575, 230.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[173.031, 230.85], [173.4, 231.219], [173.4, 231.675]]},
-                 {"id": "p3", "op": "line", "points": [[173.4, 232.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[173.4, 232.731], [173.031, 233.1], [172.575, 233.1]]},
-                 {"id": "p5", "op": "line", "points": [[171.825, 233.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[171.369, 233.1], [171.0, 232.731], [171.0, 232.275]]},
-                 {"id": "p7", "op": "line", "points": [[171.0, 231.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[171.0, 231.219], [171.369, 230.85], [171.825, 230.85]]},
+                 {"id": "p0", "op": "move", "points": [[171.825, 230.7]]},
+                 {"id": "p1", "op": "line", "points": [[172.575, 230.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[173.031, 230.7], [173.4, 231.069], [173.4, 231.525]]},
+                 {"id": "p3", "op": "line", "points": [[173.4, 232.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[173.4, 232.581], [173.031, 232.95], [172.575, 232.95]]},
+                 {"id": "p5", "op": "line", "points": [[171.825, 232.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[171.369, 232.95], [171.0, 232.581], [171.0, 232.125]]},
+                 {"id": "p7", "op": "line", "points": [[171.0, 231.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[171.0, 231.069], [171.369, 230.7], [171.825, 230.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                }
               ]
              }
@@ -43383,15 +43249,14 @@
                 {
                  "id": "mask",
                  "commands": [
-                  {"id": "p0", "op": "move", "points": [[18.0, 1.5]]},
-                  {"id": "p1", "op": "line", "points": [[256.5, 1.5]]},
-                  {"id": "p2", "op": "cubic", "points": [[259.813, 1.5], [262.5, 4.186], [262.5, 7.5]]},
-                  {"id": "p3", "op": "line", "points": [[262.5, 159.0]]},
-                  {"id": "p4", "op": "line", "points": [[240.0, 181.5]]},
-                  {"id": "p5", "op": "line", "points": [[10.5, 181.5]]},
-                  {"id": "p6", "op": "cubic", "points": [[5.529, 181.5], [1.5, 177.471], [1.5, 172.5]]},
-                  {"id": "p7", "op": "line", "points": [[1.5, 18.0]]},
-                  {"id": "p8", "op": "close"}
+                  {"id": "p0", "op": "move", "points": [[21.3, 1.8]]},
+                  {"id": "p1", "op": "line", "points": [[242.7, 1.8]]},
+                  {"id": "p2", "op": "cubic", "points": [[259.56, 1.8], [262.2, 65.76], [262.2, 161.7]]},
+                  {"id": "p3", "op": "cubic", "points": [[262.2, 172.62], [253.62, 181.2], [242.7, 181.2]]},
+                  {"id": "p4", "op": "line", "points": [[21.3, 181.2]]},
+                  {"id": "p5", "op": "cubic", "points": [[4.44, 181.2], [1.8, 117.24], [1.8, 21.3]]},
+                  {"id": "p6", "op": "cubic", "points": [[1.8, 10.38], [10.38, 1.8], [21.3, 1.8]]},
+                  {"id": "p7", "op": "close"}
                  ],
                  "fill": {"type": "solid", "color": {"type": "color", "value": [1, 1, 1, 1]}}
                 }
@@ -43413,19 +43278,18 @@
                {
                 "id": "outer-dark",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[17.4, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[257.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[260.413, 0.9], [263.1, 3.586], [263.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[263.1, 159.6]]},
-                 {"id": "p4", "op": "line", "points": [[240.6, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 182.1], [0.9, 178.071], [0.9, 173.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 17.4]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[20.55, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[243.45, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[260.31, 1.05], [262.95, 65.61], [262.95, 162.45]]},
+                 {"id": "p3", "op": "cubic", "points": [[262.95, 173.37], [254.37, 181.95], [243.45, 181.95]]},
+                 {"id": "p4", "op": "line", "points": [[20.55, 181.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.69, 181.95], [1.05, 117.39], [1.05, 20.55]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 9.63], [9.63, 1.05], [20.55, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.82]}},
-                 "widthDp": 3.75,
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.84]}},
+                 "widthDp": 4.2,
                  "minimumPixels": 2,
                  "join": "round",
                  "cap": "butt"
@@ -43434,19 +43298,18 @@
                {
                 "id": "steel-mid",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[17.4, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[257.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[260.413, 0.9], [263.1, 3.586], [263.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[263.1, 159.6]]},
-                 {"id": "p4", "op": "line", "points": [[240.6, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 182.1], [0.9, 178.071], [0.9, 173.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 17.4]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[20.55, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[243.45, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[260.31, 1.05], [262.95, 65.61], [262.95, 162.45]]},
+                 {"id": "p3", "op": "cubic", "points": [[262.95, 173.37], [254.37, 181.95], [243.45, 181.95]]},
+                 {"id": "p4", "op": "line", "points": [[20.55, 181.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.69, 181.95], [1.05, 117.39], [1.05, 20.55]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 9.63], [9.63, 1.05], [20.55, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.3569, 0.4314, 0.5176, 0.9]}},
-                 "widthDp": 2.25,
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.3961, 0.4824, 0.5804, 0.94]}},
+                 "widthDp": 2.625,
                  "minimumPixels": 1,
                  "join": "round",
                  "cap": "butt"
@@ -43455,18 +43318,17 @@
                {
                 "id": "steel-hi",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[17.4, 0.9]]},
-                 {"id": "p1", "op": "line", "points": [[257.1, 0.9]]},
-                 {"id": "p2", "op": "cubic", "points": [[260.413, 0.9], [263.1, 3.586], [263.1, 6.9]]},
-                 {"id": "p3", "op": "line", "points": [[263.1, 159.6]]},
-                 {"id": "p4", "op": "line", "points": [[240.6, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[9.9, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[4.929, 182.1], [0.9, 178.071], [0.9, 173.1]]},
-                 {"id": "p7", "op": "line", "points": [[0.9, 17.4]]},
-                 {"id": "p8", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[20.55, 1.05]]},
+                 {"id": "p1", "op": "line", "points": [[243.45, 1.05]]},
+                 {"id": "p2", "op": "cubic", "points": [[260.31, 1.05], [262.95, 65.61], [262.95, 162.45]]},
+                 {"id": "p3", "op": "cubic", "points": [[262.95, 173.37], [254.37, 181.95], [243.45, 181.95]]},
+                 {"id": "p4", "op": "line", "points": [[20.55, 181.95]]},
+                 {"id": "p5", "op": "cubic", "points": [[3.69, 181.95], [1.05, 117.39], [1.05, 20.55]]},
+                 {"id": "p6", "op": "cubic", "points": [[1.05, 9.63], [9.63, 1.05], [20.55, 1.05]]},
+                 {"id": "p7", "op": "close"}
                 ],
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.92]}},
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
                  "widthDp": 1.275,
                  "minimumPixels": 1,
                  "join": "round",
@@ -43474,19 +43336,19 @@
                 }
                },
                {
-                "id": "tl-ear",
+                "id": "inner-edge",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[1.2, 22.5]]},
-                 {"id": "p1", "op": "line", "points": [[1.2, 16.5]]},
-                 {"id": "p2", "op": "line", "points": [[16.5, 1.2]]},
-                 {"id": "p3", "op": "line", "points": [[25.5, 1.2]]},
-                 {"id": "p4", "op": "line", "points": [[19.5, 6.3]]},
-                 {"id": "p5", "op": "line", "points": [[6.3, 19.5]]},
-                 {"id": "p6", "op": "close"}
+                 {"id": "p0", "op": "move", "points": [[20.55, 3.45]]},
+                 {"id": "p1", "op": "line", "points": [[242.25, 3.45]]},
+                 {"id": "p2", "op": "cubic", "points": [[258.174, 3.45], [260.55, 67.05], [260.55, 162.45]]},
+                 {"id": "p3", "op": "cubic", "points": [[260.55, 172.026], [253.026, 179.55], [243.45, 179.55]]},
+                 {"id": "p4", "op": "line", "points": [[21.75, 179.55]]},
+                 {"id": "p5", "op": "cubic", "points": [[5.826, 179.55], [3.45, 115.95], [3.45, 20.55]]},
+                 {"id": "p6", "op": "cubic", "points": [[3.45, 10.974], [10.974, 3.45], [20.55, 3.45]]},
+                 {"id": "p7", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.2902, 0.349, 0.4235, 0.92]}},
                 "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.702, 0.7765, 0.8863, 0.92]}},
+                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.4353, 0.5255, 0.6314, 0.36]}},
                  "widthDp": 1.125,
                  "minimumPixels": 1,
                  "join": "round",
@@ -43494,135 +43356,100 @@
                 }
                },
                {
-                "id": "tl-dot",
-                "commands": [
-                 {"id": "p0", "op": "move", "points": [[7.725, 9.75]]},
-                 {"id": "p1", "op": "cubic", "points": [[7.725, 8.632], [8.632, 7.725], [9.75, 7.725]]},
-                 {"id": "p2", "op": "cubic", "points": [[10.868, 7.725], [11.775, 8.632], [11.775, 9.75]]},
-                 {"id": "p3", "op": "cubic", "points": [[11.775, 10.868], [10.868, 11.775], [9.75, 11.775]]},
-                 {"id": "p4", "op": "cubic", "points": [[8.632, 11.775], [7.725, 10.868], [7.725, 9.75]]},
-                 {"id": "p5", "op": "close"}
-                ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.0902, 0.1059, 0.1255, 0.96]}},
-                "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.6549, 0.7686, 0.9098, 0.75]}},
-                 "widthDp": 0.75,
-                 "minimumPixels": 1,
-                 "join": "miter",
-                 "cap": "butt"
-                }
-               },
-               {
-                "id": "br-brace",
-                "commands": [
-                 {"id": "p0", "op": "move", "points": [[262.8, 151.5]]},
-                 {"id": "p1", "op": "line", "points": [[262.8, 160.5]]},
-                 {"id": "p2", "op": "line", "points": [[241.5, 181.8]]},
-                 {"id": "p3", "op": "line", "points": [[229.5, 181.8]]}
-                ],
-                "stroke": {
-                 "paint": {"type": "solid", "color": {"type": "color", "value": [0.8, 0.8706, 0.9804, 0.95]}},
-                 "widthDp": 2.025,
-                 "minimumPixels": 1,
-                 "join": "round",
-                 "cap": "round"
-                }
-               },
-               {
                 "id": "rv-o--4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[124.275, 178.95]]},
-                 {"id": "p1", "op": "line", "points": [[125.325, 178.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[126.153, 178.95], [126.825, 179.622], [126.825, 180.45]]},
-                 {"id": "p3", "op": "line", "points": [[126.825, 181.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[126.825, 182.328], [126.153, 183.0], [125.325, 183.0]]},
-                 {"id": "p5", "op": "line", "points": [[124.275, 183.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[123.447, 183.0], [122.775, 182.328], [122.775, 181.5]]},
-                 {"id": "p7", "op": "line", "points": [[122.775, 180.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[122.775, 179.622], [123.447, 178.95], [124.275, 178.95]]},
+                 {"id": "p0", "op": "move", "points": [[124.275, 178.8]]},
+                 {"id": "p1", "op": "line", "points": [[125.325, 178.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[126.153, 178.8], [126.825, 179.472], [126.825, 180.3]]},
+                 {"id": "p3", "op": "line", "points": [[126.825, 181.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[126.825, 182.178], [126.153, 182.85], [125.325, 182.85]]},
+                 {"id": "p5", "op": "line", "points": [[124.275, 182.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[123.447, 182.85], [122.775, 182.178], [122.775, 181.35]]},
+                 {"id": "p7", "op": "line", "points": [[122.775, 180.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[122.775, 179.472], [123.447, 178.8], [124.275, 178.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s--4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[124.425, 179.85]]},
-                 {"id": "p1", "op": "line", "points": [[125.175, 179.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[125.631, 179.85], [126.0, 180.219], [126.0, 180.675]]},
-                 {"id": "p3", "op": "line", "points": [[126.0, 181.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[126.0, 181.731], [125.631, 182.1], [125.175, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[124.425, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[123.969, 182.1], [123.6, 181.731], [123.6, 181.275]]},
-                 {"id": "p7", "op": "line", "points": [[123.6, 180.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[123.6, 180.219], [123.969, 179.85], [124.425, 179.85]]},
+                 {"id": "p0", "op": "move", "points": [[124.425, 179.7]]},
+                 {"id": "p1", "op": "line", "points": [[125.175, 179.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[125.631, 179.7], [126.0, 180.069], [126.0, 180.525]]},
+                 {"id": "p3", "op": "line", "points": [[126.0, 181.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[126.0, 181.581], [125.631, 181.95], [125.175, 181.95]]},
+                 {"id": "p5", "op": "line", "points": [[124.425, 181.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[123.969, 181.95], [123.6, 181.581], [123.6, 181.125]]},
+                 {"id": "p7", "op": "line", "points": [[123.6, 180.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[123.6, 180.069], [123.969, 179.7], [124.425, 179.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                },
                {
                 "id": "rv-o-0",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[131.475, 178.95]]},
-                 {"id": "p1", "op": "line", "points": [[132.525, 178.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[133.353, 178.95], [134.025, 179.622], [134.025, 180.45]]},
-                 {"id": "p3", "op": "line", "points": [[134.025, 181.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[134.025, 182.328], [133.353, 183.0], [132.525, 183.0]]},
-                 {"id": "p5", "op": "line", "points": [[131.475, 183.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[130.647, 183.0], [129.975, 182.328], [129.975, 181.5]]},
-                 {"id": "p7", "op": "line", "points": [[129.975, 180.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[129.975, 179.622], [130.647, 178.95], [131.475, 178.95]]},
+                 {"id": "p0", "op": "move", "points": [[131.475, 178.8]]},
+                 {"id": "p1", "op": "line", "points": [[132.525, 178.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[133.353, 178.8], [134.025, 179.472], [134.025, 180.3]]},
+                 {"id": "p3", "op": "line", "points": [[134.025, 181.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[134.025, 182.178], [133.353, 182.85], [132.525, 182.85]]},
+                 {"id": "p5", "op": "line", "points": [[131.475, 182.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[130.647, 182.85], [129.975, 182.178], [129.975, 181.35]]},
+                 {"id": "p7", "op": "line", "points": [[129.975, 180.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[129.975, 179.472], [130.647, 178.8], [131.475, 178.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s-0",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[131.625, 179.85]]},
-                 {"id": "p1", "op": "line", "points": [[132.375, 179.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[132.831, 179.85], [133.2, 180.219], [133.2, 180.675]]},
-                 {"id": "p3", "op": "line", "points": [[133.2, 181.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[133.2, 181.731], [132.831, 182.1], [132.375, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[131.625, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[131.169, 182.1], [130.8, 181.731], [130.8, 181.275]]},
-                 {"id": "p7", "op": "line", "points": [[130.8, 180.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[130.8, 180.219], [131.169, 179.85], [131.625, 179.85]]},
+                 {"id": "p0", "op": "move", "points": [[131.625, 179.7]]},
+                 {"id": "p1", "op": "line", "points": [[132.375, 179.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[132.831, 179.7], [133.2, 180.069], [133.2, 180.525]]},
+                 {"id": "p3", "op": "line", "points": [[133.2, 181.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[133.2, 181.581], [132.831, 181.95], [132.375, 181.95]]},
+                 {"id": "p5", "op": "line", "points": [[131.625, 181.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[131.169, 181.95], [130.8, 181.581], [130.8, 181.125]]},
+                 {"id": "p7", "op": "line", "points": [[130.8, 180.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[130.8, 180.069], [131.169, 179.7], [131.625, 179.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                },
                {
                 "id": "rv-o-4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[138.675, 178.95]]},
-                 {"id": "p1", "op": "line", "points": [[139.725, 178.95]]},
-                 {"id": "p2", "op": "cubic", "points": [[140.553, 178.95], [141.225, 179.622], [141.225, 180.45]]},
-                 {"id": "p3", "op": "line", "points": [[141.225, 181.5]]},
-                 {"id": "p4", "op": "cubic", "points": [[141.225, 182.328], [140.553, 183.0], [139.725, 183.0]]},
-                 {"id": "p5", "op": "line", "points": [[138.675, 183.0]]},
-                 {"id": "p6", "op": "cubic", "points": [[137.847, 183.0], [137.175, 182.328], [137.175, 181.5]]},
-                 {"id": "p7", "op": "line", "points": [[137.175, 180.45]]},
-                 {"id": "p8", "op": "cubic", "points": [[137.175, 179.622], [137.847, 178.95], [138.675, 178.95]]},
+                 {"id": "p0", "op": "move", "points": [[138.675, 178.8]]},
+                 {"id": "p1", "op": "line", "points": [[139.725, 178.8]]},
+                 {"id": "p2", "op": "cubic", "points": [[140.553, 178.8], [141.225, 179.472], [141.225, 180.3]]},
+                 {"id": "p3", "op": "line", "points": [[141.225, 181.35]]},
+                 {"id": "p4", "op": "cubic", "points": [[141.225, 182.178], [140.553, 182.85], [139.725, 182.85]]},
+                 {"id": "p5", "op": "line", "points": [[138.675, 182.85]]},
+                 {"id": "p6", "op": "cubic", "points": [[137.847, 182.85], [137.175, 182.178], [137.175, 181.35]]},
+                 {"id": "p7", "op": "line", "points": [[137.175, 180.3]]},
+                 {"id": "p8", "op": "cubic", "points": [[137.175, 179.472], [137.847, 178.8], [138.675, 178.8]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.78]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0, 0, 0, 0.8]}}
                },
                {
                 "id": "rv-s-4.8",
                 "commands": [
-                 {"id": "p0", "op": "move", "points": [[138.825, 179.85]]},
-                 {"id": "p1", "op": "line", "points": [[139.575, 179.85]]},
-                 {"id": "p2", "op": "cubic", "points": [[140.031, 179.85], [140.4, 180.219], [140.4, 180.675]]},
-                 {"id": "p3", "op": "line", "points": [[140.4, 181.275]]},
-                 {"id": "p4", "op": "cubic", "points": [[140.4, 181.731], [140.031, 182.1], [139.575, 182.1]]},
-                 {"id": "p5", "op": "line", "points": [[138.825, 182.1]]},
-                 {"id": "p6", "op": "cubic", "points": [[138.369, 182.1], [138.0, 181.731], [138.0, 181.275]]},
-                 {"id": "p7", "op": "line", "points": [[138.0, 180.675]]},
-                 {"id": "p8", "op": "cubic", "points": [[138.0, 180.219], [138.369, 179.85], [138.825, 179.85]]},
+                 {"id": "p0", "op": "move", "points": [[138.825, 179.7]]},
+                 {"id": "p1", "op": "line", "points": [[139.575, 179.7]]},
+                 {"id": "p2", "op": "cubic", "points": [[140.031, 179.7], [140.4, 180.069], [140.4, 180.525]]},
+                 {"id": "p3", "op": "line", "points": [[140.4, 181.125]]},
+                 {"id": "p4", "op": "cubic", "points": [[140.4, 181.581], [140.031, 181.95], [139.575, 181.95]]},
+                 {"id": "p5", "op": "line", "points": [[138.825, 181.95]]},
+                 {"id": "p6", "op": "cubic", "points": [[138.369, 181.95], [138.0, 181.581], [138.0, 181.125]]},
+                 {"id": "p7", "op": "line", "points": [[138.0, 180.525]]},
+                 {"id": "p8", "op": "cubic", "points": [[138.0, 180.069], [138.369, 179.7], [138.825, 179.7]]},
                  {"id": "p9", "op": "close"}
                 ],
-                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.9]}}
+                "fill": {"type": "solid", "color": {"type": "color", "value": [0.549, 0.6549, 0.7843, 0.92]}}
                }
               ]
              }
@@ -43723,8 +43550,8 @@
              {
               "id": "stem",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[0.0, 7.8]]},
-               {"id": "p1", "op": "line", "points": [[4.8, 4.5]]},
+               {"id": "p0", "op": "move", "points": [[0.0, 7.5]]},
+               {"id": "p1", "op": "cubic", "points": [[1.5, 5.1], [3.3, 4.5], [6.0, 4.5]]},
                {"id": "p2", "op": "line", "points": [[256.5, 4.5]]}
               ],
               "stroke": {
@@ -44721,15 +44548,16 @@
              {
               "id": "body",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[44.4, 6.0]]},
-               {"id": "p1", "op": "line", "points": [[465.6, 6.0]]},
-               {"id": "p2", "op": "cubic", "points": [[472.227, 6.0], [477.6, 11.372], [477.6, 18.0]]},
-               {"id": "p3", "op": "line", "points": [[477.6, 93.0]]},
-               {"id": "p4", "op": "line", "points": [[465.6, 105.0]]},
-               {"id": "p5", "op": "line", "points": [[44.4, 105.0]]},
-               {"id": "p6", "op": "cubic", "points": [[37.772, 105.0], [32.4, 99.628], [32.4, 93.0]]},
-               {"id": "p7", "op": "line", "points": [[32.4, 18.0]]},
-               {"id": "p8", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[47.4, 6.0]]},
+               {"id": "p1", "op": "line", "points": [[462.6, 6.0]]},
+               {"id": "p2", "op": "cubic", "points": [[470.885, 6.0], [477.6, 12.716], [477.6, 21.0]]},
+               {"id": "p3", "op": "line", "points": [[477.6, 90.0]]},
+               {"id": "p4", "op": "cubic", "points": [[477.6, 98.284], [470.885, 105.0], [462.6, 105.0]]},
+               {"id": "p5", "op": "line", "points": [[47.4, 105.0]]},
+               {"id": "p6", "op": "cubic", "points": [[39.116, 105.0], [32.4, 98.284], [32.4, 90.0]]},
+               {"id": "p7", "op": "line", "points": [[32.4, 21.0]]},
+               {"id": "p8", "op": "cubic", "points": [[32.4, 12.716], [39.116, 6.0], [47.4, 6.0]]},
+               {"id": "p9", "op": "close"}
               ],
               "fill": {
                "type": "linear",
@@ -44744,15 +44572,16 @@
              {
               "id": "body-rim",
               "commands": [
-               {"id": "p0", "op": "move", "points": [[44.4, 6.0]]},
-               {"id": "p1", "op": "line", "points": [[465.6, 6.0]]},
-               {"id": "p2", "op": "cubic", "points": [[472.227, 6.0], [477.6, 11.372], [477.6, 18.0]]},
-               {"id": "p3", "op": "line", "points": [[477.6, 93.0]]},
-               {"id": "p4", "op": "line", "points": [[465.6, 105.0]]},
-               {"id": "p5", "op": "line", "points": [[44.4, 105.0]]},
-               {"id": "p6", "op": "cubic", "points": [[37.772, 105.0], [32.4, 99.628], [32.4, 93.0]]},
-               {"id": "p7", "op": "line", "points": [[32.4, 18.0]]},
-               {"id": "p8", "op": "close"}
+               {"id": "p0", "op": "move", "points": [[47.4, 6.0]]},
+               {"id": "p1", "op": "line", "points": [[462.6, 6.0]]},
+               {"id": "p2", "op": "cubic", "points": [[470.885, 6.0], [477.6, 12.716], [477.6, 21.0]]},
+               {"id": "p3", "op": "line", "points": [[477.6, 90.0]]},
+               {"id": "p4", "op": "cubic", "points": [[477.6, 98.284], [470.885, 105.0], [462.6, 105.0]]},
+               {"id": "p5", "op": "line", "points": [[47.4, 105.0]]},
+               {"id": "p6", "op": "cubic", "points": [[39.116, 105.0], [32.4, 98.284], [32.4, 90.0]]},
+               {"id": "p7", "op": "line", "points": [[32.4, 21.0]]},
+               {"id": "p8", "op": "cubic", "points": [[32.4, 12.716], [39.116, 6.0], [47.4, 6.0]]},
+               {"id": "p9", "op": "close"}
               ],
               "stroke": {
                "paint": {"type": "solid", "color": {"type": "color", "value": [0.3647, 0.4275, 0.5098, 0.7]}},

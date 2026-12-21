@@ -1244,39 +1244,64 @@ def picture_frame(ident: str, box) -> dict:
     return group(ident, {**absolute(x, y, w, h), **PASSIVE}, parts)
 
 
-def prey_chamfer_d(x: float, y: float, w: float, h: float, *, tl: float = 12.0, tr: float = 4.0,
-                   br: float = 16.0, bl: float = 7.0) -> str:
-    """Prey asymmetric steel-glass silhouette (sections 2.6, 6, 10.3): slanted
-    leading top shoulder, tight top-right curve, signature deep diagonal
-    bottom-right chamfer, and smooth curved bottom-left foot."""
-    k = 0.5523
-    x1, y1 = x + w, y + h
-    parts = [f"M{x + tl:g} {y:g}"]
-    if tr > 0:
-        parts.append(f"H{x1 - tr:g}C{x1 - tr + tr * k:g} {y:g} {x1:g} {y + tr - tr * k:g} {x1:g} {y + tr:g}")
-    else:
-        parts.append(f"H{x1:g}")
-    parts.append(f"V{y1 - br:g}L{x1 - br:g} {y1:g}")
-    if bl > 0:
-        parts.append(f"H{x + bl:g}C{x + bl - bl * k:g} {y1:g} {x:g} {y1 - bl + bl * k:g} {x:g} {y1 - bl:g}")
-    else:
-        parts.append(f"H{x:g}")
-    parts.append(f"V{y + tl:g}Z")
-    return "".join(parts)
+def prey_button_hull_d(x: float, y: float, w: float, h: float, *, crown_inset: float = 10.0,
+                       bot_lobe: float = 15.0, top_r: float = 7.0) -> str:
+    """Organic arched Prey button silhouette inspired directly by
+    button/corner.svg and button/invcorner.svg: a slightly narrower flat crown,
+    steeply swept Bezier flanks curving smoothly outward (never rigid 45-degree
+    bevels), and lush rounded bottom lobes curling into the flat foot rail."""
+    x0, y0, x1, y1 = x, y, x + w, y + h
+    ti = min(crown_inset, w * 0.22)
+    tr = min(top_r, max(2.0, w * 0.14))
+    br = min(bot_lobe, h * 0.46, w * 0.28)
+    k = 0.56
+    return (
+        f"M{x0 + ti + tr:g} {y0:g}"
+        f"H{x1 - ti - tr:g}"
+        # Right swept Prey button flank (horizontal at crown -> vertical at belly).
+        f"C{x1 - ti * 0.35:g} {y0:g} {x1:g} {y0 + (h - br) * 0.36:g} {x1:g} {y1 - br:g}"
+        # Lush bottom-right Prey lobe into flat foot rail.
+        f"C{x1:g} {y1 - br * (1.0 - k):g} {x1 - br * (1.0 - k):g} {y1:g} {x1 - br:g} {y1:g}"
+        f"H{x0 + br:g}"
+        # Lush bottom-left Prey lobe.
+        f"C{x0 + br * (1.0 - k):g} {y1:g} {x0:g} {y1 - br * (1.0 - k):g} {x0:g} {y1 - br:g}"
+        # Left swept Prey button flank mirroring the right.
+        f"C{x0:g} {y0 + (h - br) * 0.36:g} {x0 + ti * 0.35:g} {y0:g} {x0 + ti + tr:g} {y0:g}Z"
+    )
 
 
-def prey_slanted_poly_d(points: list[tuple[float, float]]) -> str:
-    return "M" + "L".join(f"{px:g} {py:g}" for px, py in points) + "Z"
+def prey_row_hull_d(x: float, y: float, w: float, h: float, *, lobe: float = 14.0, sweep: float = 9.0) -> str:
+    """Organic asymmetric Prey plate silhouette inspired directly by
+    textbar_corner.svg and textbar_invcorner.svg: a lush curved top-left
+    shoulder sweeping smoothly inward toward the foot, paired with a subtly
+    arched top-right sweeping outward into a lush bottom-right lobe."""
+    x0, y0, x1, y1 = x, y, x + w, y + h
+    lb = min(lobe, h * 0.44, w * 0.24)
+    sw = min(sweep, w * 0.18)
+    k = 0.56
+    return (
+        f"M{x0 + lb:g} {y0:g}"
+        f"H{x1 - sw - 5.0:g}"
+        # Right swept flank (textbar_invcorner): top horizontal -> belly vertical.
+        f"C{x1 - sw * 0.22:g} {y0:g} {x1:g} {y0 + (h - lb) * 0.40:g} {x1:g} {y1 - lb:g}"
+        # Lush bottom-right lobe into foot rail.
+        f"C{x1:g} {y1 - lb * (1.0 - k):g} {x1 - lb * (1.0 - k):g} {y1:g} {x1 - lb:g} {y1:g}"
+        f"H{x0 + sw + 5.0:g}"
+        # Left swept flank (textbar_corner): bottom horizontal -> shoulder vertical.
+        f"C{x0 + sw * 0.22:g} {y1:g} {x0:g} {y1 - (h - lb) * 0.40:g} {x0:g} {y0 + lb:g}"
+        # Lush top-left shoulder back into top rail.
+        f"C{x0:g} {y0 + lb * (1.0 - k):g} {x0 + lb * (1.0 - k):g} {y0:g} {x0 + lb:g} {y0:g}Z"
+    )
 
 
 def prey_hook_hairline(ident: str, box, *, tint: list[float] | None = None, ring_r: float = 2.0) -> dict:
-    """Prey bar.tga-inspired hairline accent: a tiny hooked start, slim rail,
-    and hollow trailing ring."""
+    """Prey bar.tga-inspired hairline accent: a tiny curved hook start, slim
+    rail, and hollow trailing ring."""
     x, y, w, h = box
     col = tint or rgb("#9AB1CA", 0.72)
     cy = h / 2.0
     end_x = max(ring_r * 2 + 4.0, w - ring_r - 1.0)
-    hook_d = f"M0 {cy + 2.2:g}L3.2 {cy:g}H{end_x - ring_r:g}"
+    hook_d = f"M0 {cy + 2.0:g}C1.0 {cy + 0.4:g} 2.2 {cy:g} 4.0 {cy:g}H{end_x - ring_r:g}"
     ring_d = ellipse_d(end_x, cy, ring_r, ring_r)
     return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, [
         svg("stem", hook_d, stroke=stroke(solid(col), 1.0 * U, minimum=1, join="round", cap="round")),
@@ -1284,46 +1309,39 @@ def prey_hook_hairline(ident: str, box, *, tint: list[float] | None = None, ring
     ])
 
 
-def prey_steel_panel(ident: str, box, *, tl: float = 11.0, tr: float = 4.0, br: float = 14.0, bl: float = 6.0,
-                     fill_alpha: float = 0.56, rivets: bool = True, socket: bool = True) -> dict:
-    """Asymmetric Prey steel-glass panel replacing plain rectangular boxes:
-    leading-to-trailing slate glass wash, multi-band dark/steel rail, top-left
-    socketed steel corner gusset, bottom-right diagonal steel brace, and
-    optional bottom 3-rivet cluster."""
+def prey_steel_panel(ident: str, box, *, lobe: float = 14.0, sweep: float = 9.0,
+                     fill_alpha: float = 0.56, rivets: bool = True) -> dict:
+    """Organic Prey steel-glass panel modeled on textbar/button curvature:
+    leading-to-trailing slate-blue glass fade (0.77 -> 0.06 spirit over dark
+    recess), continuous sculpted double-edge steel rim, bright top/foot steel
+    rails, and optional bottom 3-rivet cluster. Zero 45-degree corner cuts."""
     x, y, w, h = box
-    d = prey_chamfer_d(0.5, 0.5, w - 1.0, h - 1.0, tl=tl, tr=tr, br=br, bl=bl)
+    d = prey_row_hull_d(0.8, 0.8, w - 1.6, h - 1.6, lobe=lobe, sweep=sweep)
+    d_in = prey_row_hull_d(2.4, 2.4, w - 4.8, h - 4.8, lobe=max(4.0, lobe - 1.6), sweep=max(3.0, sweep - 0.8))
     paths = [
         svg("body", d, fill=linear([0, 0], [w * U, 0], [
-            (0.0, [0.055, 0.082, 0.118, fill_alpha]),
-            (0.55, [0.022, 0.036, 0.056, fill_alpha * 0.92]),
-            (1.0, [0.012, 0.020, 0.032, fill_alpha * 0.78]),
+            (0.0, [0.068, 0.098, 0.138, fill_alpha]),
+            (0.45, [0.032, 0.048, 0.072, fill_alpha * 0.92]),
+            (1.0, [0.012, 0.020, 0.032, fill_alpha * 0.74]),
         ])),
-        svg("shadow-bevel", d, stroke=stroke(solid([0, 0, 0, 0.78]), 2.4 * U, minimum=2, join="round")),
-        svg("mid-rim", d, stroke=stroke(solid(rgb("#5D6D82", 0.85)), 1.45 * U, minimum=1, join="round")),
-        svg("top-rail", f"M{tl + 1:g} 0.75H{w - tr - 1:g}",
-            stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 1.05 * U, minimum=1, cap="round")),
-        svg("foot-rail", f"M{bl + 1:g} {h - 0.75:g}H{w - br - 1:g}",
-            stroke=stroke(solid(rgb("#B3C6E2", 0.86)), 1.0 * U, minimum=1, cap="round")),
-        # Bottom-right diagonal Prey chamfer brace.
-        svg("br-brace", f"M{w - 0.8:g} {h - br - 6:g}V{h - br:g}L{w - br:g} {h - 0.8:g}H{w - br - 8:g}",
-            stroke=stroke(solid(rgb("#CCDEFA", 0.92)), 1.35 * U, minimum=1, join="round", cap="round")),
-        svg("br-inner", f"M{w - 3.6:g} {h - br - 2:g}V{h - br + 1.5:g}L{w - br + 1.5:g} {h - 3.6:g}H{w - br - 3:g}",
-            stroke=stroke(solid(rgb("#6F86A1", 0.55)), 0.8 * U, minimum=1, join="round", cap="round")),
+        # Subtle Prey leading-to-trailing steel-blue sheen (button/strip motif).
+        svg("glass-sheen", d_in, fill=linear([0, 0], [w * U, 0], [
+            (0.0, rgb("#6F86A1", 0.22)),
+            (0.45, rgb("#6F86A1", 0.08)),
+            (1.0, rgb("#6F86A1", 0.0)),
+        ])),
+        svg("shadow-bevel", d, stroke=stroke(solid([0, 0, 0, 0.78]), 2.6 * U, minimum=2, join="round")),
+        svg("steel-body", d, stroke=stroke(solid(rgb("#5F748C", 0.92)), 1.65 * U, minimum=1, join="round")),
+        svg("steel-hi", d, stroke=stroke(solid(rgb("#B3C6E2", 0.88)), 0.8 * U, minimum=1, join="round")),
+        svg("inner-rim", d_in, stroke=stroke(solid(rgb("#6F86A1", 0.30)), 0.75 * U, minimum=1, join="round")),
     ]
-    if socket and tl >= 8.0:
-        # Top-left sculpted steel corner ear + subtle dark socket ring.
-        ear_d = prey_slanted_poly_d([(0.6, tl + 5), (0.6, tl), (tl, 0.6), (tl + 7, 0.6), (tl + 3, 4.6), (4.6, tl + 3)])
-        paths.append(svg("tl-ear", ear_d, fill=solid(rgb("#4D5B6E", 0.88)),
-                         stroke=stroke(solid(rgb("#B3C6E2", 0.88)), 0.8 * U, minimum=1, join="round")))
-        paths.append(svg("tl-socket", ellipse_d(tl * 0.52 + 1.2, tl * 0.52 + 1.2, 1.55, 1.55),
-                         fill=solid(rgb("#171B20", 0.95)), stroke=stroke(solid(rgb("#97B2D7", 0.75)), 0.55 * U, minimum=1)))
     if rivets and w >= 120:
         cx = w * 0.5
         for off in (-5.5, 0.0, 5.5):
-            paths.append(svg(f"rv-bg-{off:g}", rounded_d(cx + off - 1.5, h - 3.1, 3.0, 3.0, 1.1),
-                             fill=solid([0, 0, 0, 0.72])))
-            paths.append(svg(f"rv-st-{off:g}", rounded_d(cx + off - 0.9, h - 2.4, 1.8, 1.6, 0.6),
-                             fill=solid(rgb("#8BA4C4", 0.85))))
+            paths.append(svg(f"rv-bg-{off:g}", rounded_d(cx + off - 1.5, h - 3.2, 3.0, 3.0, 1.1),
+                             fill=solid([0, 0, 0, 0.74])))
+            paths.append(svg(f"rv-st-{off:g}", rounded_d(cx + off - 0.9, h - 2.5, 1.8, 1.6, 0.6),
+                             fill=solid(rgb("#8BA4C4", 0.88))))
     return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, paths)
 
 
@@ -1399,16 +1417,16 @@ def prey_claw_gauge(doc: Document, ident: str, box, progress_state: str, *,
     ])
 
 
-def prey_arena_viewport(doc: Document, ident: str, box, shot_state: str, *, tl: float = 11.0, tr: float = 4.0,
-                        br: float = 15.0, bl: float = 6.0, overlay_children: list[dict] = (),
-                        show_when=None, rivets: bool = True) -> dict:
-    """Cohesive Prey asymmetric chamfered levelshot viewport: vector-masks the
-    map screenshot cleanly to the chamfered silhouette and frames it with Prey's
-    multi-band steel-glass bezel, top-left socketed ear, bottom-right diagonal
-    brace, and optional riveted foot."""
+def prey_arena_viewport(doc: Document, ident: str, box, shot_state: str, *, lobe: float = 13.0, sweep: float = 8.0,
+                        overlay_children: list[dict] = (), show_when=None, rivets: bool = True) -> dict:
+    """Cohesive Prey organic curved levelshot viewport (inspired by textbar and
+    button Bezier curvature): vector-masks the arena screenshot cleanly inside
+    the swept steel-glass silhouette with a continuous sculpted steel bezel and
+    optional bottom rivets."""
     x, y, w, h = box
-    mask_d = prey_chamfer_d(1.0, 1.0, w - 2.0, h - 2.0, tl=tl, tr=tr, br=br, bl=bl)
-    frame_d = prey_chamfer_d(0.6, 0.6, w - 1.2, h - 1.2, tl=tl, tr=tr, br=br, bl=bl)
+    mask_d = prey_row_hull_d(1.2, 1.2, w - 2.4, h - 2.4, lobe=lobe, sweep=sweep)
+    frame_d = prey_row_hull_d(0.7, 0.7, w - 1.4, h - 1.4, lobe=lobe, sweep=sweep)
+    inner_d = prey_row_hull_d(2.3, 2.3, w - 4.6, h - 4.6, lobe=max(4.0, lobe - 1.6), sweep=max(3.0, sweep - 0.8))
     shot = picture(f"{ident}-img", RETAINED_GENERIC_SHOT, {**absolute(0, 0, w, h),
                                                            "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
     doc.bind(f"{ident}-img", "image", {"state": shot_state})
@@ -1416,25 +1434,18 @@ def prey_arena_viewport(doc: Document, ident: str, box, shot_state: str, *, tl: 
     clipped = group(f"{ident}-clip", {**absolute(0, 0, w, h), **PASSIVE}, masked_contents,
                     mask={"paths": [svg("mask", mask_d, fill=solid([1, 1, 1, 1]))]})
     bezel_paths = [
-        svg("outer-dark", frame_d, stroke=stroke(solid([0, 0, 0, 0.82]), 2.5 * U, minimum=2, join="round")),
-        svg("steel-mid", frame_d, stroke=stroke(solid(rgb("#5B6E84", 0.90)), 1.5 * U, minimum=1, join="round")),
-        svg("steel-hi", frame_d, stroke=stroke(solid(rgb("#A7C4E8", 0.92)), 0.85 * U, minimum=1, join="round")),
-        # Top-left slate bracket ear with subtle socket dot.
-        svg("tl-ear", prey_slanted_poly_d([(0.8, tl + 4), (0.8, tl), (tl, 0.8), (tl + 6, 0.8), (tl + 2, 4.2), (4.2, tl + 2)]),
-            fill=solid(rgb("#4A596C", 0.92)), stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 0.75 * U, minimum=1, join="round")),
-        svg("tl-dot", ellipse_d(tl * 0.5 + 1.0, tl * 0.5 + 1.0, 1.35, 1.35),
-            fill=solid(rgb("#171B20", 0.96)), stroke=stroke(solid(rgb("#A7C4E8", 0.75)), 0.5 * U, minimum=1)),
-        # Bottom-right diagonal Prey brace.
-        svg("br-brace", f"M{w - 0.8:g} {h - br - 6:g}V{h - br:g}L{w - br:g} {h - 0.8:g}H{w - br - 8:g}",
-            stroke=stroke(solid(rgb("#CCDEFA", 0.95)), 1.35 * U, minimum=1, join="round", cap="round")),
+        svg("outer-dark", frame_d, stroke=stroke(solid([0, 0, 0, 0.84]), 2.8 * U, minimum=2, join="round")),
+        svg("steel-mid", frame_d, stroke=stroke(solid(rgb("#657B94", 0.94)), 1.75 * U, minimum=1, join="round")),
+        svg("steel-hi", frame_d, stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 0.85 * U, minimum=1, join="round")),
+        svg("inner-edge", inner_d, stroke=stroke(solid(rgb("#6F86A1", 0.36)), 0.75 * U, minimum=1, join="round")),
     ]
     if rivets and w >= 120:
         cx = w * 0.5
         for off in (-4.8, 0.0, 4.8):
-            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(cx + off - 1.35, h - 2.7, 2.7, 2.7, 1.0),
-                                   fill=solid([0, 0, 0, 0.78])))
-            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(cx + off - 0.8, h - 2.1, 1.6, 1.5, 0.55),
-                                   fill=solid(rgb("#8CA7C8", 0.9))))
+            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(cx + off - 1.35, h - 2.8, 2.7, 2.7, 1.0),
+                                   fill=solid([0, 0, 0, 0.80])))
+            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(cx + off - 0.8, h - 2.2, 1.6, 1.5, 0.55),
+                                   fill=solid(rgb("#8CA7C8", 0.92))))
     bezel = vector(f"{ident}-bezel", {**absolute(0, 0, w, h), **PASSIVE}, bezel_paths)
     inner = [clipped, bezel]
     if show_when is not None:
@@ -1445,15 +1456,14 @@ def prey_arena_viewport(doc: Document, ident: str, box, shot_state: str, *, tl: 
 
 
 def prey_notice_plate(ident: str, box) -> dict:
-    """Mini Prey claw-framed notice plate (replacing plain rectangular boxes for
-    status notices like Call Vote unavailable): mirrored socketed claw ears,
-    inset dark steel-glass body, top/foot prey.rail strips, and foot rivets."""
+    """Mini Prey claw-framed notice plate: mirrored socketed claw ears around a
+    smooth curved steel-glass body, top/foot prey.rail strips, and foot rivets."""
     x, y, w, h = box
     sy = min(1.35, h / 32.0)
     sx = sy
     claw_span = 26.0 * sx
     inset = 16.0 * sx
-    body_d = prey_chamfer_d(inset, 4.0, w - 2 * inset, h - 8.0, tl=8.0, tr=8.0, br=8.0, bl=8.0)
+    body_d = rounded_d(inset, 4.0, w - 2 * inset, h - 8.0, 10.0)
 
     def ear(points, mirror_x: bool, mirror_y: bool) -> str:
         pts = [((w - px * sx) if mirror_x else (px * sx), (h - py * sy) if mirror_y else (py * sy)) for px, py in points]
@@ -4350,7 +4360,7 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
                           align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "create.cycle_summary"),
     ]
     create_viewport = prey_arena_viewport(doc, "create-shot-vp", (cx, cy + 4, 170, 102), "create.shot",
-                                          tl=10.0, tr=3.5, br=15.0, bl=5.0, overlay_children=summary_ribbon, rivets=True)
+                                          lobe=12.0, sweep=7.5, overlay_children=summary_ribbon, rivets=True)
     # Compact search bar framed with Prey's 3-slice steel group plate.
     doc.session("createMapSearch")
     doc.session("createMapSearchClear")
@@ -5145,53 +5155,57 @@ def card_document() -> dict:
     doc.events["voteJumpCall"] = [{"op": "action", "action": flip}, {"op": "setState", "values": {"card.tab": 3}},
                                   {"op": "focus", "control": "votes_side0"}]
     yes_gauge = prey_claw_gauge(doc, "vote-yes-gauge", book((22, 42, 456, 15)), "mp.vote.yes_frac")
-    key_tab_d = prey_slanted_poly_d([(4.0, 0.5), (34.5, 0.5), (31.0, 15.5), (0.5, 15.5)])
+    key_tab_d = prey_button_hull_d(0.6, 0.6, 34.8, 14.8, crown_inset=4.0, bot_lobe=5.5, top_r=3.0)
     ballot = [
         button(doc, "vote_yes", "#str_20125", book((22, 65, 96, 26)), event=press("vote_yes", "mpVoteYes"), scale=0.31),
-        shown_when(doc, group("vote-yes-key", {**absolute(*book((122, 70, 35, 16))), **PASSIVE}, [
-            vector("vote-yes-key-bg", {**absolute(0, 0, 35, 16), **PASSIVE}, [
-                svg("tab", key_tab_d, fill=solid(rgb("#3B485A", 0.88)),
-                    stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
-            *bound(doc, label("vote-yes-key-txt", PLACEHOLDER, (0, 0, 35, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+        shown_when(doc, group("vote-yes-key", {**absolute(*book((122, 70, 36, 16))), **PASSIVE}, [
+            vector("vote-yes-key-bg", {**absolute(0, 0, 36, 16), **PASSIVE}, [
+                svg("tab", key_tab_d, fill=linear([0, 0], [36 * U, 0], [
+                    (0.0, rgb("#6F86A1", 0.65)),
+                    (1.0, rgb("#546579", 0.25)),
+                ]), stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
+            *bound(doc, label("vote-yes-key-txt", PLACEHOLDER, (0, 0, 36, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
                    "mp.keys.vote_yes"),
         ]), {"state": "mp.keys.vote_yes_bound"}),
         button(doc, "vote_no", "#str_20126", book((166, 65, 96, 26)), event=press("vote_no", "mpVoteNo"), scale=0.31),
-        shown_when(doc, group("vote-no-key", {**absolute(*book((266, 70, 35, 16))), **PASSIVE}, [
-            vector("vote-no-key-bg", {**absolute(0, 0, 35, 16), **PASSIVE}, [
-                svg("tab", key_tab_d, fill=solid(rgb("#3B485A", 0.88)),
-                    stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
-            *bound(doc, label("vote-no-key-txt", PLACEHOLDER, (0, 0, 35, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+        shown_when(doc, group("vote-no-key", {**absolute(*book((266, 70, 36, 16))), **PASSIVE}, [
+            vector("vote-no-key-bg", {**absolute(0, 0, 36, 16), **PASSIVE}, [
+                svg("tab", key_tab_d, fill=linear([0, 0], [36 * U, 0], [
+                    (0.0, rgb("#6F86A1", 0.65)),
+                    (1.0, rgb("#546579", 0.25)),
+                ]), stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
+            *bound(doc, label("vote-no-key-txt", PLACEHOLDER, (0, 0, 36, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
                    "mp.keys.vote_no"),
         ]), {"state": "mp.keys.vote_no_bound"}),
     ]
     next_vp = prey_arena_viewport(doc, "vote-next-vp", book((18, 122, 132, 88)), "mp.rot.next_shot",
-                                  tl=10.0, tr=3.5, br=13.0, bl=5.0, rivets=False)
+                                  lobe=11.0, sweep=7.0, rivets=False)
     has_queue = {"op": ">", "args": [{"state": "mp.rot.queue_count"}, 0]}
     rot_panel = [
-        prey_steel_panel("vote-rot-panel", book((10, 114, 480, 106)), tl=11.0, tr=4.0, br=14.0, bl=6.0, fill_alpha=0.58),
+        prey_steel_panel("vote-rot-panel", book((10, 114, 480, 106)), lobe=14.0, sweep=9.0, fill_alpha=0.58),
         next_vp,
         *label("vote-rot-lbl", "#str_122755", book((160, 121, 90, 16)), BODY, 0.24, rgb("#8EAAC9"), align="left", shadow=True),
-        *bound(doc, label("vote-rot-badge", PLACEHOLDER, book((248, 121, 230, 16)), BODY, 0.23, rgb("#B3C6E2"), align="right",
+        *bound(doc, label("vote-rot-badge", PLACEHOLDER, book((248, 121, 224, 16)), BODY, 0.23, rgb("#B3C6E2"), align="right",
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.badge"),
-        *bound(doc, label("vote-rot-name", PLACEHOLDER, book((160, 138, 318, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
+        *bound(doc, label("vote-rot-name", PLACEHOLDER, book((160, 138, 314, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
-        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((160, 161, 318, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
+        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((160, 161, 314, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
-        prey_hook_hairline("vote-rot-div", book((160, 178, 316, 6))),
+        prey_hook_hairline("vote-rot-div", book((160, 178, 312, 6))),
         *label("vote-q-lbl", "#str_122756", book((160, 189, 76, 18)), BODY, 0.24, TEXT_LABEL, align="left", shadow=True),
-        shown_when(doc, group("vote-q-empty", {**absolute(*book((238, 189, 146, 18))), **PASSIVE},
-                              label("vote-q-empty-txt", "#str_122757", (0, 0, 146, 18), BODY, 0.24, rgb("#BFD1FF", 0.55), align="left")),
+        shown_when(doc, group("vote-q-empty", {**absolute(*book((238, 189, 144, 18))), **PASSIVE},
+                              label("vote-q-empty-txt", "#str_122757", (0, 0, 144, 18), BODY, 0.24, rgb("#BFD1FF", 0.55), align="left")),
                    {"op": "!", "args": [has_queue]}),
-        shown_when(doc, group("vote-q-list", {**absolute(*book((238, 189, 146, 18))), **PASSIVE},
-                              bound(doc, label("vote-q-list-txt", PLACEHOLDER, (0, 0, 146, 18), BODY, 0.24, MP_TEXT_VALUE, align="left",
+        shown_when(doc, group("vote-q-list", {**absolute(*book((238, 189, 144, 18))), **PASSIVE},
+                              bound(doc, label("vote-q-list-txt", PLACEHOLDER, (0, 0, 144, 18), BODY, 0.24, MP_TEXT_VALUE, align="left",
                                                overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.queue_text")),
                    has_queue),
-        shown_when(doc, button(doc, "vote_q_clear", "#str_122759", book((386, 188, 92, 22)),
+        shown_when(doc, button(doc, "vote_q_clear", "#str_122759", book((382, 188, 92, 22)),
                                event=press("vote_q_clear", "mpPreyQueueClear", sound=tick), scale=0.22),
                    {"state": "mp.rot.has_my_queue"}),
     ]
     vote = [
-        prey_steel_panel("vote-top-panel", book((10, 10, 480, 96)), tl=11.0, tr=4.0, br=14.0, bl=6.0, fill_alpha=0.58, rivets=False),
+        prey_steel_panel("vote-top-panel", book((10, 10, 480, 96)), lobe=14.0, sweep=9.0, fill_alpha=0.58, rivets=False),
         shown_when(doc, group("vote-none", {**FULL}, [
             *label("vote-none-text", "#str_20576", book((26, 44, 300, 24)), BODY, 0.32, TEXT_LABEL, align="left", shadow=True),
             button(doc, "vote_call_jump", "#str_122761", book((342, 42, 132, 28)), event="voteJumpCall", scale=0.29),
@@ -5224,9 +5238,9 @@ def card_document() -> dict:
         if index == 0:
             content += label("call0-message", "#str_20582", page_at((20, 72, 360, 24)), BODY, 0.33, TEXT_LABEL, shadow=True)
         elif index == 7:
-            # Next Map: Prey chamfered Next Arena viewport + Random Arena + Vote Next Map!
+            # Next Map: Prey curved Next Arena viewport + Random Arena + Vote Next Map!
             nshot_vp = prey_arena_viewport(doc, "call7-shot-vp", page_at((20, 22, 176, 122)), "mp.rot.next_shot",
-                                           tl=11.0, tr=4.0, br=15.0, bl=6.0, rivets=True)
+                                           lobe=13.0, sweep=8.0, rivets=True)
             random_ok = {"op": "&&", "args": [{"op": "!=", "args": [{"state": "vote8"}, 0]}, {"op": "!", "args": [active]}]}
             content += [
                 nshot_vp,
@@ -5286,7 +5300,7 @@ def card_document() -> dict:
                         scrollbar(doc, "call5_scroll", "call5-list", page_at((147, 35, 16, 176)), "#str_20590", 15),
                         *label("call5-none", "#str_20589", page_at((174, 16, 220, 156)), BODY, 0.33, TEXT_LABEL, shadow=True)]
             call5_vp = prey_arena_viewport(doc, "call5-shot-vp", page_at((174, 16, 220, 156)), "current_levelshot",
-                                           tl=12.0, tr=4.0, br=16.0, bl=6.0,
+                                           lobe=14.0, sweep=8.5,
                                            show_when={"op": "!=", "args": [{"state": "current_levelshot"}, ""]}, rivets=True)
             content += [call5_vp,
                         button(doc, "call5_queue", "#str_122758", page_at((174, 188, 104, 26)),
@@ -5383,7 +5397,6 @@ def mappick_document() -> dict:
     # Compact Match Standings: authentic Prey slanted header_bar + open side-less dark well.
     sx, sy, sw = 32, 56, fw - 64
     well_x, well_y, well_w, well_h = sx + 6, sy + 21, sw - 12, 97
-    self_ribbon_d = prey_slanted_poly_d([(0, 0), (well_w - 6, 0), (well_w, 15), (4, 15)])
     contents += [
         *header_bar("mappick-scores-hdr", (sx, sy, sw, 21), None),
         *label("mappick-col-player", "#str_122767", (sx + 48, sy + 2, 130, 17), BODY, 0.23, rgb("#9BC0E2"), align="left", shadow=True),
@@ -5408,50 +5421,42 @@ def mappick_document() -> dict:
         doc.state[f"mp.pick.row{r}.self"] = {"type": "boolean", "initial": False}
         ry = well_y + 2 + r * 15.5
         row_nodes = [
-            shown_when(doc, vector(f"mappick-row{r}-self", {**absolute(0, 0, well_w, 15), **PASSIVE}, [
-                svg("band", self_ribbon_d, fill=linear([0, 0], [well_w * U, 0], [
-                    (0.0, rgb("#6F86A1", 0.44)),
-                    (0.65, rgb("#6F86A1", 0.18)),
-                    (1.0, rgb("#6F86A1", 0.04)),
-                ])),
-                svg("top", f"M0 0.5H{well_w - 6:g}", stroke=stroke(solid(rgb("#B3C6E2", 0.72)), 0.75 * U, minimum=1)),
-                svg("bot", f"M4 14.5H{well_w:g}", stroke=stroke(solid(rgb("#B3C6E2", 0.45)), 0.7 * U, minimum=1)),
-                svg("tick", "M0 0L4 15H1.6L0 9Z", fill=solid(rgb("#CCDEFA", 0.95))),
-            ]), {"state": f"mp.pick.row{r}.self"}),
-            shown_when(doc, box_fill(f"mappick-row{r}-red", (2, 2, 3, 11), [*TEAM_RED[:3], 0.95]),
+            # Authentic Prey curved textbar plate marking the local player's row.
+            shown_when(doc, row_plate(f"mappick-row{r}-self", well_w, 15), {"state": f"mp.pick.row{r}.self"}),
+            shown_when(doc, box_fill(f"mappick-row{r}-red", (6, 2, 3, 11), [*TEAM_RED[:3], 0.95]),
                        {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 1]}),
-            shown_when(doc, box_fill(f"mappick-row{r}-blue", (2, 2, 3, 11), [*TEAM_BLUE[:3], 0.95]),
+            shown_when(doc, box_fill(f"mappick-row{r}-blue", (6, 2, 3, 11), [*TEAM_BLUE[:3], 0.95]),
                        {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 2]}),
-            *bound(doc, label(f"mappick-row{r}-rank", PLACEHOLDER, (10, 0, 26, 15), BODY, 0.23, rgb("#8EAAC9"), align="left", centre=True),
+            *bound(doc, label(f"mappick-row{r}-rank", PLACEHOLDER, (14, 0, 26, 15), BODY, 0.23, rgb("#9BC0E2"), align="left", centre=True),
                    f"mp.pick.row{r}.rank"),
-            *bound(doc, label(f"mappick-row{r}-name", PLACEHOLDER, (42, 0, 286, 15), BODY, 0.25, TEXT_HOVER, align="left", centre=True,
+            *bound(doc, label(f"mappick-row{r}-name", PLACEHOLDER, (44, 0, 284, 15), BODY, 0.25, TEXT_HOVER, align="left", centre=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick.row{r}.name"),
             *bound(doc, label(f"mappick-row{r}-score", PLACEHOLDER, (348, 0, 58, 15), BODY, 0.25, MP_TEXT_VALUE, align="right", centre=True),
                    f"mp.pick.row{r}.score"),
             *bound(doc, label(f"mappick-row{r}-wins", PLACEHOLDER, (414, 0, 54, 15), BODY, 0.24, TEXT_LABEL, align="right", centre=True),
                    f"mp.pick.row{r}.wins"),
-            *bound(doc, label(f"mappick-row{r}-ping", PLACEHOLDER, (476, 0, 52, 15), BODY, 0.23, rgb("#8EAAC9"), align="right", centre=True),
+            *bound(doc, label(f"mappick-row{r}-ping", PLACEHOLDER, (476, 0, 50, 15), BODY, 0.23, rgb("#8EAAC9"), align="right", centre=True),
                    f"mp.pick.row{r}.ping"),
         ]
         contents.append(shown_when(doc, group(f"mappick-row{r}", {**absolute(well_x, ry, well_w, 15), **PASSIVE}, row_nodes),
                                    {"op": "<", "args": [r, {"state": "mp.pick.row_count"}]}))
 
-    # End-of-Match 3-Arena Pick Strip: asymmetric chamfered masked Prey viewports!
+    # End-of-Match 3-Arena Pick Strip: tactile Prey button-arch masked viewports!
     contents += [
         *label("mappick-vote-hdr", "#str_122763", (36, 180, 240, 20), DISPLAY, 0.31, TEXT_NAV, align="left", shadow=True, ty=-2),
         *label("mappick-vote-hint", "#str_122764", (296, 182, 278, 18), BODY, 0.24, rgb("#A6C2E0"), align="right", shadow=True),
     ]
     cw, ch, gap = 174, 146, 11
     start_x = (fw - (3 * cw + 2 * gap)) / 2
-    tl_cut, tr_r, br_cut, bl_r = 15.0, 4.0, 19.0, 7.0
-    card_mask_d = prey_chamfer_d(1.2, 1.2, cw - 2.4, ch - 2.4, tl=tl_cut, tr=tr_r, br=br_cut, bl=bl_r)
-    card_frame_d = prey_chamfer_d(0.7, 0.7, cw - 1.4, ch - 1.4, tl=tl_cut, tr=tr_r, br=br_cut, bl=bl_r)
-    # Welded top-left hooked index tab (follows the card's top-left slant cleanly!).
-    key_tab_d = prey_slanted_poly_d([(0.8, 22.0), (0.8, tl_cut), (tl_cut, 0.8), (36.0, 0.8), (28.5, 22.0)])
-    # Welded top-right slanted tally fin (slanted leading face meeting the top rail!).
-    tally_fin_d = prey_slanted_poly_d([(cw - 76.0, 0.8), (cw - tr_r, 0.8), (cw - 0.8, tr_r), (cw - 0.8, 21.0), (cw - 85.0, 21.0)])
-    # Bottom-right slanted Voted plate angled parallel to the card's bottom-right chamfer!
-    voted_plate_d = prey_slanted_poly_d([(112.0, 116.0), (cw - 9.0, 116.0), (cw - 18.0, 134.0), (104.0, 134.0)])
+    # Button-inspired sweeping Bezier hull (button/corner + invcorner geometry).
+    card_mask_d = prey_button_hull_d(1.2, 1.2, cw - 2.4, ch - 2.4, crown_inset=9.5, bot_lobe=15.0, top_r=7.0)
+    card_frame_d = prey_button_hull_d(0.7, 0.7, cw - 1.4, ch - 1.4, crown_inset=9.5, bot_lobe=15.0, top_r=7.0)
+    card_inner_d = prey_button_hull_d(2.4, 2.4, cw - 4.8, ch - 4.8, crown_inset=8.8, bot_lobe=13.5, top_r=6.4)
+    # Smooth S-curved Prey top crests clipped seamlessly inside the card mask!
+    key_crest_d = "M0 0H42C36 0 36 22 30 22H0Z"
+    key_crest_edge = "M42 0C36 0 36 22 30 22H4"
+    tally_crest_d = f"M{cw - 76:g} 0H{cw:g}V22H{cw - 88:g}C{cw - 82:g} 22 {cw - 82:g} 0 {cw - 76:g} 0Z"
+    tally_crest_edge = f"M{cw - 76:g} 0C{cw - 82:g} 0 {cw - 82:g} 22 {cw - 88:g} 22H{cw - 4:g}"
 
     for idx in range(3):
         ident = f"pick{idx}"
@@ -5472,85 +5477,73 @@ def mappick_document() -> dict:
                                                                **PASSIVE}, fit="cover")
         doc.bind(f"{ident}-shot", "image", {"state": f"mp.pick{idx}.shot"})
 
-        # Inside the chamfered mask: levelshot, hover veil, smooth top & bottom gradients, and selected steel-glass wash.
+        # Inside the smooth button-arch mask: levelshot, hover veil, curtains, curved crests & rollover sheen.
         veil = vector(f"{ident}-veil", {**absolute(0, 0, cw, ch), "opacity": number(1), **PASSIVE}, [
             svg("dim", f"M0 0H{cw:g}V{ch:g}H0Z", fill=solid([0.01, 0.02, 0.035, 0.24]))])
         curtains = vector(f"{ident}-curtains", {**absolute(0, 0, cw, ch), **PASSIVE}, [
             svg("top-grad", f"M0 0H{cw:g}V34H0Z", fill=linear([0, 0], [0, 34 * U], [
-                (0.0, [0.01, 0.02, 0.04, 0.62]),
+                (0.0, [0.01, 0.02, 0.04, 0.56]),
                 (1.0, [0.01, 0.02, 0.04, 0.0]),
             ])),
             svg("bot-grad", f"M0 64H{cw:g}V{ch:g}H0Z", fill=linear([0, 64 * U], [0, ch * U], [
                 (0.0, [0.01, 0.02, 0.04, 0.0]),
-                (0.36, [0.015, 0.028, 0.052, 0.72]),
+                (0.38, [0.015, 0.028, 0.052, 0.74]),
                 (1.0, [0.012, 0.022, 0.042, 0.94]),
             ])),
-        ])
-        sel_wash = shown_when(doc, vector(f"{ident}-sel-wash", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-            svg("sheen", f"M0 0H{cw:g}V{ch:g}H0Z", fill=linear([0, 0], [cw * U, 0], [
-                (0.0, rgb("#6F86A1", 0.30)),
-                (0.6, rgb("#6F86A1", 0.10)),
-                (1.0, rgb("#6F86A1", 0.02)),
+            # Smooth S-curved top-left key crest (outer curve clipped seamlessly by card mask!).
+            svg("key-crest", key_crest_d, fill=linear([0, 0], [42 * U, 0], [
+                (0.0, rgb("#5E748E", 0.92)),
+                (1.0, rgb("#364559", 0.86)),
             ])),
-        ]), mine)
-        clipped_body = group(f"{ident}-clip", {**absolute(0, 0, cw, ch), **PASSIVE},
-                             [img, veil, curtains, sel_wash],
-                             mask={"paths": [svg("mask", card_mask_d, fill=solid([1, 1, 1, 1]))]})
-
-        # Multi-band Prey hardware bezel + welded top-left key ear + bottom-right diagonal brace + foot rivets.
-        bezel_paths = [
-            svg("outer-dark", card_frame_d, stroke=stroke(solid([0, 0, 0, 0.85]), 2.8 * U, minimum=2, join="round")),
-            svg("steel-mid", card_frame_d, stroke=stroke(solid(rgb("#5B6E84", 0.92)), 1.6 * U, minimum=1, join="round")),
-            svg("steel-hi", card_frame_d, stroke=stroke(solid(rgb("#A7C4E8", 0.88)), 0.85 * U, minimum=1, join="round")),
-            # Welded top-left hooked index tab plate.
-            svg("key-tab", key_tab_d, fill=linear([0, 0], [36 * U, 22 * U], [
-                (0.0, rgb("#4F6076", 0.95)),
-                (1.0, rgb("#2B3544", 0.92)),
-            ]), stroke=stroke(solid(RAIL), 0.95 * U, minimum=1, join="round")),
-            # Tiny dark socket eyelet nested at the top-left corner of the key tab.
-            svg("key-socket", ellipse_d(5.8, 16.5, 1.35, 1.35),
-                fill=solid(rgb("#171B20", 0.98)), stroke=stroke(solid(rgb("#A7C4E8", 0.72)), 0.5 * U, minimum=1)),
-            # Bottom-right signature Prey diagonal corner brace.
-            svg("br-brace", f"M{cw - 0.8:g} {ch - br_cut - 8:g}V{ch - br_cut:g}L{cw - br_cut:g} {ch - 0.8:g}H{cw - br_cut - 10:g}",
-                stroke=stroke(solid(rgb("#CCDEFA", 0.94)), 1.5 * U, minimum=1, join="round", cap="round")),
-            svg("br-inner", f"M{cw - 4.0:g} {ch - br_cut - 2:g}V{ch - br_cut + 1.5:g}L{cw - br_cut + 1.5:g} {ch - 4.0:g}H{cw - br_cut - 4:g}",
-                stroke=stroke(solid(rgb("#6F86A1", 0.60)), 0.85 * U, minimum=1, join="round", cap="round")),
-        ]
-        # Subtle 3-rivet cluster along the foot rail.
-        for off in (-5.2, 0.0, 5.2):
-            rx_r = cw * 0.44 + off
-            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(rx_r - 1.45, ch - 3.0, 2.9, 2.9, 1.0), fill=solid([0, 0, 0, 0.8])))
-            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(rx_r - 0.85, ch - 2.3, 1.7, 1.6, 0.6), fill=solid(rgb("#8CA7C8", 0.9))))
-        bezel = vector(f"{ident}-bezel", {**absolute(0, 0, cw, ch), **PASSIVE}, bezel_paths)
-
-        # Integrated slanted top-right Vote Tally fin (idle dark steel vs leading bright steel glass).
+            svg("key-crest-rim", key_crest_edge, stroke=stroke(solid(rgb("#B3C6E2", 0.85)), 0.95 * U, minimum=1, join="round")),
+        ])
         tally_idle = shown_when(doc, vector(f"{ident}-vidle", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-            svg("fin", tally_fin_d, fill=linear([cw * 0.5 * U, 0], [cw * U, 0], [
-                (0.0, rgb("#1B2533", 0.90)),
-                (1.0, rgb("#0E1520", 0.84)),
-            ]), stroke=stroke(solid(rgb("#7A92B0", 0.82)), 0.9 * U, minimum=1, join="round")),
+            svg("fin", tally_crest_d, fill=linear([(cw - 88) * U, 0], [cw * U, 0], [
+                (0.0, rgb("#202D3E", 0.88)),
+                (1.0, rgb("#111A25", 0.82)),
+            ])),
+            svg("fin-rim", tally_crest_edge, stroke=stroke(solid(rgb("#7A92B0", 0.82)), 0.9 * U, minimum=1, join="round")),
         ]), {"op": "!", "args": [leading]})
         tally_lead = shown_when(doc, vector(f"{ident}-vlead", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-            svg("fin", tally_fin_d, fill=linear([(cw - 85) * U, 0], [cw * U, 0], [
-                (0.0, rgb("#7B95B5", 0.95)),
-                (1.0, rgb("#4C6482", 0.90)),
-            ]), stroke=stroke(solid(rgb("#D4E6FF", 0.98)), 1.05 * U, minimum=1, join="round")),
+            svg("fin", tally_crest_d, fill=linear([(cw - 88) * U, 0], [cw * U, 0], [
+                (0.0, rgb("#7F99B8", 0.95)),
+                (1.0, rgb("#4F6784", 0.88)),
+            ])),
+            svg("fin-rim", tally_crest_edge, stroke=stroke(solid(rgb("#D8EBFF", 0.96)), 1.05 * U, minimum=1, join="round")),
         ]), leading)
-
-        # Selected luminous asymmetric steel rim + slanted Voted badge parallel to bottom-right chamfer.
-        sel_rim = shown_when(doc, vector(f"{ident}-selected", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-            svg("glow-rim", card_frame_d, stroke=stroke(solid(rgb("#D6EAFF", 0.98)), 1.85 * U, minimum=2, join="round")),
-            svg("key-lit", key_tab_d, fill=solid(rgb("#6F86A1", 0.45)),
-                stroke=stroke(solid(TEXT_HOVER), 1.15 * U, minimum=1, join="round")),
+        sel_wash = shown_when(doc, vector(f"{ident}-sel-wash", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("sheen", f"M0 0H{cw:g}V{ch:g}H0Z", fill=linear([0, 0], [cw * U, 0], [
+                (0.0, rgb("#6F86A1", 0.34)),
+                (0.65, rgb("#6F86A1", 0.12)),
+                (1.0, rgb("#6F86A1", 0.03)),
+            ])),
+            svg("key-lit", key_crest_d, fill=solid(rgb("#8BA8C8", 0.38))),
         ]), mine)
-        voted_tag = shown_when(doc, group(f"{ident}-voted", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-            vector(f"{ident}-voted-bg", {**absolute(0, 0, cw, ch), **PASSIVE}, [
-                svg("plate", voted_plate_d, fill=linear([104 * U, 116 * U], [(cw - 9) * U, 116 * U], [
-                    (0.0, rgb("#7B96B8", 0.96)),
-                    (1.0, rgb("#465D7A", 0.92)),
-                ]), stroke=stroke(solid(rgb("#D8EBFF", 0.98)), 1.0 * U, minimum=1, join="round")),
-            ]),
-            *label(f"{ident}-voted-txt", "#str_122765", (107, 116, 52, 18), BODY, 0.21, TEXT_HOVER, align="center", centre=True, shadow=True),
+        clipped_body = group(f"{ident}-clip", {**absolute(0, 0, cw, ch), **PASSIVE},
+                             [img, veil, curtains, tally_idle, tally_lead, sel_wash],
+                             mask={"paths": [svg("mask", card_mask_d, fill=solid([1, 1, 1, 1]))]})
+
+        # Sculpted continuous Prey button-arch bezel + subtle 3-rivet foot cluster.
+        bezel_paths = [
+            svg("outer-dark", card_frame_d, stroke=stroke(solid([0, 0, 0, 0.86]), 3.0 * U, minimum=2, join="round")),
+            svg("steel-mid", card_frame_d, stroke=stroke(solid(rgb("#657B94", 0.95)), 1.85 * U, minimum=1, join="round")),
+            svg("steel-hi", card_frame_d, stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 0.85 * U, minimum=1, join="round")),
+            svg("inner-edge", card_inner_d, stroke=stroke(solid(rgb("#6F86A1", 0.36)), 0.75 * U, minimum=1, join="round")),
+        ]
+        for off in (-5.2, 0.0, 5.2):
+            rx_r = cw * 0.5 + off
+            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(rx_r - 1.45, ch - 3.0, 2.9, 2.9, 1.0), fill=solid([0, 0, 0, 0.82])))
+            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(rx_r - 0.85, ch - 2.3, 1.7, 1.6, 0.6), fill=solid(rgb("#8CA7C8", 0.92))))
+        bezel = vector(f"{ident}-bezel", {**absolute(0, 0, cw, ch), **PASSIVE}, bezel_paths)
+
+        # Selected luminous organic button-arch rim + real 3-slice Prey rollover button Voted badge!
+        sel_rim = shown_when(doc, vector(f"{ident}-selected", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("glow-rim", card_frame_d, stroke=stroke(solid(rgb("#D8EBFF", 0.98)), 1.9 * U, minimum=2, join="round")),
+        ]), mine)
+        voted_tag = shown_when(doc, group(f"{ident}-voted", {**absolute(110, 117, 52, 19), **PASSIVE}, [
+            segments(f"{ident}-voted-plate", (0, 0, 52, 19), *BUTTON_LIT_ART, 9),
+            segments(f"{ident}-voted-glow", (0, 0, 52, 19), *BUTTON_LIT_ART, 9, glow=True),
+            *label(f"{ident}-voted-txt", "#str_122765", (0, 0, 52, 19), BODY, 0.21, TEXT_HOVER, align="center", centre=True, shadow=True),
         ]), mine)
 
         # Hover / focus luminous Prey white-steel rim (never changes hue!).
@@ -5558,24 +5551,31 @@ def mappick_document() -> dict:
             svg("focus-rim", card_frame_d, stroke=stroke(solid(TEXT_HOVER), 1.65 * U, minimum=2, join="round")),
         ])
 
+        meta_wide = shown_when(doc, group(f"{ident}-meta-w", {**absolute(12, 118, cw - 24, 18), **PASSIVE},
+                                          bound(doc, label(f"{ident}-meta", PLACEHOLDER, (0, 0, cw - 24, 18), BODY, 0.22, rgb("#A4C6EA"),
+                                                           align="left", shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                                                f"mp.pick{idx}.meta")), {"op": "!", "args": [mine]})
+        meta_narrow = shown_when(doc, group(f"{ident}-meta-n", {**absolute(12, 118, 96, 18), **PASSIVE},
+                                            bound(doc, label(f"{ident}-meta2", PLACEHOLDER, (0, 0, 96, 18), BODY, 0.22, rgb("#A4C6EA"),
+                                                             align="left", shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
+                                                  f"mp.pick{idx}.meta")), mine)
+
         card_parts = [
             clipped_body,
             bezel,
-            tally_idle,
-            tally_lead,
             sel_rim,
-            # Key badge numeral seated cleanly inside the top-left hooked tab.
-            *bound(doc, label(f"{ident}-key-txt", PLACEHOLDER, (10, 2, 20, 19), BODY, 0.26, TEXT_HOVER, align="center", centre=True, shadow=True),
+            # Key badge numeral seated cleanly inside the smooth top-left crest.
+            *bound(doc, label(f"{ident}-key-txt", PLACEHOLDER, (10, 2, 22, 18), BODY, 0.26, TEXT_HOVER, align="center", centre=True, shadow=True),
                    f"mp.pick{idx}.key"),
-            # Vote tally seated inside the slanted top-right fin.
-            *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (cw - 78, 2, 74, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True, shadow=True),
+            # Vote tally seated cleanly inside the smooth top-right crest.
+            *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (cw - 82, 2, 70, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True, shadow=True),
                    f"mp.pick{idx}.votes_text"),
             # Arena name, Prey bar.tga-inspired ringed hairline, and optional rule summary.
-            *bound(doc, label(f"{ident}-name", PLACEHOLDER, (10, 88, cw - 20, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
+            *bound(doc, label(f"{ident}-name", PLACEHOLDER, (12, 88, cw - 24, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.name"),
-            prey_hook_hairline(f"{ident}-div", (10, 110, cw - 30, 5), tint=rgb("#9AB1CA", 0.65), ring_r=1.7),
-            *bound(doc, label(f"{ident}-meta", PLACEHOLDER, (10, 117, 94, 18), BODY, 0.22, rgb("#A4C6EA"), align="left", shadow=True,
-                              overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.meta"),
+            prey_hook_hairline(f"{ident}-div", (12, 110, cw - 28, 5), tint=rgb("#9AB1CA", 0.65), ring_r=1.7),
+            meta_wide,
+            meta_narrow,
             voted_tag,
             rim,
         ]
