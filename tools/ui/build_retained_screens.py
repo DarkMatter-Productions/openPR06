@@ -1244,6 +1244,250 @@ def picture_frame(ident: str, box) -> dict:
     return group(ident, {**absolute(x, y, w, h), **PASSIVE}, parts)
 
 
+def prey_chamfer_d(x: float, y: float, w: float, h: float, *, tl: float = 12.0, tr: float = 4.0,
+                   br: float = 16.0, bl: float = 7.0) -> str:
+    """Prey asymmetric steel-glass silhouette (sections 2.6, 6, 10.3): slanted
+    leading top shoulder, tight top-right curve, signature deep diagonal
+    bottom-right chamfer, and smooth curved bottom-left foot."""
+    k = 0.5523
+    x1, y1 = x + w, y + h
+    parts = [f"M{x + tl:g} {y:g}"]
+    if tr > 0:
+        parts.append(f"H{x1 - tr:g}C{x1 - tr + tr * k:g} {y:g} {x1:g} {y + tr - tr * k:g} {x1:g} {y + tr:g}")
+    else:
+        parts.append(f"H{x1:g}")
+    parts.append(f"V{y1 - br:g}L{x1 - br:g} {y1:g}")
+    if bl > 0:
+        parts.append(f"H{x + bl:g}C{x + bl - bl * k:g} {y1:g} {x:g} {y1 - bl + bl * k:g} {x:g} {y1 - bl:g}")
+    else:
+        parts.append(f"H{x:g}")
+    parts.append(f"V{y + tl:g}Z")
+    return "".join(parts)
+
+
+def prey_slanted_poly_d(points: list[tuple[float, float]]) -> str:
+    return "M" + "L".join(f"{px:g} {py:g}" for px, py in points) + "Z"
+
+
+def prey_hook_hairline(ident: str, box, *, tint: list[float] | None = None, ring_r: float = 2.0) -> dict:
+    """Prey bar.tga-inspired hairline accent: a tiny hooked start, slim rail,
+    and hollow trailing ring."""
+    x, y, w, h = box
+    col = tint or rgb("#9AB1CA", 0.72)
+    cy = h / 2.0
+    end_x = max(ring_r * 2 + 4.0, w - ring_r - 1.0)
+    hook_d = f"M0 {cy + 2.2:g}L3.2 {cy:g}H{end_x - ring_r:g}"
+    ring_d = ellipse_d(end_x, cy, ring_r, ring_r)
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, [
+        svg("stem", hook_d, stroke=stroke(solid(col), 1.0 * U, minimum=1, join="round", cap="round")),
+        svg("ring", ring_d, stroke=stroke(solid(col), 1.0 * U, minimum=1)),
+    ])
+
+
+def prey_steel_panel(ident: str, box, *, tl: float = 11.0, tr: float = 4.0, br: float = 14.0, bl: float = 6.0,
+                     fill_alpha: float = 0.56, rivets: bool = True, socket: bool = True) -> dict:
+    """Asymmetric Prey steel-glass panel replacing plain rectangular boxes:
+    leading-to-trailing slate glass wash, multi-band dark/steel rail, top-left
+    socketed steel corner gusset, bottom-right diagonal steel brace, and
+    optional bottom 3-rivet cluster."""
+    x, y, w, h = box
+    d = prey_chamfer_d(0.5, 0.5, w - 1.0, h - 1.0, tl=tl, tr=tr, br=br, bl=bl)
+    paths = [
+        svg("body", d, fill=linear([0, 0], [w * U, 0], [
+            (0.0, [0.055, 0.082, 0.118, fill_alpha]),
+            (0.55, [0.022, 0.036, 0.056, fill_alpha * 0.92]),
+            (1.0, [0.012, 0.020, 0.032, fill_alpha * 0.78]),
+        ])),
+        svg("shadow-bevel", d, stroke=stroke(solid([0, 0, 0, 0.78]), 2.4 * U, minimum=2, join="round")),
+        svg("mid-rim", d, stroke=stroke(solid(rgb("#5D6D82", 0.85)), 1.45 * U, minimum=1, join="round")),
+        svg("top-rail", f"M{tl + 1:g} 0.75H{w - tr - 1:g}",
+            stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 1.05 * U, minimum=1, cap="round")),
+        svg("foot-rail", f"M{bl + 1:g} {h - 0.75:g}H{w - br - 1:g}",
+            stroke=stroke(solid(rgb("#B3C6E2", 0.86)), 1.0 * U, minimum=1, cap="round")),
+        # Bottom-right diagonal Prey chamfer brace.
+        svg("br-brace", f"M{w - 0.8:g} {h - br - 6:g}V{h - br:g}L{w - br:g} {h - 0.8:g}H{w - br - 8:g}",
+            stroke=stroke(solid(rgb("#CCDEFA", 0.92)), 1.35 * U, minimum=1, join="round", cap="round")),
+        svg("br-inner", f"M{w - 3.6:g} {h - br - 2:g}V{h - br + 1.5:g}L{w - br + 1.5:g} {h - 3.6:g}H{w - br - 3:g}",
+            stroke=stroke(solid(rgb("#6F86A1", 0.55)), 0.8 * U, minimum=1, join="round", cap="round")),
+    ]
+    if socket and tl >= 8.0:
+        # Top-left sculpted steel corner ear + subtle dark socket ring.
+        ear_d = prey_slanted_poly_d([(0.6, tl + 5), (0.6, tl), (tl, 0.6), (tl + 7, 0.6), (tl + 3, 4.6), (4.6, tl + 3)])
+        paths.append(svg("tl-ear", ear_d, fill=solid(rgb("#4D5B6E", 0.88)),
+                         stroke=stroke(solid(rgb("#B3C6E2", 0.88)), 0.8 * U, minimum=1, join="round")))
+        paths.append(svg("tl-socket", ellipse_d(tl * 0.52 + 1.2, tl * 0.52 + 1.2, 1.55, 1.55),
+                         fill=solid(rgb("#171B20", 0.95)), stroke=stroke(solid(rgb("#97B2D7", 0.75)), 0.55 * U, minimum=1)))
+    if rivets and w >= 120:
+        cx = w * 0.5
+        for off in (-5.5, 0.0, 5.5):
+            paths.append(svg(f"rv-bg-{off:g}", rounded_d(cx + off - 1.5, h - 3.1, 3.0, 3.0, 1.1),
+                             fill=solid([0, 0, 0, 0.72])))
+            paths.append(svg(f"rv-st-{off:g}", rounded_d(cx + off - 0.9, h - 2.4, 1.8, 1.6, 0.6),
+                             fill=solid(rgb("#8BA4C4", 0.85))))
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, paths)
+
+
+def prey_claw_gauge(doc: Document, ident: str, box, progress_state: str, *,
+                    fill_from: list[float] | None = None, fill_to: list[float] | None = None) -> dict:
+    """Compact Prey claw-ended progress bar derived from bottombar.tga (section 6):
+    mirrored socketed claw brackets, dark recessed channel, smoothly masked
+    steel-blue beam, 4-band bottom rail, and 3-rivet clusters."""
+    x, y, w, h = box
+    sy = h / 28.0
+    sx = sy
+    claw_w = 28.4 * sx
+    inner_l = claw_w - 2.0 * sx
+    inner_r = w - claw_w + 2.0 * sx
+    track_w = max(8.0, inner_r - inner_l)
+    bar_y = 6.0 * sy
+    bar_h = 14.0 * sy
+
+    c0 = fill_from or rgb("#5069B8", 0.82)
+    c1 = fill_to or rgb("#9CC0F7", 0.95)
+
+    def scaled_claw(points, mirror: bool) -> str:
+        pts = [((w - px * sx) if mirror else (px * sx), py * sy) for px, py in points]
+        return "M" + "L".join(f"{px:g} {py:g}" for px, py in pts) + "Z"
+
+    # Recessed channel & 4-band riveted Prey foot rail.
+    bg_paths = [
+        svg("channel", f"M{inner_l:g} {bar_y:g}H{inner_r:g}V{bar_y + bar_h:g}H{inner_l:g}Z",
+            fill=solid([0.02, 0.035, 0.06, 0.72])),
+        svg("top-bevel", f"M{inner_l:g} {bar_y:g}H{inner_r:g}",
+            stroke=stroke(solid(rgb("#6D7F95", 0.55)), 0.75 * U, minimum=1)),
+    ]
+    # Animated glowing fill bar clipped cleanly between the two claws.
+    fill_clip = group(f"{ident}-clip", {**absolute(inner_l, bar_y + 1.2 * sy, 0, max(2.0, bar_h - 2.4 * sy)),
+                                        "overflow": keyword("hidden"), **PASSIVE}, [
+        vector(f"{ident}-beam", {**absolute(0, 0, track_w, max(2.0, bar_h - 2.4 * sy)), **PASSIVE}, [
+            svg("beam", f"M0 0H{track_w:g}V{max(2.0, bar_h - 2.4 * sy):g}H0Z",
+                fill=linear([0, 0], [track_w * U, 0], [(0.0, c0), (0.82, c1), (1.0, rgb("#D6EAFF", 0.98))])),
+        ]),
+    ])
+    doc.bind(f"{ident}-clip", "width", {"op": "*", "args": [{"op": "clamp", "args": [{"state": progress_state}, 0, 1]}, track_w * U]})
+
+    # Foreground hardware: 4-band foot rail, rivet clusters, and mirrored socketed claws.
+    fg_paths = []
+    for idx, (top, foot, tint) in enumerate(BAR_RAIL[1:]):
+        ty0, ty1 = top * sy, foot * sy
+        fg_paths.append(svg(f"rail-{idx}", f"M{claw_w - 1:g} {ty0:g}H{w - claw_w + 1:g}V{ty1:g}H{claw_w - 1:g}Z",
+                            fill=solid(tint)))
+    n_groups = 5 if w >= 360 else 3
+    span_riv = max(20.0, (w - 2 * claw_w) - 36.0)
+    for gi in range(n_groups):
+        frac = 0.5 if n_groups == 1 else gi / (n_groups - 1)
+        gc = claw_w + 18.0 + frac * span_riv
+        for off in (-1, 0, 1):
+            rx_pos = gc + off * (BAR_RIVET_PITCH * sx * 0.95)
+            fg_paths.append(svg(f"rv-o-{gi}-{off + 1}", rounded_d(rx_pos - 2.0 * sx, 21.4 * sy, 4.0 * sx, 6.4 * sy, 1.6 * sx),
+                                fill=solid([0, 0, 0, 0.72])))
+            fg_paths.append(svg(f"rv-s-{gi}-{off + 1}", rounded_d(rx_pos - 1.15 * sx, 22.8 * sy, 2.3 * sx, 3.5 * sy, 1.0 * sx),
+                                fill=solid(rgb("#7A92B2", 0.85))))
+    cx, cy, rx, ry = BAR_CLAW_HOLE
+    for side, mirror in (("left", False), ("right", True)):
+        hx = (w - cx * sx) if mirror else (cx * sx)
+        fg_paths.append(svg(f"claw-{side}-out", scaled_claw(BAR_CLAW_OUTLINE, mirror), fill=solid(BAR_OUTLINE)))
+        steel = svg(f"claw-{side}-st", scaled_claw(BAR_CLAW_STEEL, mirror) + ellipse_d(hx, cy * sy, rx * sx, ry * sy),
+                    fill=solid(BAR_STEEL), stroke=stroke(solid(BAR_STEEL_RIM), 0.65 * U, minimum=1, join="round"))
+        steel["fillRule"] = "evenodd"
+        fg_paths.append(steel)
+
+    return group(ident, {**absolute(x, y, w, h), **PASSIVE}, [
+        vector(f"{ident}-bg", {**absolute(0, 0, w, h), **PASSIVE}, bg_paths),
+        fill_clip,
+        vector(f"{ident}-fg", {**absolute(0, 0, w, h), **PASSIVE}, fg_paths),
+    ])
+
+
+def prey_arena_viewport(doc: Document, ident: str, box, shot_state: str, *, tl: float = 11.0, tr: float = 4.0,
+                        br: float = 15.0, bl: float = 6.0, overlay_children: list[dict] = (),
+                        show_when=None, rivets: bool = True) -> dict:
+    """Cohesive Prey asymmetric chamfered levelshot viewport: vector-masks the
+    map screenshot cleanly to the chamfered silhouette and frames it with Prey's
+    multi-band steel-glass bezel, top-left socketed ear, bottom-right diagonal
+    brace, and optional riveted foot."""
+    x, y, w, h = box
+    mask_d = prey_chamfer_d(1.0, 1.0, w - 2.0, h - 2.0, tl=tl, tr=tr, br=br, bl=bl)
+    frame_d = prey_chamfer_d(0.6, 0.6, w - 1.2, h - 1.2, tl=tl, tr=tr, br=br, bl=bl)
+    shot = picture(f"{ident}-img", RETAINED_GENERIC_SHOT, {**absolute(0, 0, w, h),
+                                                           "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
+    doc.bind(f"{ident}-img", "image", {"state": shot_state})
+    masked_contents = [shot, *overlay_children]
+    clipped = group(f"{ident}-clip", {**absolute(0, 0, w, h), **PASSIVE}, masked_contents,
+                    mask={"paths": [svg("mask", mask_d, fill=solid([1, 1, 1, 1]))]})
+    bezel_paths = [
+        svg("outer-dark", frame_d, stroke=stroke(solid([0, 0, 0, 0.82]), 2.5 * U, minimum=2, join="round")),
+        svg("steel-mid", frame_d, stroke=stroke(solid(rgb("#5B6E84", 0.90)), 1.5 * U, minimum=1, join="round")),
+        svg("steel-hi", frame_d, stroke=stroke(solid(rgb("#A7C4E8", 0.92)), 0.85 * U, minimum=1, join="round")),
+        # Top-left slate bracket ear with subtle socket dot.
+        svg("tl-ear", prey_slanted_poly_d([(0.8, tl + 4), (0.8, tl), (tl, 0.8), (tl + 6, 0.8), (tl + 2, 4.2), (4.2, tl + 2)]),
+            fill=solid(rgb("#4A596C", 0.92)), stroke=stroke(solid(rgb("#B3C6E2", 0.92)), 0.75 * U, minimum=1, join="round")),
+        svg("tl-dot", ellipse_d(tl * 0.5 + 1.0, tl * 0.5 + 1.0, 1.35, 1.35),
+            fill=solid(rgb("#171B20", 0.96)), stroke=stroke(solid(rgb("#A7C4E8", 0.75)), 0.5 * U, minimum=1)),
+        # Bottom-right diagonal Prey brace.
+        svg("br-brace", f"M{w - 0.8:g} {h - br - 6:g}V{h - br:g}L{w - br:g} {h - 0.8:g}H{w - br - 8:g}",
+            stroke=stroke(solid(rgb("#CCDEFA", 0.95)), 1.35 * U, minimum=1, join="round", cap="round")),
+    ]
+    if rivets and w >= 120:
+        cx = w * 0.5
+        for off in (-4.8, 0.0, 4.8):
+            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(cx + off - 1.35, h - 2.7, 2.7, 2.7, 1.0),
+                                   fill=solid([0, 0, 0, 0.78])))
+            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(cx + off - 0.8, h - 2.1, 1.6, 1.5, 0.55),
+                                   fill=solid(rgb("#8CA7C8", 0.9))))
+    bezel = vector(f"{ident}-bezel", {**absolute(0, 0, w, h), **PASSIVE}, bezel_paths)
+    inner = [clipped, bezel]
+    if show_when is not None:
+        node = shown_when(doc, group(ident, {**absolute(x, y, w, h), **PASSIVE}, inner), show_when)
+    else:
+        node = group(ident, {**absolute(x, y, w, h), **PASSIVE}, inner)
+    return node
+
+
+def prey_notice_plate(ident: str, box) -> dict:
+    """Mini Prey claw-framed notice plate (replacing plain rectangular boxes for
+    status notices like Call Vote unavailable): mirrored socketed claw ears,
+    inset dark steel-glass body, top/foot prey.rail strips, and foot rivets."""
+    x, y, w, h = box
+    sy = min(1.35, h / 32.0)
+    sx = sy
+    claw_span = 26.0 * sx
+    inset = 16.0 * sx
+    body_d = prey_chamfer_d(inset, 4.0, w - 2 * inset, h - 8.0, tl=8.0, tr=8.0, br=8.0, bl=8.0)
+
+    def ear(points, mirror_x: bool, mirror_y: bool) -> str:
+        pts = [((w - px * sx) if mirror_x else (px * sx), (h - py * sy) if mirror_y else (py * sy)) for px, py in points]
+        return "M" + "L".join(f"{px:g} {py:g}" for px, py in pts) + "Z"
+
+    paths = [
+        svg("body", body_d, fill=linear([0, 0], [0, h * U], [
+            (0.0, [0.06, 0.095, 0.145, 0.92]),
+            (1.0, [0.025, 0.04, 0.068, 0.94]),
+        ])),
+        svg("body-rim", body_d, stroke=stroke(solid(rgb("#5D6D82", 0.7)), 1.0 * U, minimum=1, join="round")),
+        # Top and foot Prey rails connecting the claws.
+        svg("top-rail", f"M{claw_span:g} 3.2H{w - claw_span:g}",
+            stroke=stroke(solid(RAIL), 1.6 * U, minimum=2, cap="round")),
+        svg("foot-rail", f"M{claw_span:g} {h - 3.2:g}H{w - claw_span:g}",
+            stroke=stroke(solid(RAIL), 1.6 * U, minimum=2, cap="round")),
+    ]
+    # 3-rivet cluster centered on the foot rail.
+    for off in (-6.0, 0.0, 6.0):
+        paths.append(svg(f"rv-o-{off:g}", rounded_d(w / 2 + off - 1.6, h - 5.2, 3.2, 4.0, 1.2), fill=solid([0, 0, 0, 0.78])))
+        paths.append(svg(f"rv-s-{off:g}", rounded_d(w / 2 + off - 0.9, h - 4.3, 1.8, 2.2, 0.7), fill=solid(rgb("#8CA7C8", 0.9))))
+    # Four mirrored mini-claws with oval sockets.
+    cx, cy, rx, ry = BAR_CLAW_HOLE
+    for name, mx, my in (("ul", False, True), ("ur", True, True), ("ll", False, False), ("lr", True, False)):
+        hx = (w - cx * sx) if mx else (cx * sx)
+        hy = (h - cy * sy) if my else (cy * sy)
+        paths.append(svg(f"c-{name}-out", ear(BAR_CLAW_OUTLINE, mx, my), fill=solid(BAR_OUTLINE)))
+        st = svg(f"c-{name}-st", ear(BAR_CLAW_STEEL, mx, my) + ellipse_d(hx, hy, rx * sx, ry * sy),
+                 fill=solid(BAR_STEEL), stroke=stroke(solid(BAR_STEEL_RIM), 0.7 * U, minimum=1, join="round"))
+        st["fillRule"] = "evenodd"
+        paths.append(st)
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, paths)
+
+
 def navigate(nodes: list[dict], ident: str, **directions: str) -> None:
     """Author `directions` on the control `ident`, found among `nodes` and
     their subtrees. A control that names itself is an edge; a target that is
@@ -4093,15 +4337,21 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     name = mp_text_row(doc, "create_name", (ix + 20, iy + 8, 400, 24), "#str_20144", (10, 0, 130, 24), (140, 0, 260, 24),
                        "create.name", "createName", 24, color_escapes=True)
     cx, cy = ix + 20, iy + 34
-    shot = picture("create-shot", RETAINED_GENERIC_SHOT, {**absolute(cx, cy + 4, 170, 102), "background-color": colour([0, 0, 0, 1]),
-                                                          **PASSIVE}, fit="cover")
-    doc.bind("create-shot", "image", {"state": "create.shot"})
-    summary_pill = [
-        box_fill("create-shot-pill", (cx + 1, cy + 89, 168, 16), [0.02, 0.05, 0.09, 0.78]),
-        *bound(doc, label("create-shot-summary", PLACEHOLDER, (cx + 4, cy + 89, 162, 16), BODY, 0.22, rgb("#CCDEFA"),
-                          align="center", centre=True, overflow=keyword("hidden"), **ELLIPSIS), "create.cycle_summary"),
+    summary_ribbon = [
+        vector("create-shot-pill", {**absolute(0, 74, 170, 28), **PASSIVE}, [
+            svg("fade", "M0 0H170V28H0Z", fill=linear([0, 0], [0, 28 * U], [
+                (0.0, [0.01, 0.02, 0.04, 0.0]),
+                (0.45, [0.02, 0.04, 0.075, 0.78]),
+                (1.0, [0.02, 0.04, 0.075, 0.92]),
+            ])),
+            svg("ribbon-line", "M8 10H148", stroke=stroke(solid(rgb("#9AB1CA", 0.55)), 0.7 * U, minimum=1)),
+        ]),
+        *bound(doc, label("create-shot-summary", PLACEHOLDER, (8, 84, 144, 16), BODY, 0.22, rgb("#CCDEFA"),
+                          align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "create.cycle_summary"),
     ]
-    # Compact search bar right above the map list.
+    create_viewport = prey_arena_viewport(doc, "create-shot-vp", (cx, cy + 4, 170, 102), "create.shot",
+                                          tl=10.0, tr=3.5, br=15.0, bl=5.0, overlay_children=summary_ribbon, rivets=True)
+    # Compact search bar framed with Prey's 3-slice steel group plate.
     doc.session("createMapSearch")
     doc.session("createMapSearchClear")
     doc.actions["enter.create.map_search"] = {
@@ -4110,8 +4360,9 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     doc.events["createMapSearchEntered"] = [{"op": "action", "action": "createMapSearch"}]
     doc.events["createMapSearchClearPick"] = [{"op": "action", "action": tick}, {"op": "action", "action": "createMapSearchClear"}]
     search_bar = [
-        box_fill("create-search-box", (cx, cy + 111, 122, 20), [0, 0, 0, 0.55], border=PICTURE_FRAME),
-        name_field(doc, (cx + 2, cy + 112, 118, 18), ident="create-map-search", state="create.map_search",
+        segments("create-search-box", (cx, cy + 111, 122, 20), MENU_ART + "text_titlebox_left",
+                 MENU_ART + "text_titlebox", MENU_ART + "text_titlebox_right", 10),
+        name_field(doc, (cx + 6, cy + 112, 110, 18), ident="create-map-search", state="create.map_search",
                    action="enter.create.map_search", key="#str_122722", max_bytes=40, wash=False, tint=MP_TEXT_VALUE, scale=0.24),
         button(doc, "create_search_clear", "#str_122740", (cx + 126, cy + 111, 44, 20), event="createMapSearchClearPick",
                scale=0.21, enabled={"state": "create.map_search_active"}),
@@ -4140,8 +4391,7 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
                 scrollbar(doc, "create_maps_scroll", "create-maps", (cx + 153, cy + 136, 16, 140), "#str_20146", MP_MAP_ROW_H),
                 button(doc, "create_add_to_cycle", "#str_122723", (cx, cy + 281, 170, 24), event="createAddSelectedPick",
                        scale=0.27, enabled={"op": ">=", "args": [{"state": "create.map_selected"}, 0]})]
-    normal = [name, shot, *summary_pill, picture_frame("create-shot-frame", (cx, cy + 4, 170, 102)),
-              *search_bar, *map_list]
+    normal = [name, create_viewport, *search_bar, *map_list]
     choices = [("lan", "#str_20147", "#str_20148"), ("gametype", "#str_20149", "#str_20150"), ("teamdamage", "#str_20151", "#str_20152"),
                ("autobalance", "#str_122311", "#str_20152")]
     for at, (field, key, options) in enumerate(choices):
@@ -4268,30 +4518,31 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     ]
 
     # ---------------- Side Tab 2: Advanced ----------------
-    advanced = [*header_bar("create-advanced-head", (ix + 10, iy + 15, 420, 28), "#str_20161")]
+    advanced = [*header_bar("create-advanced-head", (ix + 10, iy + 12, 420, 26), "#str_20161")]
     for at, spec in enumerate((
             ("usepass", "#str_20162", "choice", "create.usepass", "#str_20152"),
             ("password", "#str_20163", "text", "create.password", "createPassword", 16, True),
             ("rconpassword", "#str_20164", "text", "create.rconpassword", "createRconPassword", 16, True),
             ("reload", "#str_20165", "choice", "net_serverReloadEngine", "#str_20152"),
             ("servermods", "#str_20166", "choice", "create.servermods", "#str_20152"),
+            ("mappick_adv", "#str_122727", "choice", "create.mappick", "#str_20152"),
             ("reviewtime", "#str_122753", "number", "create.reviewtime", "createReviewTime", 5, 60),
             ("mapcycle", "#str_20167", "text", "create.mapcycle", "createMapCycle", 200, False),
             ("pure", "#str_20168", "choice", "create.pure", "#str_20152"),
             ("rate", "#str_20169", "choice", "create.rate", "#str_20170", [str(rate) for rate in range(6)]))):
         field, key, kind = spec[:3]
-        box = (0, 25 + 27 * at, 420, 24)
+        box = (0, 14 + 26 * at, 420, 23)
         if kind == "choice":
-            row = mp_row(box, key, (10, 0, 250, 24), (270, 0, 130, 24), spec[3], choices=spec[4], values=spec[5] if len(spec) > 5 else None)
+            row = mp_row(box, key, (10, 0, 250, 23), (270, 0, 130, 23), spec[3], choices=spec[4], values=spec[5] if len(spec) > 5 else None)
             advanced.append(setting_row(doc, f"create_{field}", row, (ax, ay)))
         elif kind == "number":
-            advanced.append(mp_number_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 24), key, (358, 0, 42, 24),
+            advanced.append(mp_number_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 23), key, (358, 0, 42, 23),
                                           spec[3], spec[4], spec[5], spec[6]))
         else:
             enabled = {"password": {"state": "create.usepass"},
                        "mapcycle": {"op": "==", "args": [{"state": "create.maprotation"}, 3]}}.get(field)
-            advanced.append(mp_text_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 24), key, (10, 0, 250, 24),
-                                        (270, 0, 140, 24), spec[3], spec[4], spec[5], masked=spec[6], enabled=enabled))
+            advanced.append(mp_text_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 23), key, (10, 0, 250, 23),
+                                        (270, 0, 140, 23), spec[3], spec[4], spec[5], masked=spec[6], enabled=enabled))
     advanced.append(button(doc, "create_go2", "#str_20143", create_box, event="createRequested", scale=0.35))
 
     # ---------------- Side Tab 3: Bots ----------------
@@ -4888,74 +5139,72 @@ def card_document() -> dict:
                           key="#str_20138", max_bytes=40, color_escapes=True, wash=False, tint=MP_TEXT_VALUE, scale=0.28)]
     pages.append((player, "model0"))
 
-    # Vote: sleek active-vote card with progress bar + live Next Arena & Queue card below.
+    # Vote: Prey asymmetric steel-glass vote card with claw-ended gauge + Next Arena & Queue card below.
     active = {"op": "!=", "args": [{"state": "activevote"}, 0]}
     registered = {"op": "!=", "args": [{"state": "registeredvote"}, 0]}
     doc.events["voteJumpCall"] = [{"op": "action", "action": flip}, {"op": "setState", "values": {"card.tab": 3}},
                                   {"op": "focus", "control": "votes_side0"}]
-    yes_bar = group("vote-yes-clip", {**absolute(*book((22, 46, 0, 8))), "overflow": keyword("hidden"), **PASSIVE}, [
-        box_fill("vote-yes-fill", (0, 0, 456, 8), LOAD_FILL)])
-    doc.bind("vote-yes-clip", "width", {"op": "*", "args": [{"op": "clamp", "args": [{"state": "mp.vote.yes_frac"}, 0, 1]}, 456 * U]})
+    yes_gauge = prey_claw_gauge(doc, "vote-yes-gauge", book((22, 42, 456, 15)), "mp.vote.yes_frac")
+    key_tab_d = prey_slanted_poly_d([(4.0, 0.5), (34.5, 0.5), (31.0, 15.5), (0.5, 15.5)])
     ballot = [
-        button(doc, "vote_yes", "#str_20125", book((22, 64, 96, 26)), event=press("vote_yes", "mpVoteYes"), scale=0.31),
-        shown_when(doc, group("vote-yes-key", {**absolute(*book((122, 69, 34, 16))), **PASSIVE}, [
-            box_fill("vote-yes-key-bg", (0, 0, 34, 16), [0.05, 0.1, 0.16, 0.85], border=PICTURE_FRAME),
-            *bound(doc, label("vote-yes-key-txt", PLACEHOLDER, (0, 0, 34, 16), BODY, 0.22, rgb("#CCDEFA"), align="center", centre=True),
+        button(doc, "vote_yes", "#str_20125", book((22, 65, 96, 26)), event=press("vote_yes", "mpVoteYes"), scale=0.31),
+        shown_when(doc, group("vote-yes-key", {**absolute(*book((122, 70, 35, 16))), **PASSIVE}, [
+            vector("vote-yes-key-bg", {**absolute(0, 0, 35, 16), **PASSIVE}, [
+                svg("tab", key_tab_d, fill=solid(rgb("#3B485A", 0.88)),
+                    stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
+            *bound(doc, label("vote-yes-key-txt", PLACEHOLDER, (0, 0, 35, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
                    "mp.keys.vote_yes"),
         ]), {"state": "mp.keys.vote_yes_bound"}),
-        button(doc, "vote_no", "#str_20126", book((166, 64, 96, 26)), event=press("vote_no", "mpVoteNo"), scale=0.31),
-        shown_when(doc, group("vote-no-key", {**absolute(*book((266, 69, 34, 16))), **PASSIVE}, [
-            box_fill("vote-no-key-bg", (0, 0, 34, 16), [0.05, 0.1, 0.16, 0.85], border=PICTURE_FRAME),
-            *bound(doc, label("vote-no-key-txt", PLACEHOLDER, (0, 0, 34, 16), BODY, 0.22, rgb("#CCDEFA"), align="center", centre=True),
+        button(doc, "vote_no", "#str_20126", book((166, 65, 96, 26)), event=press("vote_no", "mpVoteNo"), scale=0.31),
+        shown_when(doc, group("vote-no-key", {**absolute(*book((266, 70, 35, 16))), **PASSIVE}, [
+            vector("vote-no-key-bg", {**absolute(0, 0, 35, 16), **PASSIVE}, [
+                svg("tab", key_tab_d, fill=solid(rgb("#3B485A", 0.88)),
+                    stroke=stroke(solid(RAIL), 0.9 * U, minimum=1, join="round"))]),
+            *bound(doc, label("vote-no-key-txt", PLACEHOLDER, (0, 0, 35, 16), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
                    "mp.keys.vote_no"),
         ]), {"state": "mp.keys.vote_no_bound"}),
     ]
-    next_shot = picture("vote-next-shot", RETAINED_GENERIC_SHOT, {**absolute(*book((18, 122, 130, 88))),
-                                                                   "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
-    doc.bind("vote-next-shot", "image", {"state": "mp.rot.next_shot"})
+    next_vp = prey_arena_viewport(doc, "vote-next-vp", book((18, 122, 132, 88)), "mp.rot.next_shot",
+                                  tl=10.0, tr=3.5, br=13.0, bl=5.0, rivets=False)
     has_queue = {"op": ">", "args": [{"state": "mp.rot.queue_count"}, 0]}
     rot_panel = [
-        box_fill("vote-rot-wash", book((10, 114, 480, 106)), [0, 0, 0, 0.52]),
-        picture_frame("vote-rot-frame", book((10, 114, 480, 106))),
-        next_shot,
-        picture_frame("vote-next-shot-frame", book((18, 122, 130, 88))),
-        *label("vote-rot-lbl", "#str_122755", book((158, 122, 92, 16)), BODY, 0.24, rgb("#8EAAC9"), align="left", shadow=True),
-        *bound(doc, label("vote-rot-badge", PLACEHOLDER, book((248, 122, 232, 16)), BODY, 0.23, rgb("#B3C6E2"), align="right",
+        prey_steel_panel("vote-rot-panel", book((10, 114, 480, 106)), tl=11.0, tr=4.0, br=14.0, bl=6.0, fill_alpha=0.58),
+        next_vp,
+        *label("vote-rot-lbl", "#str_122755", book((160, 121, 90, 16)), BODY, 0.24, rgb("#8EAAC9"), align="left", shadow=True),
+        *bound(doc, label("vote-rot-badge", PLACEHOLDER, book((248, 121, 230, 16)), BODY, 0.23, rgb("#B3C6E2"), align="right",
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.badge"),
-        *bound(doc, label("vote-rot-name", PLACEHOLDER, book((158, 140, 322, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
+        *bound(doc, label("vote-rot-name", PLACEHOLDER, book((160, 138, 318, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
-        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((158, 163, 322, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
+        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((160, 161, 318, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
-        line("vote-rot-div", book((158, 183, 322, 1))),
-        *label("vote-q-lbl", "#str_122756", book((158, 189, 76, 18)), BODY, 0.24, TEXT_LABEL, align="left", shadow=True),
-        shown_when(doc, group("vote-q-empty", {**absolute(*book((236, 189, 150, 18))), **PASSIVE},
-                              label("vote-q-empty-txt", "#str_122757", (0, 0, 150, 18), BODY, 0.24, rgb("#BFD1FF", 0.55), align="left")),
+        prey_hook_hairline("vote-rot-div", book((160, 178, 316, 6))),
+        *label("vote-q-lbl", "#str_122756", book((160, 189, 76, 18)), BODY, 0.24, TEXT_LABEL, align="left", shadow=True),
+        shown_when(doc, group("vote-q-empty", {**absolute(*book((238, 189, 146, 18))), **PASSIVE},
+                              label("vote-q-empty-txt", "#str_122757", (0, 0, 146, 18), BODY, 0.24, rgb("#BFD1FF", 0.55), align="left")),
                    {"op": "!", "args": [has_queue]}),
-        shown_when(doc, group("vote-q-list", {**absolute(*book((236, 189, 152, 18))), **PASSIVE},
-                              bound(doc, label("vote-q-list-txt", PLACEHOLDER, (0, 0, 152, 18), BODY, 0.24, MP_TEXT_VALUE, align="left",
+        shown_when(doc, group("vote-q-list", {**absolute(*book((238, 189, 146, 18))), **PASSIVE},
+                              bound(doc, label("vote-q-list-txt", PLACEHOLDER, (0, 0, 146, 18), BODY, 0.24, MP_TEXT_VALUE, align="left",
                                                overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.queue_text")),
                    has_queue),
-        shown_when(doc, button(doc, "vote_q_clear", "#str_122759", book((390, 188, 92, 22)),
+        shown_when(doc, button(doc, "vote_q_clear", "#str_122759", book((386, 188, 92, 22)),
                                event=press("vote_q_clear", "mpPreyQueueClear", sound=tick), scale=0.22),
                    {"state": "mp.rot.has_my_queue"}),
     ]
     vote = [
-        box_fill("vote-top-wash", book((10, 10, 480, 96)), [0, 0, 0, 0.52]),
-        picture_frame("vote-top-frame", book((10, 10, 480, 96))),
+        prey_steel_panel("vote-top-panel", book((10, 10, 480, 96)), tl=11.0, tr=4.0, br=14.0, bl=6.0, fill_alpha=0.58, rivets=False),
         shown_when(doc, group("vote-none", {**FULL}, [
-            *label("vote-none-text", "#str_20576", book((24, 44, 300, 24)), BODY, 0.32, TEXT_LABEL, align="left", shadow=True),
-            button(doc, "vote_call_jump", "#str_122761", book((344, 42, 132, 28)), event="voteJumpCall", scale=0.29),
+            *label("vote-none-text", "#str_20576", book((26, 44, 300, 24)), BODY, 0.32, TEXT_LABEL, align="left", shadow=True),
+            button(doc, "vote_call_jump", "#str_122761", book((342, 42, 132, 28)), event="voteJumpCall", scale=0.29),
         ]), {"op": "!", "args": [active]}),
         shown_when(doc, group("vote-active", {**FULL}, [
-            *bound(doc, label("vote-description", PLACEHOLDER, book((22, 18, 304, 22)), BODY, 0.30, TEXT_HOVER, align="left", shadow=True,
+            *bound(doc, label("vote-description", PLACEHOLDER, book((24, 17, 302, 22)), BODY, 0.30, TEXT_HOVER, align="left", shadow=True,
                               overflow=keyword("hidden"), **ELLIPSIS), "vote"),
-            *label("vote-expires", "#str_20577", book((330, 18, 116, 20)), BODY, 0.24, rgb("#8EAAC9"), align="right", shadow=True),
-            *bound(doc, label("vote-time", PLACEHOLDER, book((450, 18, 28, 20)), BODY, 0.28, MP_TEXT_VALUE, align="right", shadow=True),
+            *label("vote-expires", "#str_20577", book((330, 17, 116, 20)), BODY, 0.24, rgb("#8EAAC9"), align="right", shadow=True),
+            *bound(doc, label("vote-time", PLACEHOLDER, book((450, 17, 28, 20)), BODY, 0.28, MP_TEXT_VALUE, align="right", shadow=True),
                    "votetime"),
-            box_fill("vote-bar-track", book((22, 46, 456, 8)), [0.05, 0.08, 0.13, 0.85], border=PICTURE_FRAME),
-            yes_bar,
+            yes_gauge,
             shown_when(doc, group("vote-registered", {**FULL, **PASSIVE}, label("vote-registered-text", "#str_20578",
-                                                                               book((22, 67, 456, 22)), BODY, 0.30, rgb("#CCDEFA"),
+                                                                               book((24, 67, 452, 22)), BODY, 0.30, rgb("#CCDEFA"),
                                                                                align="left", shadow=True)), registered),
             shown_when(doc, group("vote-ballot", {**FULL}, ballot), {"op": "!", "args": [registered]}),
         ]), active),
@@ -4975,19 +5224,19 @@ def card_document() -> dict:
         if index == 0:
             content += label("call0-message", "#str_20582", page_at((20, 72, 360, 24)), BODY, 0.33, TEXT_LABEL, shadow=True)
         elif index == 7:
-            # Next Map: show next arena preview + Random Arena + Vote Next Map!
-            nshot = picture("call7-shot", RETAINED_GENERIC_SHOT, {**absolute(*page_at((20, 22, 176, 120))),
-                                                                  "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
-            doc.bind("call7-shot", "image", {"state": "mp.rot.next_shot"})
+            # Next Map: Prey chamfered Next Arena viewport + Random Arena + Vote Next Map!
+            nshot_vp = prey_arena_viewport(doc, "call7-shot-vp", page_at((20, 22, 176, 122)), "mp.rot.next_shot",
+                                           tl=11.0, tr=4.0, br=15.0, bl=6.0, rivets=True)
             random_ok = {"op": "&&", "args": [{"op": "!=", "args": [{"state": "vote8"}, 0]}, {"op": "!", "args": [active]}]}
             content += [
-                nshot, picture_frame("call7-shot-frame", page_at((20, 22, 176, 120))),
+                nshot_vp,
                 *label("call7-next-lbl", "#str_122755", page_at((208, 24, 180, 18)), BODY, 0.25, rgb("#8EAAC9"), align="left", shadow=True),
                 *bound(doc, label("call7-next-name", PLACEHOLDER, page_at((208, 44, 180, 24)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
                                   overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
-                *bound(doc, label("call7-next-info", PLACEHOLDER, page_at((208, 70, 180, 18)), BODY, 0.25, rgb("#9BC2EC"), align="left", shadow=True,
+                prey_hook_hairline("call7-next-div", page_at((208, 69, 176, 6))),
+                *bound(doc, label("call7-next-info", PLACEHOLDER, page_at((208, 78, 180, 18)), BODY, 0.25, rgb("#9BC2EC"), align="left", shadow=True,
                                   overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
-                *bound(doc, label("call7-rot-badge", PLACEHOLDER, page_at((208, 94, 180, 36)), BODY, 0.23, rgb("#BFD1FF", 0.72), align="left",
+                *bound(doc, label("call7-rot-badge", PLACEHOLDER, page_at((208, 100, 180, 36)), BODY, 0.23, rgb("#BFD1FF", 0.72), align="left",
                                   wrap=True, shadow=True), "mp.rot.badge"),
                 button(doc, "call7_random", "#str_122760", page_at((106, 188, 142, 26)),
                        event=press("call7_random", "mpPreyVoteRandom"), scale=0.28, enabled=random_ok),
@@ -5036,10 +5285,10 @@ def card_document() -> dict:
                         group("call5-list", {**absolute(*page_at((20, 37, 126, 172))), "overflow": keyword("auto")}, [column_node]),
                         scrollbar(doc, "call5_scroll", "call5-list", page_at((147, 35, 16, 176)), "#str_20590", 15),
                         *label("call5-none", "#str_20589", page_at((174, 16, 220, 156)), BODY, 0.33, TEXT_LABEL, shadow=True)]
-            shot = picture("call5-shot", RETAINED_GENERIC_SHOT, {**absolute(*page_at((174, 16, 220, 156))), **PASSIVE}, fit="cover")
-            doc.bind("call5-shot", "image", {"state": "current_levelshot"})
-            content += [shown_when(doc, shot, {"op": "!=", "args": [{"state": "current_levelshot"}, ""]}),
-                        picture_frame("call5-shot-frame", page_at((174, 16, 220, 156))),
+            call5_vp = prey_arena_viewport(doc, "call5-shot-vp", page_at((174, 16, 220, 156)), "current_levelshot",
+                                           tl=12.0, tr=4.0, br=16.0, bl=6.0,
+                                           show_when={"op": "!=", "args": [{"state": "current_levelshot"}, ""]}, rivets=True)
+            content += [call5_vp,
                         button(doc, "call5_queue", "#str_122758", page_at((174, 188, 104, 26)),
                                event=press("call5_queue", "mpPreyQueueSelected", sound=tick), scale=0.27, enabled=queue_ok)]
         else:
@@ -5055,14 +5304,13 @@ def card_document() -> dict:
         go_box = page_at((284, 188, 110, 26)) if index == 5 else page_at((258, 188, 136, 26))
         content.append(button(doc, f"call{index}_go", "#str_20580", go_box, event=event, scale=0.30, enabled=allowed))
         call.append(shown_when(doc, group(f"call-page{number_of}", {**FULL}, content), {"op": "==", "args": [{"state": "card.vote"}, number_of]}))
-    # No vote may be called: sleek full-pane steel-glass scrim with centered notice card.
+    # No vote may be called: sleek full-pane steel-glass scrim with mini claw-framed Prey notice plate.
     blocked = {"op": "||", "args": [active, {"op": "==", "args": [{"state": "callvote"}, 0]}]}
-    call.append(shown_when(doc, group("call-blocked", {**absolute(*book((91, 1, 408, 228))), "background-color": colour([0.03, 0.05, 0.09, 0.92])}, [
-        box_fill("call-blocked-plate", (54, 78, 300, 68), [0.05, 0.09, 0.15, 0.92]),
-        picture_frame("call-blocked-frame", (54, 78, 300, 68)),
-        shown_when(doc, group("call-blocked-vote", {**FULL, **PASSIVE}, label("call-blocked-vote-text", "#str_20597", (66, 97, 276, 30), BODY,
+    call.append(shown_when(doc, group("call-blocked", {**absolute(*book((91, 1, 408, 228))), "background-color": colour([0.025, 0.04, 0.07, 0.90])}, [
+        prey_notice_plate("call-blocked-plate", (34, 76, 340, 74)),
+        shown_when(doc, group("call-blocked-vote", {**FULL, **PASSIVE}, label("call-blocked-vote-text", "#str_20597", (66, 98, 276, 30), BODY,
                                                                               0.33, TEXT_HOVER, align="center", centre=True, shadow=True)), active),
-        shown_when(doc, group("call-blocked-none", {**FULL, **PASSIVE}, label("call-blocked-none-text", "#str_20565", (66, 97, 276, 30), BODY,
+        shown_when(doc, group("call-blocked-none", {**FULL, **PASSIVE}, label("call-blocked-none-text", "#str_20565", (66, 98, 276, 30), BODY,
                                                                               0.33, TEXT_HOVER, align="center", centre=True, shadow=True)), {"op": "!", "args": [active]})]),
         blocked))
     call += tabs
@@ -5101,9 +5349,10 @@ def card_document() -> dict:
 
 
 def mappick_document() -> dict:
-    """openPR06: Sleek Prey steel-glass End-of-Match Match Results & Pick 1 of 3
-    Arenas overlay (guis/menu/mp_mappick.rui), presented during GAMEREVIEW when
-    g_mapPick offers candidate arenas."""
+    """openPR06: Authentic Prey steel-glass End-of-Match Match Results & Pick 1
+    of 3 Arenas overlay (guis/menu/mp_mappick.rui), built from Prey's claw
+    frame, slanted lens title/foot bars, claw-ended riveted countdown gauge,
+    section header standings, and asymmetric chamfered masked arena viewports."""
     doc = Document("openpr06.mappick")
     doc.state["mp.pick.open"] = {"type": "boolean", "initial": False}
     doc.state["mp.pick.is_team"] = {"type": "boolean", "initial": False}
@@ -5114,72 +5363,96 @@ def mappick_document() -> dict:
     for name in ("mp.pick.timer", "mp.pick.winner", "mp.pick.map_name", "mp.pick.mode_name"):
         doc.state[name] = {"type": "string", "initial": ""}
 
-    fw, fh = 592, 366
-    fx, fy = (CANVAS_W - fw) / 2, 56
+    # Outer claw frame sized so every interior element sits strictly inside the
+    # 25 u frame body ends while all four 38x32 u claws stand completely clear.
+    fw, fh = 610, 392
+    fx, fy = (CANVAS_W - fw) / 2, 44
     contents = [
-        # Top header bar: Match Complete, Winner Banner, Next Arena countdown.
-        title_bar("mappick-title-bar", (24, 8, fw - 48, 28)),
-        *label("mappick-title", "#str_122762", (32, 11, 130, 22), DISPLAY, 0.32, TEXT_NAV, align="left", shadow=True, ty=-2),
-        *bound(doc, label("mappick-winner", PLACEHOLDER, (162, 11, 276, 22), BODY, 0.33, TEXT_HOVER, align="center", shadow=True,
+        # Top slanted Prey lens title bar: Match Complete | Winner Banner | Countdown.
+        title_bar("mappick-title-bar", (32, 8, fw - 64, 24)),
+        *label("mappick-title", "#str_122762", (44, 9, 134, 22), DISPLAY, 0.30, TEXT_NAV, align="left", shadow=True, ty=-2),
+        *bound(doc, label("mappick-winner", PLACEHOLDER, (176, 9, 258, 22), BODY, 0.33, TEXT_HOVER, align="center", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.winner"),
-        *label("mappick-next-lbl", "#str_122771", (436, 13, 80, 18), BODY, 0.25, rgb("#8EAAC9"), align="right", shadow=True),
-        *bound(doc, label("mappick-timer", PLACEHOLDER, (520, 11, 40, 22), DISPLAY, 0.34, rgb("#8CC4FF"), align="right", shadow=True, ty=-2),
+        *label("mappick-next-lbl", "#str_122771", (436, 11, 80, 18), BODY, 0.24, rgb("#A6C2E0"), align="right", shadow=True),
+        *bound(doc, label("mappick-timer", PLACEHOLDER, (519, 9, 44, 22), DISPLAY, 0.33, TEXT_NAV_HOVER, align="right", shadow=True, ty=-2),
                "mp.pick.timer"),
-        # Countdown draining bar.
-        box_fill("mappick-bar-track", (20, 40, fw - 40, 5), [0.04, 0.07, 0.11, 0.9], border=PICTURE_FRAME),
+        # Prey claw-ended riveted countdown bar (bottombar.tga motif).
+        prey_claw_gauge(doc, "mappick-gauge", (34, 36, fw - 68, 16), "mp.pick.progress"),
     ]
-    bar_clip = group("mappick-bar-clip", {**absolute(20, 40, fw - 40, 5), "overflow": keyword("hidden"), **PASSIVE}, [
-        box_fill("mappick-bar-fill", (0, 0, fw - 40, 5), LOAD_FILL)])
-    doc.bind("mappick-bar-clip", "width", {"op": "*", "args": [{"op": "clamp", "args": [{"state": "mp.pick.progress"}, 0, 1]}, (fw - 40) * U]})
-    contents.append(bar_clip)
 
-    # Compact Match Standings well (top 6 players).
-    sx, sy, sw, sh = 20, 50, fw - 40, 118
+    # Compact Match Standings: authentic Prey slanted header_bar + open side-less dark well.
+    sx, sy, sw = 32, 56, fw - 64
+    well_x, well_y, well_w, well_h = sx + 6, sy + 21, sw - 12, 97
+    self_ribbon_d = prey_slanted_poly_d([(0, 0), (well_w - 6, 0), (well_w, 15), (4, 15)])
     contents += [
-        box_fill("mappick-scores-wash", (sx, sy, sw, sh), [0, 0, 0, 0.56]),
-        picture_frame("mappick-scores-frame", (sx, sy, sw, sh)),
-        box_fill("mappick-scores-hdr", (sx + 1, sy + 1, sw - 2, 18), [0.16, 0.22, 0.30, 0.65]),
-        *label("mappick-col-player", "#str_122767", (sx + 48, sy + 2, 130, 16), BODY, 0.23, rgb("#8EAAC9"), align="left"),
-        *bound(doc, label("mappick-map-mode", PLACEHOLDER, (sx + 182, sy + 2, 152, 16), BODY, 0.23, rgb("#CCDEFA"), align="center",
-                          overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.map_name"),
-        *label("mappick-col-frags", "#str_122768", (sx + 340, sy + 2, 64, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
-        *label("mappick-col-wins", "#str_122769", (sx + 412, sy + 2, 60, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
-        *label("mappick-col-ping", "#str_122770", (sx + 480, sy + 2, 60, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
+        *header_bar("mappick-scores-hdr", (sx, sy, sw, 21), None),
+        *label("mappick-col-player", "#str_122767", (sx + 48, sy + 2, 130, 17), BODY, 0.23, rgb("#9BC0E2"), align="left", shadow=True),
+        *bound(doc, label("mappick-map-mode", PLACEHOLDER, (sx + 186, sy + 2, 164, 17), BODY, 0.24, TEXT_NAV_HOVER, align="center",
+                          shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.map_name"),
+        *label("mappick-col-frags", "#str_122768", (sx + 354, sy + 2, 58, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
+        *label("mappick-col-wins", "#str_122769", (sx + 420, sy + 2, 54, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
+        *label("mappick-col-ping", "#str_122770", (sx + 482, sy + 2, 52, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
+        # Open top-down steel-glass standings wash bounded by a crisp foot rail (no side boxes).
+        vector("mappick-scores-well", {**absolute(well_x, well_y, well_w, well_h), **PASSIVE}, [
+            svg("wash", f"M0 0H{well_w:g}V{well_h:g}H0Z", fill=linear([0, 0], [0, well_h * U], [
+                (0.0, [0.04, 0.06, 0.09, 0.62]),
+                (1.0, [0.01, 0.02, 0.03, 0.42]),
+            ])),
+            svg("foot", f"M4 {well_h - 0.5:g}H{well_w - 4:g}", stroke=stroke(solid(rgb("#BDCFE0", 0.45)), 0.9 * U, minimum=1)),
+        ]),
     ]
     for r in range(6):
         for suf in ("rank", "name", "score", "wins", "ping", "portrait"):
             doc.state[f"mp.pick.row{r}.{suf}"] = {"type": "string", "initial": ""}
         doc.state[f"mp.pick.row{r}.team"] = {"type": "number", "initial": 0}
         doc.state[f"mp.pick.row{r}.self"] = {"type": "boolean", "initial": False}
-        ry = sy + 21 + r * 16
+        ry = well_y + 2 + r * 15.5
         row_nodes = [
-            shown_when(doc, box_fill(f"mappick-row{r}-self", (0, 0, sw - 4, 15), LIST_SELECTION, border=LIST_OUTLINE),
-                       {"state": f"mp.pick.row{r}.self"}),
-            shown_when(doc, box_fill(f"mappick-row{r}-red", (0, 1, 3, 13), [*TEAM_RED[:3], 0.95]),
+            shown_when(doc, vector(f"mappick-row{r}-self", {**absolute(0, 0, well_w, 15), **PASSIVE}, [
+                svg("band", self_ribbon_d, fill=linear([0, 0], [well_w * U, 0], [
+                    (0.0, rgb("#6F86A1", 0.44)),
+                    (0.65, rgb("#6F86A1", 0.18)),
+                    (1.0, rgb("#6F86A1", 0.04)),
+                ])),
+                svg("top", f"M0 0.5H{well_w - 6:g}", stroke=stroke(solid(rgb("#B3C6E2", 0.72)), 0.75 * U, minimum=1)),
+                svg("bot", f"M4 14.5H{well_w:g}", stroke=stroke(solid(rgb("#B3C6E2", 0.45)), 0.7 * U, minimum=1)),
+                svg("tick", "M0 0L4 15H1.6L0 9Z", fill=solid(rgb("#CCDEFA", 0.95))),
+            ]), {"state": f"mp.pick.row{r}.self"}),
+            shown_when(doc, box_fill(f"mappick-row{r}-red", (2, 2, 3, 11), [*TEAM_RED[:3], 0.95]),
                        {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 1]}),
-            shown_when(doc, box_fill(f"mappick-row{r}-blue", (0, 1, 3, 13), [*TEAM_BLUE[:3], 0.95]),
+            shown_when(doc, box_fill(f"mappick-row{r}-blue", (2, 2, 3, 11), [*TEAM_BLUE[:3], 0.95]),
                        {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 2]}),
-            *bound(doc, label(f"mappick-row{r}-rank", PLACEHOLDER, (8, 0, 26, 15), BODY, 0.23, rgb("#8EAAC9"), align="left", centre=True),
+            *bound(doc, label(f"mappick-row{r}-rank", PLACEHOLDER, (10, 0, 26, 15), BODY, 0.23, rgb("#8EAAC9"), align="left", centre=True),
                    f"mp.pick.row{r}.rank"),
-            *bound(doc, label(f"mappick-row{r}-name", PLACEHOLDER, (48, 0, 270, 15), BODY, 0.25, TEXT_HOVER, align="left", centre=True,
+            *bound(doc, label(f"mappick-row{r}-name", PLACEHOLDER, (42, 0, 286, 15), BODY, 0.25, TEXT_HOVER, align="left", centre=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick.row{r}.name"),
-            *bound(doc, label(f"mappick-row{r}-score", PLACEHOLDER, (340, 0, 64, 15), BODY, 0.25, MP_TEXT_VALUE, align="right", centre=True),
+            *bound(doc, label(f"mappick-row{r}-score", PLACEHOLDER, (348, 0, 58, 15), BODY, 0.25, MP_TEXT_VALUE, align="right", centre=True),
                    f"mp.pick.row{r}.score"),
-            *bound(doc, label(f"mappick-row{r}-wins", PLACEHOLDER, (412, 0, 60, 15), BODY, 0.24, TEXT_LABEL, align="right", centre=True),
+            *bound(doc, label(f"mappick-row{r}-wins", PLACEHOLDER, (414, 0, 54, 15), BODY, 0.24, TEXT_LABEL, align="right", centre=True),
                    f"mp.pick.row{r}.wins"),
-            *bound(doc, label(f"mappick-row{r}-ping", PLACEHOLDER, (480, 0, 60, 15), BODY, 0.23, rgb("#8EAAC9"), align="right", centre=True),
+            *bound(doc, label(f"mappick-row{r}-ping", PLACEHOLDER, (476, 0, 52, 15), BODY, 0.23, rgb("#8EAAC9"), align="right", centre=True),
                    f"mp.pick.row{r}.ping"),
         ]
-        contents.append(shown_when(doc, group(f"mappick-row{r}", {**absolute(sx + 2, ry, sw - 4, 15), **PASSIVE}, row_nodes),
+        contents.append(shown_when(doc, group(f"mappick-row{r}", {**absolute(well_x, ry, well_w, 15), **PASSIVE}, row_nodes),
                                    {"op": "<", "args": [r, {"state": "mp.pick.row_count"}]}))
 
-    # End-of-Match 3-Arena Pick Strip.
+    # End-of-Match 3-Arena Pick Strip: asymmetric chamfered masked Prey viewports!
     contents += [
-        *label("mappick-vote-hdr", "#str_122763", (20, 174, 240, 20), DISPLAY, 0.32, TEXT_NAV, align="left", shadow=True, ty=-2),
-        *label("mappick-vote-hint", "#str_122764", (272, 176, 300, 18), BODY, 0.25, rgb("#A6C2E0"), align="right", shadow=True),
+        *label("mappick-vote-hdr", "#str_122763", (36, 180, 240, 20), DISPLAY, 0.31, TEXT_NAV, align="left", shadow=True, ty=-2),
+        *label("mappick-vote-hint", "#str_122764", (296, 182, 278, 18), BODY, 0.24, rgb("#A6C2E0"), align="right", shadow=True),
     ]
-    cw, ch, gap = 178, 134, 9
+    cw, ch, gap = 174, 146, 11
     start_x = (fw - (3 * cw + 2 * gap)) / 2
+    tl_cut, tr_r, br_cut, bl_r = 15.0, 4.0, 19.0, 7.0
+    card_mask_d = prey_chamfer_d(1.2, 1.2, cw - 2.4, ch - 2.4, tl=tl_cut, tr=tr_r, br=br_cut, bl=bl_r)
+    card_frame_d = prey_chamfer_d(0.7, 0.7, cw - 1.4, ch - 1.4, tl=tl_cut, tr=tr_r, br=br_cut, bl=bl_r)
+    # Welded top-left hooked index tab (follows the card's top-left slant cleanly!).
+    key_tab_d = prey_slanted_poly_d([(0.8, 22.0), (0.8, tl_cut), (tl_cut, 0.8), (36.0, 0.8), (28.5, 22.0)])
+    # Welded top-right slanted tally fin (slanted leading face meeting the top rail!).
+    tally_fin_d = prey_slanted_poly_d([(cw - 76.0, 0.8), (cw - tr_r, 0.8), (cw - 0.8, tr_r), (cw - 0.8, 21.0), (cw - 85.0, 21.0)])
+    # Bottom-right slanted Voted plate angled parallel to the card's bottom-right chamfer!
+    voted_plate_d = prey_slanted_poly_d([(112.0, 116.0), (cw - 9.0, 116.0), (cw - 18.0, 134.0), (104.0, 134.0)])
+
     for idx in range(3):
         ident = f"pick{idx}"
         doc.state[f"mp.pick{idx}.path"] = {"type": "string", "initial": ""}
@@ -5198,50 +5471,128 @@ def mappick_document() -> dict:
         img = picture(f"{ident}-shot", RETAINED_GENERIC_SHOT, {**absolute(0, 0, cw, ch), "background-color": colour([0, 0, 0, 1]),
                                                                **PASSIVE}, fit="cover")
         doc.bind(f"{ident}-shot", "image", {"state": f"mp.pick{idx}.shot"})
-        veil = box_fill(f"{ident}-veil", (0, 0, cw, ch), [0, 0, 0, 0.22], opacity=number(1))
-        rim = box_fill(f"{ident}-rim", (0, 0, cw, ch), [0, 0, 0, 0], border=RAIL, opacity=number(0))
-        sel_glow = shown_when(doc, box_fill(f"{ident}-selected", (0, 0, cw, ch), [0.35, 0.62, 0.95, 0.16], border=rgb("#8CC4FF")), mine)
-        vote_pill_lead = shown_when(doc, box_fill(f"{ident}-vlead", (100, 7, 70, 18), [0.16, 0.36, 0.58, 0.92], border=rgb("#8CC4FF")), leading)
-        vote_pill_idle = shown_when(doc, box_fill(f"{ident}-vidle", (100, 7, 70, 18), [0.03, 0.06, 0.10, 0.82], border=PICTURE_FRAME),
-                                    {"op": "!", "args": [leading]})
-        voted_tag = shown_when(doc, group(f"{ident}-voted", {**absolute(118, 108, 52, 18), **PASSIVE}, [
-            box_fill(f"{ident}-voted-bg", (0, 0, 52, 18), [0.18, 0.40, 0.66, 0.95], border=rgb("#B3D6FF")),
-            *label(f"{ident}-voted-txt", "#str_122765", (0, 0, 52, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+
+        # Inside the chamfered mask: levelshot, hover veil, smooth top & bottom gradients, and selected steel-glass wash.
+        veil = vector(f"{ident}-veil", {**absolute(0, 0, cw, ch), "opacity": number(1), **PASSIVE}, [
+            svg("dim", f"M0 0H{cw:g}V{ch:g}H0Z", fill=solid([0.01, 0.02, 0.035, 0.24]))])
+        curtains = vector(f"{ident}-curtains", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("top-grad", f"M0 0H{cw:g}V34H0Z", fill=linear([0, 0], [0, 34 * U], [
+                (0.0, [0.01, 0.02, 0.04, 0.62]),
+                (1.0, [0.01, 0.02, 0.04, 0.0]),
+            ])),
+            svg("bot-grad", f"M0 64H{cw:g}V{ch:g}H0Z", fill=linear([0, 64 * U], [0, ch * U], [
+                (0.0, [0.01, 0.02, 0.04, 0.0]),
+                (0.36, [0.015, 0.028, 0.052, 0.72]),
+                (1.0, [0.012, 0.022, 0.042, 0.94]),
+            ])),
+        ])
+        sel_wash = shown_when(doc, vector(f"{ident}-sel-wash", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("sheen", f"M0 0H{cw:g}V{ch:g}H0Z", fill=linear([0, 0], [cw * U, 0], [
+                (0.0, rgb("#6F86A1", 0.30)),
+                (0.6, rgb("#6F86A1", 0.10)),
+                (1.0, rgb("#6F86A1", 0.02)),
+            ])),
         ]), mine)
+        clipped_body = group(f"{ident}-clip", {**absolute(0, 0, cw, ch), **PASSIVE},
+                             [img, veil, curtains, sel_wash],
+                             mask={"paths": [svg("mask", card_mask_d, fill=solid([1, 1, 1, 1]))]})
+
+        # Multi-band Prey hardware bezel + welded top-left key ear + bottom-right diagonal brace + foot rivets.
+        bezel_paths = [
+            svg("outer-dark", card_frame_d, stroke=stroke(solid([0, 0, 0, 0.85]), 2.8 * U, minimum=2, join="round")),
+            svg("steel-mid", card_frame_d, stroke=stroke(solid(rgb("#5B6E84", 0.92)), 1.6 * U, minimum=1, join="round")),
+            svg("steel-hi", card_frame_d, stroke=stroke(solid(rgb("#A7C4E8", 0.88)), 0.85 * U, minimum=1, join="round")),
+            # Welded top-left hooked index tab plate.
+            svg("key-tab", key_tab_d, fill=linear([0, 0], [36 * U, 22 * U], [
+                (0.0, rgb("#4F6076", 0.95)),
+                (1.0, rgb("#2B3544", 0.92)),
+            ]), stroke=stroke(solid(RAIL), 0.95 * U, minimum=1, join="round")),
+            # Tiny dark socket eyelet nested at the top-left corner of the key tab.
+            svg("key-socket", ellipse_d(5.8, 16.5, 1.35, 1.35),
+                fill=solid(rgb("#171B20", 0.98)), stroke=stroke(solid(rgb("#A7C4E8", 0.72)), 0.5 * U, minimum=1)),
+            # Bottom-right signature Prey diagonal corner brace.
+            svg("br-brace", f"M{cw - 0.8:g} {ch - br_cut - 8:g}V{ch - br_cut:g}L{cw - br_cut:g} {ch - 0.8:g}H{cw - br_cut - 10:g}",
+                stroke=stroke(solid(rgb("#CCDEFA", 0.94)), 1.5 * U, minimum=1, join="round", cap="round")),
+            svg("br-inner", f"M{cw - 4.0:g} {ch - br_cut - 2:g}V{ch - br_cut + 1.5:g}L{cw - br_cut + 1.5:g} {ch - 4.0:g}H{cw - br_cut - 4:g}",
+                stroke=stroke(solid(rgb("#6F86A1", 0.60)), 0.85 * U, minimum=1, join="round", cap="round")),
+        ]
+        # Subtle 3-rivet cluster along the foot rail.
+        for off in (-5.2, 0.0, 5.2):
+            rx_r = cw * 0.44 + off
+            bezel_paths.append(svg(f"rv-o-{off:g}", rounded_d(rx_r - 1.45, ch - 3.0, 2.9, 2.9, 1.0), fill=solid([0, 0, 0, 0.8])))
+            bezel_paths.append(svg(f"rv-s-{off:g}", rounded_d(rx_r - 0.85, ch - 2.3, 1.7, 1.6, 0.6), fill=solid(rgb("#8CA7C8", 0.9))))
+        bezel = vector(f"{ident}-bezel", {**absolute(0, 0, cw, ch), **PASSIVE}, bezel_paths)
+
+        # Integrated slanted top-right Vote Tally fin (idle dark steel vs leading bright steel glass).
+        tally_idle = shown_when(doc, vector(f"{ident}-vidle", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("fin", tally_fin_d, fill=linear([cw * 0.5 * U, 0], [cw * U, 0], [
+                (0.0, rgb("#1B2533", 0.90)),
+                (1.0, rgb("#0E1520", 0.84)),
+            ]), stroke=stroke(solid(rgb("#7A92B0", 0.82)), 0.9 * U, minimum=1, join="round")),
+        ]), {"op": "!", "args": [leading]})
+        tally_lead = shown_when(doc, vector(f"{ident}-vlead", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("fin", tally_fin_d, fill=linear([(cw - 85) * U, 0], [cw * U, 0], [
+                (0.0, rgb("#7B95B5", 0.95)),
+                (1.0, rgb("#4C6482", 0.90)),
+            ]), stroke=stroke(solid(rgb("#D4E6FF", 0.98)), 1.05 * U, minimum=1, join="round")),
+        ]), leading)
+
+        # Selected luminous asymmetric steel rim + slanted Voted badge parallel to bottom-right chamfer.
+        sel_rim = shown_when(doc, vector(f"{ident}-selected", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            svg("glow-rim", card_frame_d, stroke=stroke(solid(rgb("#D6EAFF", 0.98)), 1.85 * U, minimum=2, join="round")),
+            svg("key-lit", key_tab_d, fill=solid(rgb("#6F86A1", 0.45)),
+                stroke=stroke(solid(TEXT_HOVER), 1.15 * U, minimum=1, join="round")),
+        ]), mine)
+        voted_tag = shown_when(doc, group(f"{ident}-voted", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+            vector(f"{ident}-voted-bg", {**absolute(0, 0, cw, ch), **PASSIVE}, [
+                svg("plate", voted_plate_d, fill=linear([104 * U, 116 * U], [(cw - 9) * U, 116 * U], [
+                    (0.0, rgb("#7B96B8", 0.96)),
+                    (1.0, rgb("#465D7A", 0.92)),
+                ]), stroke=stroke(solid(rgb("#D8EBFF", 0.98)), 1.0 * U, minimum=1, join="round")),
+            ]),
+            *label(f"{ident}-voted-txt", "#str_122765", (107, 116, 52, 18), BODY, 0.21, TEXT_HOVER, align="center", centre=True, shadow=True),
+        ]), mine)
+
+        # Hover / focus luminous Prey white-steel rim (never changes hue!).
+        rim = vector(f"{ident}-rim", {**absolute(0, 0, cw, ch), "opacity": number(0), **PASSIVE}, [
+            svg("focus-rim", card_frame_d, stroke=stroke(solid(TEXT_HOVER), 1.65 * U, minimum=2, join="round")),
+        ])
+
         card_parts = [
-            img,
-            veil,
-            box_fill(f"{ident}-top-wash", (0, 0, cw, 30), [0, 0, 0, 0.45]),
-            box_fill(f"{ident}-bot-wash", (0, 78, cw, 56), [0.02, 0.04, 0.08, 0.82]),
-            # Key badge [1]/[2]/[3]
-            box_fill(f"{ident}-key-bg", (8, 7, 24, 18), [0.05, 0.10, 0.16, 0.88], border=RAIL),
-            *bound(doc, label(f"{ident}-key-txt", PLACEHOLDER, (8, 7, 24, 18), BODY, 0.26, TEXT_HOVER, align="center", centre=True),
+            clipped_body,
+            bezel,
+            tally_idle,
+            tally_lead,
+            sel_rim,
+            # Key badge numeral seated cleanly inside the top-left hooked tab.
+            *bound(doc, label(f"{ident}-key-txt", PLACEHOLDER, (10, 2, 20, 19), BODY, 0.26, TEXT_HOVER, align="center", centre=True, shadow=True),
                    f"mp.pick{idx}.key"),
-            # Vote tally pill
-            vote_pill_idle,
-            vote_pill_lead,
-            *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (100, 7, 70, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+            # Vote tally seated inside the slanted top-right fin.
+            *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (cw - 78, 2, 74, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True, shadow=True),
                    f"mp.pick{idx}.votes_text"),
-            # Arena name & optional mode/step summary
-            *bound(doc, label(f"{ident}-name", PLACEHOLDER, (9, 82, cw - 18, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
+            # Arena name, Prey bar.tga-inspired ringed hairline, and optional rule summary.
+            *bound(doc, label(f"{ident}-name", PLACEHOLDER, (10, 88, cw - 20, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.name"),
-            *bound(doc, label(f"{ident}-meta", PLACEHOLDER, (9, 107, 106, 18), BODY, 0.22, rgb("#9BC2EC"), align="left", shadow=True,
+            prey_hook_hairline(f"{ident}-div", (10, 110, cw - 30, 5), tint=rgb("#9AB1CA", 0.65), ring_r=1.7),
+            *bound(doc, label(f"{ident}-meta", PLACEHOLDER, (10, 117, 94, 18), BODY, 0.22, rgb("#A4C6EA"), align="left", shadow=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.meta"),
             voted_tag,
-            picture_frame(f"{ident}-frame", (0, 0, cw, ch)),
-            sel_glow,
             rim,
         ]
         ids = doc.states(ident, {state: [(f"{ident}-veil", "opacity", number(v)), (f"{ident}-rim", "opacity", number(r))]
-                                 for state, v, r in (("default", 1, 0), ("hover", 0, 0.8), ("focus", 0, 1), ("pressed", 0, 1),
+                                 for state, v, r in (("default", 1, 0), ("hover", 0, 0.78), ("focus", 0, 1), ("pressed", 0, 1),
                                                      ("disabled", 1, 0))}, enter=1, leave=1)
         cx = start_x + idx * (cw + gap)
         nav = {"left": f"pick{(idx - 1) % 3}", "right": f"pick{(idx + 1) % 3}"}
-        card = group(ident, absolute(cx, 198, cw, ch), card_parts,
+        card = group(ident, absolute(cx, 204, cw, ch), card_parts,
                      control=control(PLACEHOLDER, ids, event=f"{ident}Pressed", navigation=nav))
         contents.append(shown_when(doc, card, {"op": "<", "args": [idx, {"state": "mp.pick.count"}]}))
 
-    contents += label("mappick-foot", "#str_122766", (20, 340, fw - 40, 18), BODY, 0.23, rgb("#BFD1FF", 0.65), align="center", shadow=True)
+    # Inverted bottom Prey lens title bar closing the frame symmetrically (section 6).
+    contents += [
+        title_bar("mappick-foot-bar", (32, fh - 28, fw - 64, 19), inverted=True),
+        *label("mappick-foot", "#str_122766", (32, fh - 28, fw - 64, 19), BODY, 0.24, TEXT_BOTTOM, align="center", centre=True, shadow=True),
+    ]
     doc.events["open"] = [{"op": "focus", "control": "pick0"}]
     frame = group("mappick-frame", absolute(fx, fy, fw, fh), [*frame_parts("mappick-frame", 0.86, 1), *contents])
     stage = group("stage", STAGE, [frame])
