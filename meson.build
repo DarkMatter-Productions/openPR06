@@ -1111,6 +1111,14 @@ if get_option('build_native_tests')
   )
   test('openq4-sound-capture', openq4_sound_capture_test, timeout: 30)
 
+  openpr06_sound_weapon_variant_test = executable(
+    'openpr06-sound-weapon-variant-test',
+    files('tools/tests/native/SoundWeaponVariantTest.cpp'),
+    include_directories: root_include_dir,
+    install: false,
+  )
+  test('openpr06-sound-weapon-variant', openpr06_sound_weapon_variant_test, timeout: 30)
+
   openq4_voice_packet_test = executable(
     'openq4-voice-packet-test',
     files('tools/tests/native/VoicePacketTest.cpp'),
