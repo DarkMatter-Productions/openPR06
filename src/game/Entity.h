@@ -439,6 +439,7 @@ public:
 	bool					StartSound( const char *soundName, const s_channelType channel, int soundShaderFlags = 0, bool broadcast = false, int *length = NULL );
 	virtual//HUMANHEAD: aob
 	bool					StartSoundShader( const idSoundShader *shader, const s_channelType channel, int soundShaderFlags = 0, bool broadcast = false, int *length = NULL );
+	static const char *		FindRifleShotAccentShaderName( const char *shaderName );	// openPR06
 	void					TrackScriptVoiceSilence( const s_channelType channel, int length );
 	bool					SetSilenceCallbackForCurrentThread( float plusOrMinusSeconds );
 	virtual//HUMANHEAD: aob

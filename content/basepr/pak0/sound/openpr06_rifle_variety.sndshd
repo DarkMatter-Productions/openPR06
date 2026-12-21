@@ -1,0 +1,70 @@
+// Subtle, original accent layers generated via ElevenLabs SFX v3 and played
+// alongside retail Prey's single-sample Hunter rifle shots so rapid bursts and
+// sniper shots carry organic shot-to-shot variety while preserving the retail
+// weapon's signature sound.
+//
+// Controlled by `g_rifleSoundVariety` (1 = on, 0 = retail-only); layered in
+// src/game/Entity.cpp (idEntity::StartSoundShader) and precached alongside the
+// base rifle shaders in src/game/Game_local.cpp (idGameLocal::CacheDictionaryMedia).
+
+// Player primary fire (layers under retail weapon_rifle_fire at volume -2.5).
+openpr06_rifle_fire_accent {
+	mindistance		5
+	maxdistance		40
+	volume			-7
+	omniwhenclose
+	no_dups
+
+	sound/openpr06/weapons/rifle/rifle_pri_accent01.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent02.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent03.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent04.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent05.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent06.wav
+}
+
+// Player sniper alt-fire (layers under retail weapon_rifle_sniper_fire at volume -4.5).
+openpr06_rifle_sniper_accent {
+	mindistance		5
+	maxdistance		40
+	volume			-10
+	omniwhenclose
+	no_dups
+
+	sound/openpr06/weapons/rifle/rifle_alt_accent01.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent02.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent03.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent04.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent05.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent06.wav
+}
+
+// Enemy Hunter primary fire (layers under retail monster_hunter_missileattack at volume -4).
+openpr06_hunter_rifle_accent {
+	mindistance		1
+	maxdistance		44
+	volume			-8.5
+	no_dups
+
+	sound/openpr06/weapons/rifle/rifle_pri_accent01.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent02.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent03.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent04.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent05.wav
+	sound/openpr06/weapons/rifle/rifle_pri_accent06.wav
+}
+
+// Enemy Hunter sniper shot (layers under retail monster_hunter_snipe_1 at volume -9).
+openpr06_hunter_sniper_accent {
+	mindistance		1
+	maxdistance		2000
+	volume			-14.5
+	no_dups
+
+	sound/openpr06/weapons/rifle/rifle_alt_accent01.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent02.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent03.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent04.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent05.wav
+	sound/openpr06/weapons/rifle/rifle_alt_accent06.wav
+}
