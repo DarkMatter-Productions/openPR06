@@ -761,6 +761,7 @@ public:
 	bool					RemoveArtificialPlayer( const char *name = NULL );
 	int					RemoveArtificialPlayers( void );
 	int					NumArtificialPlayers( void ) const;
+	void					SyncActiveArtificialPlayers( void ) const;
 	void					ListArtificialPlayers( void ) const;
 	void					RebindArtificialPlayers( void );
 	//HUMANHEAD END

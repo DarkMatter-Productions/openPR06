@@ -422,6 +422,7 @@ void idGameLocal::Shutdown( void ) {
 	mpGame.Shutdown();
 
 	MapShutdown();
+	SyncActiveArtificialPlayers();
 
 	botCharacterManager.Shutdown();
 
@@ -1608,6 +1609,7 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	animationLib.FlushUnusedAnims();
 
 	gamestate = GAMESTATE_ACTIVE;
+	SyncActiveArtificialPlayers();
 
 	// HUMANHEAD mdl:  Start session
 	if ( !isMultiplayer && playTimeStart == ( unsigned int ) -1 ) {
@@ -1978,6 +1980,8 @@ void idGameLocal::MapClear( bool clearClients ) {
 
 	delete[] locationEntities;
 	locationEntities = NULL;
+
+	SyncActiveArtificialPlayers();
 }
 
 /*
@@ -3534,8 +3538,11 @@ bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLev
 	Printf( "Added bot %s at skill %d in client slot %d.\n",
 		bot->GetBotCharacter() ? bot->GetBotCharacter()->GetName() : apUI.GetString( "ui_name" ),
 		bot->GetBotSkill(), clientNum );
+	SyncActiveArtificialPlayers();
 	return true;
 }
+
+static idCVar g_artificialPlayersActive( "g_artificialPlayersActive", "0", CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT | CVAR_ROM, "internal: active artificial players on the server" );
 
 int idGameLocal::NumArtificialPlayers( void ) const {
 	int count = 0;
@@ -3546,6 +3553,18 @@ int idGameLocal::NumArtificialPlayers( void ) const {
 		}
 	}
 	return count;
+}
+
+void idGameLocal::SyncActiveArtificialPlayers( void ) const {
+	int count = 0;
+	if ( isMultiplayer && isServer ) {
+		for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+			if ( entities[ i ] && entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+				++count;
+			}
+		}
+	}
+	g_artificialPlayersActive.SetInteger( count );
 }
 
 bool idGameLocal::RemoveArtificialPlayer( const char *name ) {
@@ -3682,6 +3701,7 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 		} else if ( numExistingAP > desiredBots ) {
 			RemoveArtificialPlayer();
 		}
+		SyncActiveArtificialPlayers();
 	}
 	//HUMANHEAD END
 }
