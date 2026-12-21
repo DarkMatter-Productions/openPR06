@@ -304,6 +304,7 @@ void idGameLocal::ServerClientConnect( int clientNum ) {
 		}
 		common->DPrintf( "ServerClientConnect: remove old player entity\n" );
 		delete entities[ clientNum ];
+		SyncActiveArtificialPlayers();
 	}
 	userInfo[ clientNum ].Clear();
 	mpGame.ServerClientConnect( clientNum );
@@ -380,6 +381,7 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 
 	// delete the player entity
 	delete entities[ clientNum ];
+	SyncActiveArtificialPlayers();
 
 	mpGame.DisconnectClient( clientNum );
 

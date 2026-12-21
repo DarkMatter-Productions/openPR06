@@ -607,6 +607,7 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         root / "tools" / "tests" / "aas_settings_contract.py",
         root / "tools" / "tests" / "async_drop_client_contract.py",
         root / "tools" / "tests" / "async_client_frame_contract.py",
+        root / "tools" / "tests" / "async_dedicated_idle_contract.py",
         root / "tools" / "tests" / "async_client_resume.py",
         root / "tools" / "tests" / "async_session_command_contract.py",
         root / "tools" / "tests" / "async_usercmd_window_contract.py",
