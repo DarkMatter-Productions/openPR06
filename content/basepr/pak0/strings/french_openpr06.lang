@@ -1142,4 +1142,11 @@
 	"#str_43010"	"Touches de déplacement (WASD)"
 	"#str_43011"	"Clic gauche"
 	"#str_43012"	"Options graphiques"
+
+	// MultiPrey voting policy strings
+	"#str_42749"	"Les bots ne peuvent pas être expulsés par vote."
+	"#str_42750"	"Vous devez attendre encore %s secondes avant de lancer un autre vote."
+	"#str_42755"	"Vous avez lancé tous les votes autorisés sur cette carte."
+	"#str_42756"	"Les spectateurs ne peuvent pas voter sur ce serveur."
+	"#str_108023"	"Le vote n'est pas activé sur ce serveur."
 }

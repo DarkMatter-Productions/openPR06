@@ -125,6 +125,8 @@ idCVar si_warmup(					"si_warmup",				"0",			CVAR_GAME | CVAR_SERVERINFO | CVAR_
 idCVar si_usePass(					"si_usePass",				"0",			CVAR_GAME | CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_BOOL, "enable client password checking" );
 idCVar si_pure(						"si_pure",					"1",			CVAR_GAME | CVAR_SERVERINFO | CVAR_BOOL, "server is pure and does not allow modified data" );
 idCVar si_spectators(				"si_spectators",			"1",			CVAR_GAME | CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_BOOL, "allow spectators or require all clients to play" );
+idCVar si_allowVoting(				"si_allowVoting",			"1",			CVAR_GAME | CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_BOOL, "allow players to call votes on this server" );
+idCVar si_spectatorVote(			"si_spectatorVote",			"0",			CVAR_GAME | CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_BOOL, "allow spectators to call and cast votes" );
 idCVar si_serverURL(				"si_serverURL",				"",				CVAR_GAME | CVAR_SERVERINFO | CVAR_ARCHIVE, "where to reach the server admins and get information about the server" );
 
 // user info
@@ -421,6 +423,8 @@ idCVar g_voteFlags(					"g_voteFlags",				"0",			CVAR_GAME | CVAR_NETWORKSYNC | 
 																					"bit 5 (+32)  change map\n"
 																					"bit 6 (+64)  spectators\n"
 																					"bit 7 (+128) next map" );
+idCVar g_votePercent(				"g_votePercent",			"51",			CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "percentage of eligible players when a vote starts that must vote yes to pass", 1, 100 );
+idCVar g_voteLimit(					"g_voteLimit",				"0",			CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "maximum votes one player may call per map; 0 for no limit", 0, 100 );
 idCVar g_mapCycle(					"g_mapCycle",				"mapcycle",		CVAR_GAME | CVAR_ARCHIVE, "map cycling script for multiplayer games - see mapcycle.scriptcfg" );
 
 // HUMANHEAD pdm: removed

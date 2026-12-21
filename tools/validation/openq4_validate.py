@@ -751,6 +751,7 @@ def run_python_tests(args: argparse.Namespace, root: Path, env: dict[str, str]) 
         root / "tools" / "tests" / "macos_metal_bridge.py",
         root / "tools" / "tests" / "macos_moltenvk_policy.py",
         root / "tools" / "tests" / "mp_bot_characters.py",
+        root / "tools" / "tests" / "mp_voting.py",
         root / "tools" / "tests" / "mp_client_combat_effects.py",
         root / "tools" / "tests" / "bse_retail_parity.py",
         root / "tools" / "tests" / "network_fragment_state.py",

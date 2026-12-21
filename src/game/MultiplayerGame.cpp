@@ -51,6 +51,126 @@ typedef struct scoreboardLine_s {
 	bool	visible;
 } scoreboardLine_t;
 
+// openPR06: voting policy constants and strict electorate / payload helpers.
+static const int VOTE_DURATION_MSEC					= 20000;
+static const int VOTE_EXEC_DELAY_MSEC				= 2000;
+static const int VOTE_CALL_COOLDOWN_MSEC			= 30000;
+static const int VOTE_REJECT_NOTICE_INTERVAL_MSEC	= 5000;
+
+static bool IsValidVotePlayerSlot( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= gameLocal.numClients || clientNum >= MAX_CLIENTS ) {
+		return false;
+	}
+	idEntity *ent = gameLocal.entities[ clientNum ];
+	return ent != NULL && ent->IsType( idPlayer::Type );
+}
+
+static bool IsBotVotePlayerSlot( int clientNum ) {
+	if ( !IsValidVotePlayerSlot( clientNum ) ) {
+		return false;
+	}
+	if ( gameLocal.entities[ clientNum ]->IsType( hhArtificialPlayer::Type ) ) {
+		return true;
+	}
+	// On a remote client, a bot's initial reliable SPAWN_PLAYER placeholder
+	// precedes the first snapshot upgrade to hhArtificialPlayer, while userInfo
+	// already identifies the synthetic client. On the server, only the concrete
+	// entity type is trusted.
+	return gameLocal.isClient && (
+		gameLocal.userInfo[ clientNum ].GetString( "bot_character" )[ 0 ] != '\0' ||
+		gameLocal.userInfo[ clientNum ].FindKey( "bot_skill" ) != NULL );
+}
+
+static bool IsCurrentVotePlayerTarget( int clientNum, int spawnId ) {
+	return IsValidVotePlayerSlot( clientNum ) && spawnId >= 0 &&
+		gameLocal.spawnIds[ clientNum ] == spawnId;
+}
+
+static bool IsEligibleVotePlayerSlot( int clientNum ) {
+	if ( !IsValidVotePlayerSlot( clientNum ) || !gameLocal.mpGame.IsInGame( clientNum ) ) {
+		return false;
+	}
+	if ( IsBotVotePlayerSlot( clientNum ) ) {
+		return false;
+	}
+	const idPlayer *player = static_cast<const idPlayer *>( gameLocal.entities[ clientNum ] );
+	// Check wantSpectate rather than spectating so players on the end-of-match
+	// GAMEREVIEW scoreboard remain eligible while voluntary spectators obey
+	// si_spectatorVote. Bots never enter the voting pool.
+	const bool spectatorVote = gameLocal.serverInfo.GetBool( "si_spectatorVote" );
+	return spectatorVote || !player->wantSpectate;
+}
+
+static bool ParseVoteIntegerRange( const char *text, int minValue, int maxValue, int &value ) {
+	value = -1;
+	if ( text == NULL || text[ 0 ] == '\0' || minValue < 0 || maxValue < minValue ) {
+		return false;
+	}
+	int parsed = 0;
+	for ( const char *cursor = text; *cursor != '\0'; ++cursor ) {
+		if ( *cursor < '0' || *cursor > '9' ) {
+			return false;
+		}
+		const int digit = *cursor - '0';
+		if ( parsed > maxValue / 10 || ( parsed == maxValue / 10 && digit > maxValue % 10 ) ) {
+			return false;
+		}
+		parsed = parsed * 10 + digit;
+	}
+	if ( parsed < minValue ) {
+		return false;
+	}
+	value = parsed;
+	return true;
+}
+
+static bool ParseVotePlayerSlot( const char *text, int &clientNum ) {
+	if ( !ParseVoteIntegerRange( text, 0, MAX_CLIENTS - 1, clientNum ) ) {
+		return false;
+	}
+	return IsValidVotePlayerSlot( clientNum );
+}
+
+static bool HasBoundedMessageString( const idBitMsg &msg, int maxBytesIncludingTerminator ) {
+	if ( msg.IsReadOverflowed() || msg.GetReadBit() != 0 || maxBytesIncludingTerminator <= 0 ) {
+		return false;
+	}
+	const int remainingBytes = msg.GetRemainingData();
+	if ( remainingBytes <= 0 ) {
+		return false;
+	}
+	const int searchBytes = Min( remainingBytes, maxBytesIncludingTerminator );
+	return memchr( msg.GetReadData(), '\0', searchBytes ) != NULL;
+}
+
+static void NormalizeVoteMapPath( const char *mapPath, idStr &normalized ) {
+	normalized = ( mapPath != NULL ) ? mapPath : "";
+	normalized.BackSlashesToSlashes();
+	normalized.StripFileExtension();
+	if ( !idStr::Icmpn( normalized.c_str(), "maps/", 5 ) ) {
+		normalized = normalized.c_str() + 5;
+	}
+}
+
+static bool IsMultiplayerMapDecl( const idDict *dict ) {
+	if ( dict == NULL ) {
+		return false;
+	}
+#ifdef ID_DEMO_BUILD
+	if ( !dict->GetBool( "indemo" ) ) {
+		return false;
+	}
+#endif
+	int igt = GAME_SP + 1;
+	while ( si_gameTypeArgs[ igt ] ) {
+		if ( dict->GetBool( si_gameTypeArgs[ igt ] ) ) {
+			return true;
+		}
+		igt++;
+	}
+	return false;
+}
+
 // global sounds transmitted by index - 0 .. SND_COUNT
 // sounds in this list get precached on MP start
 const char *idMultiplayerGame::GlobalSoundStrings[] = {
@@ -419,7 +539,11 @@ idMultiplayerGame::ServerClientConnect
 ================
 */
 void idMultiplayerGame::ServerClientConnect( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
 	memset( &playerState[ clientNum ], 0, sizeof( playerState[ clientNum ] ) );
+	ResetVoteCooldownSlot( clientNum );
 }
 
 /*
@@ -464,6 +588,17 @@ void idMultiplayerGame::Clear() {
 	vote = VOTE_NONE;
 	voteTimeOut = 0;
 	voteExecTime = 0;
+	yesVotes = 0;
+	noVotes = 0;
+	voteEligibleCount = 0;
+	voteKickClientNum = -1;
+	voteKickSpawnId = -1;
+	voted = false;
+	kickVoteCount = 0;
+	for ( i = 0; i < MAX_CLIENTS; i++ ) {
+		kickVoteMap[ i ] = -1;
+		kickVoteSpawnId[ i ] = -1;
+	}
 	nextStateSwitch = 0;
 	matchStartedTime = 0;
 	currentTourneyPlayer[ 0 ] = -1;
@@ -498,7 +633,9 @@ void idMultiplayerGame::Clear() {
 	memset( &switchThrottle, 0, sizeof( switchThrottle ) );
 	memset( serverChatThrottle, 0, sizeof( serverChatThrottle ) );
 	memset( serverVoiceThrottle, 0, sizeof( serverVoiceThrottle ) );
-	memset( serverVoteThrottle, 0, sizeof( serverVoteThrottle ) );
+	memset( nextVoteAllowedTime, 0, sizeof( nextVoteAllowedTime ) );
+	memset( nextVoteRejectNoticeTime, 0, sizeof( nextVoteRejectNoticeTime ) );
+	memset( votesCalledThisMap, 0, sizeof( votesCalledThisMap ) );
 	voiceChatThrottle = 0;
 	for ( i = 0; i < NUM_CHAT_HISTORY_LINES; i++ ) {
 		chatHistory[ i ].line.Clear();
@@ -1836,19 +1973,74 @@ void idMultiplayerGame::CycleTourneyPlayers( ) {
 
 /*
 ================
+idMultiplayerGame::ResetVoteState
+================
+*/
+void idMultiplayerGame::ResetVoteState( void ) {
+	vote = VOTE_NONE;
+	voteTimeOut = 0;
+	voteExecTime = 0;
+	yesVotes = 0;
+	noVotes = 0;
+	voteEligibleCount = 0;
+	voteKickClientNum = -1;
+	voteKickSpawnId = -1;
+	voted = false;
+	voteValue.Clear();
+	voteString.Clear();
+	for ( int i = 0; i < MAX_CLIENTS; i++ ) {
+		playerState[ i ].vote = PLAYER_VOTE_NONE;
+	}
+}
+
+/*
+================
+idMultiplayerGame::AbortActiveVote
+================
+*/
+void idMultiplayerGame::AbortActiveVote( void ) {
+	if ( vote == VOTE_NONE && voteExecTime == 0 ) {
+		return;
+	}
+	if ( vote != VOTE_NONE ) {
+		ClientUpdateVote( VOTE_ABORTED, yesVotes, noVotes );
+	}
+	ResetVoteState();
+}
+
+/*
+================
+idMultiplayerGame::VoteKickTargetCurrent
+================
+*/
+bool idMultiplayerGame::VoteKickTargetCurrent( void ) const {
+	if ( vote != VOTE_KICK ) {
+		return true;
+	}
+	return IsCurrentVotePlayerTarget( voteKickClientNum, voteKickSpawnId ) &&
+		!IsBotVotePlayerSlot( voteKickClientNum ) &&
+		voteKickClientNum != gameLocal.localClientNum;
+}
+
+/*
+================
 idMultiplayerGame::ExecuteVote
 the votes are checked for validity/relevance before they are started
-we assume that they are still legit when reaching here
+we re-verify kick target identity at execution time
 ================
 */
 void idMultiplayerGame::ExecuteVote( void ) {
+	ExecuteVoteInternal( vote, voteValue.c_str(), voteKickClientNum, voteKickSpawnId );
+}
+
+void idMultiplayerGame::ExecuteVoteInternal( vote_flags_t execVote, const char *execValue, int execKickClient, int execKickSpawnId ) {
 	bool needRestart;
-	switch ( vote ) {
+	switch ( execVote ) {
 		case VOTE_RESTART:
 			gameLocal.MapRestart();
 			break;
 		case VOTE_TIMELIMIT:
-			si_timeLimit.SetInteger( atoi( voteValue ) );
+			si_timeLimit.SetInteger( atoi( execValue ) );
 			needRestart = gameLocal.NeedRestart();
 			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "rescanSI" );
 			if ( needRestart ) {
@@ -1856,7 +2048,7 @@ void idMultiplayerGame::ExecuteVote( void ) {
 			}
 			break;
 		case VOTE_FRAGLIMIT:
-			si_fragLimit.SetInteger( atoi( voteValue ) );
+			si_fragLimit.SetInteger( atoi( execValue ) );
 			needRestart = gameLocal.NeedRestart();
 			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "rescanSI" );
 			if ( needRestart ) {
@@ -1864,19 +2056,21 @@ void idMultiplayerGame::ExecuteVote( void ) {
 			}
 			break;
 		case VOTE_GAMETYPE:
-			si_gameType.SetString( voteValue );
+			si_gameType.SetString( execValue );
 			gameLocal.MapRestart();
 			break;
 		case VOTE_KICK: {
-			char *endPtr = NULL;
-			const long kickClient = strtol( voteValue.c_str(), &endPtr, 10 );
-			if ( endPtr != voteValue.c_str() && *endPtr == '\0' && kickClient >= 0 && kickClient < MAX_CLIENTS && kickClient != gameLocal.localClientNum ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "kick %ld\n", kickClient ) );
+			if ( IsCurrentVotePlayerTarget( execKickClient, execKickSpawnId ) &&
+					!IsBotVotePlayerSlot( execKickClient ) &&
+					execKickClient != gameLocal.localClientNum ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "kick %d\n", execKickClient ) );
+			} else {
+				common->Warning( "Ignoring vote execution for stale or invalid kick slot %d", execKickClient );
 			}
 			break;
 		}
 		case VOTE_MAP:
-			si_map.SetString( voteValue );
+			si_map.SetString( execValue );
 			gameLocal.MapRestart();
 			break;
 		case VOTE_SPECTATORS:
@@ -1890,51 +2084,10 @@ void idMultiplayerGame::ExecuteVote( void ) {
 		case VOTE_NEXTMAP:
 			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "serverNextMap\n" );
 			break;
+		default:
+			break;
 	}
 }
-
-//HUMANHEAD rww - to prevent legacy bug found by qa:
-/*
-"STEPS
-1. Start prey, and jump into any MP match, having a total of 4 people.
-2. Have player 1 call a vote to kick players 2.
-3. Have player 2 vote no, and player 3 vote yes.
-4. Let the vote ride out, it will fail.
-5. Do this again, but have player 1 disconnect from the server after the 2 votes are in.
-
-RESULTS
-Players 2 will be kicked, even though the same vote, with the same result, allowed him to stay moments before."
-*/
-/*
-================
-idMultiplayerGame::DisconnectVotingPlayer
-================
-*/
-void idMultiplayerGame::DisconnectVotingPlayer(int clientNum) {
-	if (vote == VOTE_NONE) { //no vote in progress, don't care
-		return;
-	}
-
-	if (playerState[clientNum].vote == PLAYER_VOTE_NONE || playerState[clientNum].vote == PLAYER_VOTE_WAIT) { //player had no voted, don't care
-		return;
-	}
-
-	if (playerState[clientNum].vote == PLAYER_VOTE_NO) {
-		noVotes--;
-		if (noVotes < 0) {
-			assert(!"noVotes somehow less than 0 on DisconnectVotingPlayer");
-			noVotes = 0;
-		}
-	}
-	else if (playerState[clientNum].vote == PLAYER_VOTE_YES) {
-		yesVotes--;
-		if (yesVotes < 0) {
-			assert(!"yesVotes somehow less than 0 on DisconnectVotingPlayer");
-			yesVotes = 0;
-		}
-	}
-}
-//HUMANHEAD END
 
 /*
 ================
@@ -1942,47 +2095,67 @@ idMultiplayerGame::CheckVote
 ================
 */
 void idMultiplayerGame::CheckVote( void ) {
-	int numVoters, i;
-
 	if ( vote == VOTE_NONE ) {
+		return;
+	}
+
+	// Re-check kick target identity every tick, including during the post-pass
+	// execution delay, so a disconnect or slot reuse can never kick someone else.
+	if ( !VoteKickTargetCurrent() ) {
+		AbortActiveVote();
 		return;
 	}
 
 	if ( voteExecTime ) {
 		if ( gameLocal.time > voteExecTime ) {
-			voteExecTime = 0;
+			const vote_flags_t execVote = vote;
+			const idStr execValue = voteValue;
+			const int execKickClient = voteKickClientNum;
+			const int execKickSpawnId = voteKickSpawnId;
 			ClientUpdateVote( VOTE_RESET, 0, 0 );
-			ExecuteVote();
-			vote = VOTE_NONE;
+			ResetVoteState();
+			ExecuteVoteInternal( execVote, execValue.c_str(), execKickClient, execKickSpawnId );
 		}
 		return;
 	}
 
-	// count voting players
-	numVoters = 0;
-	for ( i = 0; i < gameLocal.numClients; i++ ) {
-		idEntity *ent = gameLocal.entities[ i ];
-		if ( !ent || !ent->IsType( idPlayer::Type ) ) {
+	// The electorate is frozen at vote start (bots are never included).
+	// Disconnects cannot lower the denominator or hand a late joiner a ballot.
+	if ( voteEligibleCount <= 0 ) {
+		AbortActiveVote();
+		return;
+	}
+
+	int connectedEligible = 0;
+	int waitingConnected = 0;
+	const int clientLimit = Min( gameLocal.numClients, MAX_CLIENTS );
+	for ( int i = 0; i < clientLimit; i++ ) {
+		if ( !IsValidVotePlayerSlot( i ) || !playerState[ i ].ingame || IsBotVotePlayerSlot( i ) ) {
 			continue;
 		}
 		if ( playerState[ i ].vote != PLAYER_VOTE_NONE ) {
-			numVoters++;
+			connectedEligible++;
+			if ( playerState[ i ].vote == PLAYER_VOTE_WAIT ) {
+				waitingConnected++;
+			}
 		}
 	}
-	if ( !numVoters ) {
-		// abort
-		vote = VOTE_NONE;
-		ClientUpdateVote( VOTE_ABORTED, yesVotes, noVotes );
+	if ( connectedEligible <= 0 ) {
+		AbortActiveVote();
 		return;
 	}
-	if ( yesVotes / numVoters > 0.5f ) {
+
+	const int passPercent = idMath::ClampInt( 1, 100, g_votePercent.GetInteger() );
+	if ( yesVotes * 100 >= voteEligibleCount * passPercent ) {
 		ClientUpdateVote( VOTE_PASSED, yesVotes, noVotes );
-		voteExecTime = gameLocal.time + 2000;
+		voteExecTime = gameLocal.time + VOTE_EXEC_DELAY_MSEC;
 		return;
 	}
-	if ( gameLocal.time > voteTimeOut || noVotes / numVoters >= 0.5f ) {
+
+	const int maxPossibleYes = Min( voteEligibleCount - noVotes, yesVotes + waitingConnected );
+	if ( gameLocal.time > voteTimeOut || maxPossibleYes * 100 < voteEligibleCount * passPercent ) {
 		ClientUpdateVote( VOTE_FAILED, yesVotes, noVotes );
-		vote = VOTE_NONE;
+		ResetVoteState();
 		return;
 	}
 }
@@ -2204,10 +2377,10 @@ void idMultiplayerGame::UpdateMainGui( void ) {
 	mainGui->SetStateInt( "activevote", ( vote != VOTE_NONE ) ? 1 : 0 );
 	mainGui->SetStateInt( "registeredvote", ( vote != VOTE_NONE && voted ) ? 1 : 0 );
 	if ( vote != VOTE_NONE ) {
-		float secondsLeft = MS2SEC(voteTimeOut - gameLocal.time);
-		mainGui->SetStateInt( "votetime", (int)secondsLeft );
+		const int remainingMs = Max( 0, voteTimeOut - gameLocal.time );
+		mainGui->SetStateInt( "votetime", ( remainingMs + 999 ) / 1000 );
 		const char *voteFormat = common->GetLanguageDict()->GetString( "#str_00627" );
-		mainGui->SetStateString( "vote", va( voteFormat, voteString.c_str(), (int)yesVotes, (int)noVotes ) );
+		mainGui->SetStateString( "vote", va( voteFormat, voteString.c_str(), yesVotes, noVotes ) );
 	} else {
 		mainGui->SetStateString( "vote", "" );
 		mainGui->SetStateInt( "votetime", 0 );
@@ -2223,6 +2396,32 @@ void idMultiplayerGame::UpdateMainGui( void ) {
 #endif
 }
 
+void idMultiplayerGame::PopulateKickChoices( void ) {
+	if ( mainGui == NULL ) {
+		return;
+	}
+	idStr kickList;
+	kickVoteCount = 0;
+	for ( int i = 0; i < MAX_CLIENTS; i++ ) {
+		kickVoteMap[ i ] = -1;
+		kickVoteSpawnId[ i ] = -1;
+	}
+	const int clientLimit = Min( gameLocal.numClients, MAX_CLIENTS );
+	for ( int i = 0; i < clientLimit; i++ ) {
+		if ( !IsValidVotePlayerSlot( i ) || IsBotVotePlayerSlot( i ) || i == gameLocal.localClientNum ) {
+			continue;
+		}
+		if ( kickList.Length() ) {
+			kickList += ";";
+		}
+		kickList += va( "\"%d - %s\"", i, gameLocal.userInfo[ i ].GetString( "ui_name" ) );
+		kickVoteMap[ kickVoteCount ] = i;
+		kickVoteSpawnId[ kickVoteCount ] = gameLocal.spawnIds[ i ];
+		kickVoteCount++;
+	}
+	mainGui->SetStateString( "kickChoices", kickList );
+}
+
 /*
 ================
 idMultiplayerGame::StartMenu
@@ -2234,7 +2433,7 @@ idUserInterface* idMultiplayerGame::StartMenu( void ) {
 		return NULL;
 	}
 
-	int i, j;
+	int i;
 	if ( currentMenu ) {
 		currentMenu = 0;
 		cvarSystem->SetCVarBool( "ui_chat", false );
@@ -2258,33 +2457,22 @@ idUserInterface* idMultiplayerGame::StartMenu( void ) {
 
 		// setup callvote
 		if ( vote == VOTE_NONE ) {
+			const bool votingAllowed = gameLocal.serverInfo.GetBool( "si_allowVoting", "1" );
 			bool callvote_ok = false;
 			for ( i = 0; i < VOTE_COUNT; i++ ) {
 				// flag on means vote is denied, so default value 0 means all votes and -1 disables
-				mainGui->SetStateInt( va( "vote%d", i ), g_voteFlags.GetInteger() & ( 1 << i ) ? 0 : 1 );
-				if ( !( g_voteFlags.GetInteger() & ( 1 << i ) ) ) {
+				const bool allowed = votingAllowed && !( g_voteFlags.GetInteger() & ( 1 << i ) );
+				mainGui->SetStateInt( va( "vote%d", i ), allowed ? 1 : 0 );
+				if ( allowed ) {
 					callvote_ok = true;
 				}
 			}
-			mainGui->SetStateInt( "callvote", callvote_ok );
+			mainGui->SetStateInt( "callvote", callvote_ok ? 1 : 0 );
 		} else {
 			mainGui->SetStateInt( "callvote", 2 );
 		}
 
-		// player kick data
-		idStr kickList;
-		j = 0;
-		for ( i = 0; i < gameLocal.numClients; i++ ) {
-			if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( idPlayer::Type ) ) {
-				if ( kickList.Length() ) {
-					kickList += ";";
-				}
-				kickList += va( "\"%d - %s\"", i, gameLocal.userInfo[ i ].GetString( "ui_name" ) );
-				kickVoteMap[ j ] = i;
-				j++;
-			}
-		}
-		mainGui->SetStateString( "kickChoices", kickList );
+		PopulateKickChoices();
 
 		mainGui->SetStateString( "chattext", "" );
 		mainGui->Activate( true, gameLocal.time );
@@ -2473,11 +2661,11 @@ const char* idMultiplayerGame::HandleGuiCommands( const char *_menuCommand ) {
 			} else {
 				voteValue =	mainGui->State().GetString(	"str_voteValue"	);
 				if ( voteIndex == VOTE_KICK	) {
-					const int kickIdx = atoi( voteValue );
-					if ( kickIdx >= 0 && kickIdx < MAX_CLIENTS ) {
+					int kickIdx = -1;
+					if ( kickVoteCount > 0 && ParseVoteIntegerRange( voteValue, 0, kickVoteCount - 1, kickIdx ) ) {
 						vote_clientNum = kickVoteMap[ kickIdx ];
 						if ( vote_clientNum >= 0 && vote_clientNum < MAX_CLIENTS ) {
-							ClientCallVote(	voteIndex, va( "%d", vote_clientNum	) );
+							ClientCallVote(	voteIndex, va( "%d", vote_clientNum	), kickVoteSpawnId[ kickIdx ] );
 						}
 					}
 				} else {
@@ -2582,37 +2770,15 @@ const char* idMultiplayerGame::HandleGuiCommands( const char *_menuCommand ) {
 			num = fileSystem->GetNumMaps();
 			for ( i = 0; i < num; i++ ) {
 				dict = fileSystem->GetMapDecl( i );
-				if ( dict ) {
-					// any MP gametype supported
-					bool isMP = false;
-					int igt = GAME_SP + 1;
-					while ( si_gameTypeArgs[ igt ] ) {
-						if ( dict->GetBool( si_gameTypeArgs[ igt ] ) ) {
-							isMP = true;
-							break;
-						}
-						igt++;
+				if ( IsMultiplayerMapDecl( dict ) ) {
+					const char *mapName = dict->GetString( "name" );
+					if ( mapName[0] == '\0' ) {
+						mapName = dict->GetString( "path" );
 					}
-					if ( isMP ) {
-						//HUMANHEAD PCF rww 05/27/06 - demo map check
-						#ifdef ID_DEMO_BUILD
-						if (dict->GetBool("indemo")) {
-						#endif
-						//HUMANHEAD END
-						const char *mapName = dict->GetString( "name" );
-						if ( mapName[0] == '\0' ) {
-							mapName = dict->GetString( "path" );
-						}
-						mapName = common->GetLanguageDict()->GetString( mapName );
-						mapList->Add( i, mapName );
-						if ( !si_map.Icmp( dict->GetString( "path" ) ) ) {
-							mapList->SetSelection( mapList->Num() - 1 );
-						}
-						//HUMANHEAD PCF rww 05/27/06 - demo map check
-						#ifdef ID_DEMO_BUILD
-						}
-						#endif
-						//HUMANHEAD END
+					mapName = common->GetLanguageDict()->GetString( mapName );
+					mapList->Add( i, mapName );
+					if ( !si_map.Icmp( dict->GetString( "path" ) ) ) {
+						mapList->SetSelection( mapList->Num() - 1 );
 					}
 				}
 			}
@@ -3946,6 +4112,85 @@ void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) { }
 
 /*
 ================
+idMultiplayerGame::VoteRateLimitAccepted
+================
+*/
+bool idMultiplayerGame::VoteRateLimitAccepted( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return false;
+	}
+	const int now = Max( 0, gameLocal.time );
+	const int deadline = nextVoteAllowedTime[ clientNum ];
+	if ( now >= deadline ) {
+		return true;
+	}
+	if ( now >= nextVoteRejectNoticeTime[ clientNum ] ) {
+		nextVoteRejectNoticeTime[ clientNum ] = now + VOTE_REJECT_NOTICE_INTERVAL_MSEC;
+		char secondsStr[ 32 ];
+		idStr::snPrintf( secondsStr, sizeof( secondsStr ), "%d", ( deadline - now + 999 ) / 1000 );
+		const char *strPtr[ 2 ] = { "#str_42750", secondsStr };
+		gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_ALREADYRUNNINGMAP, clientNum, "#str_02047", 2, strPtr );
+	}
+	common->DPrintf( "client %d: vote call rejected during cooldown\n", clientNum );
+	return false;
+}
+
+/*
+================
+idMultiplayerGame::VoteLimitAccepted
+================
+*/
+bool idMultiplayerGame::VoteLimitAccepted( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return false;
+	}
+	const int limit = g_voteLimit.GetInteger();
+	if ( limit <= 0 || votesCalledThisMap[ clientNum ] < limit ) {
+		return true;
+	}
+	const int now = Max( 0, gameLocal.time );
+	if ( now >= nextVoteRejectNoticeTime[ clientNum ] ) {
+		nextVoteRejectNoticeTime[ clientNum ] = now + VOTE_REJECT_NOTICE_INTERVAL_MSEC;
+		const char *strPtr[ 1 ] = { "#str_42755" };
+		gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr );
+	}
+	common->DPrintf( "client %d: called vote past g_voteLimit %d - ignored\n", clientNum, limit );
+	return false;
+}
+
+/*
+================
+idMultiplayerGame::StampVoteRateLimit
+================
+*/
+void idMultiplayerGame::StampVoteRateLimit( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
+	nextVoteAllowedTime[ clientNum ] = voteTimeOut > 0x7fffffff - VOTE_CALL_COOLDOWN_MSEC
+		? 0x7fffffff
+		: voteTimeOut + VOTE_CALL_COOLDOWN_MSEC;
+	if ( votesCalledThisMap[ clientNum ] < 0x7fffffff ) {
+		votesCalledThisMap[ clientNum ]++;
+	}
+}
+
+/*
+================
+idMultiplayerGame::ResetVoteCooldownSlot
+================
+*/
+void idMultiplayerGame::ResetVoteCooldownSlot( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
+	nextVoteAllowedTime[ clientNum ] = 0;
+	nextVoteRejectNoticeTime[ clientNum ] = 0;
+	votesCalledThisMap[ clientNum ] = 0;
+}
+
+/*
+================
 idMultiplayerGame::ServerStartVote
 ================
 */
@@ -3954,18 +4199,43 @@ void idMultiplayerGame::ServerStartVote( int clientNum, vote_flags_t voteIndex, 
 
 	assert( vote == VOTE_NONE );
 
+	if ( gameLocal.isClient || vote != VOTE_NONE || !IsEligibleVotePlayerSlot( clientNum ) ) {
+		return;
+	}
+
+	int kickClient = -1;
+	int kickSpawnId = -1;
+	if ( voteIndex == VOTE_KICK ) {
+		if ( !ParseVotePlayerSlot( value, kickClient ) ||
+				IsBotVotePlayerSlot( kickClient ) ||
+				kickClient == gameLocal.localClientNum ||
+				gameLocal.spawnIds[ kickClient ] < 0 ) {
+			return;
+		}
+		kickSpawnId = gameLocal.spawnIds[ kickClient ];
+	}
+
 	// setup
 	yesVotes = 1;
 	noVotes = 0;
 	vote = voteIndex;
 	voteValue = value;
-	voteTimeOut = gameLocal.time + 20000;
-	// mark players allowed to vote - only current ingame players, players joining during vote will be ignored
-	for ( i = 0; i < gameLocal.numClients; i++ ) {
-		if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( idPlayer::Type ) ) {
+	voteTimeOut = gameLocal.time + VOTE_DURATION_MSEC;
+	voteExecTime = 0;
+	voteEligibleCount = 0;
+	voteKickClientNum = kickClient;
+	voteKickSpawnId = kickSpawnId;
+	StampVoteRateLimit( clientNum );
+
+	// Freeze the eligible human electorate at vote start. Bots never enter the
+	// pool, and players joining mid-vote cannot vote or alter the denominator.
+	const int clientLimit = Min( gameLocal.numClients, MAX_CLIENTS );
+	for ( i = 0; i < MAX_CLIENTS; i++ ) {
+		if ( i < clientLimit && IsEligibleVotePlayerSlot( i ) ) {
 			playerState[ i ].vote = ( i == clientNum ) ? PLAYER_VOTE_YES : PLAYER_VOTE_WAIT;
+			voteEligibleCount++;
 		} else {
-			playerState[i].vote = PLAYER_VOTE_NONE;
+			playerState[ i ].vote = PLAYER_VOTE_NONE;
 		}
 	}
 }
@@ -4062,18 +4332,20 @@ void idMultiplayerGame::ClientStartVote( int clientNum, voteStringType_e strType
 
 	voteString = assembledVoteString;
 	AddChatLine( "%s", va( common->GetLanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) ) );
-	gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
+	if ( gameSoundWorld != NULL ) {
+		gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
+	}
 	if ( clientNum == gameLocal.localClientNum ) {
 		voted = true;
 	} else {
 		voted = false;
 	}
 	if ( gameLocal.isClient ) {
-		// the the vote value to something so the vote line is displayed
+		// set the vote value to something so the vote line is displayed
 		vote = VOTE_RESTART;
 		yesVotes = 1;
 		noVotes = 0;
-		voteTimeOut = gameLocal.time + 20000;	// HUMANHEAD pdm: predict vote expiration time on clients
+		voteTimeOut = gameLocal.time + VOTE_DURATION_MSEC;	// HUMANHEAD pdm: predict vote expiration time on clients
 	}
 }
 #else
@@ -4094,18 +4366,20 @@ void idMultiplayerGame::ClientStartVote( int clientNum, const char *_voteString 
 
 	voteString = _voteString;
 	AddChatLine( "%s", va( common->GetLanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) ) );
-	gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
+	if ( gameSoundWorld != NULL ) {
+		gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
+	}
 	if ( clientNum == gameLocal.localClientNum ) {
 		voted = true;
 	} else {
 		voted = false;
 	}
 	if ( gameLocal.isClient ) {
-		// the the vote value to something so the vote line is displayed
+		// set the vote value to something so the vote line is displayed
 		vote = VOTE_RESTART;
 		yesVotes = 1;
 		noVotes = 0;
-		voteTimeOut = gameLocal.time + 20000;	// HUMANHEAD pdm: predict vote expiration time on clients
+		voteTimeOut = gameLocal.time + VOTE_DURATION_MSEC;	// HUMANHEAD pdm: predict vote expiration time on clients
 	}
 }
 #endif
@@ -4123,8 +4397,8 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 		outMsg.Init( msgBuf, sizeof( msgBuf ) );
 		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_UPDATEVOTE );
 		outMsg.WriteByte( status );
-		outMsg.WriteByte( yesCount );
-		outMsg.WriteByte( noCount );
+		outMsg.WriteByte( idMath::ClampInt( 0, 255, yesCount ) );
+		outMsg.WriteByte( idMath::ClampInt( 0, 255, noCount ) );
 		networkSystem->ServerSendReliableMessage( -1, outMsg );
 	}
 
@@ -4136,24 +4410,37 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 	switch ( status ) {
 		case VOTE_FAILED:
 			AddChatLine( common->GetLanguageDict()->GetString( "#str_04278" ) );
-			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_FAILED ] );
+			if ( gameSoundWorld != NULL ) {
+				gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_FAILED ] );
+			}
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
+				voted = false;
+				voteTimeOut = 0;
+				voteString.Clear();
 			}
 			break;
 		case VOTE_PASSED:
 			AddChatLine( common->GetLanguageDict()->GetString( "#str_04277" ) );
-			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_PASSED ] );
+			if ( gameSoundWorld != NULL ) {
+				gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_PASSED ] );
+			}
 			break;
 		case VOTE_RESET:
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
+				voted = false;
+				voteTimeOut = 0;
+				voteString.Clear();
 			}
 			break;
 		case VOTE_ABORTED:
 			AddChatLine( common->GetLanguageDict()->GetString( "#str_04276" ) );
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
+				voted = false;
+				voteTimeOut = 0;
+				voteString.Clear();
 			}
 			break;
 		default:
@@ -4170,15 +4457,31 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 idMultiplayerGame::ClientCallVote
 ================
 */
-void idMultiplayerGame::ClientCallVote( vote_flags_t voteIndex, const char *voteValue ) {
+void idMultiplayerGame::ClientCallVote( vote_flags_t voteIndex, const char *voteValue, int kickSpawnId ) {
 	idBitMsg	outMsg;
 	byte		msgBuf[ MAX_GAME_MESSAGE_SIZE ];
+
+	if ( voteIndex == VOTE_KICK ) {
+		int targetClient = -1;
+		if ( !ParseVotePlayerSlot( voteValue, targetClient ) ) {
+			return;
+		}
+		if ( kickSpawnId < 0 ) {
+			kickSpawnId = gameLocal.spawnIds[ targetClient ];
+		}
+		if ( !IsCurrentVotePlayerTarget( targetClient, kickSpawnId ) ) {
+			return;
+		}
+	}
 
 	// send 
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
 	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_CALLVOTE );
 	outMsg.WriteByte( voteIndex );
 	outMsg.WriteString( voteValue );
+	if ( voteIndex == VOTE_KICK ) {
+		outMsg.WriteLong( kickSpawnId );
+	}
 	networkSystem->ClientSendReliableMessage( outMsg );
 }
 
@@ -4191,20 +4494,26 @@ void idMultiplayerGame::CastVote( int clientNum, bool castVote ) {
 	idBitMsg	outMsg;
 	byte		msgBuf[ 128 ];
 
-	if ( clientNum == gameLocal.localClientNum ) {
-		voted = true;
-	}
-
 	if ( gameLocal.isClient ) {
+		if ( vote == VOTE_NONE ) {
+			return;
+		}
+		if ( clientNum == gameLocal.localClientNum ) {
+			const idPlayer *localPlayer = gameLocal.GetLocalPlayer();
+			if ( gameLocal.serverInfo.GetBool( "si_spectatorVote" ) || localPlayer == NULL || !localPlayer->wantSpectate ) {
+				voted = true;
+			}
+		}
 		outMsg.Init( msgBuf, sizeof( msgBuf ) );
 		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_CASTVOTE );
-		outMsg.WriteByte( castVote );
+		outMsg.WriteByte( castVote ? 1 : 0 );
 		networkSystem->ClientSendReliableMessage( outMsg );
 		return;
 	}
 
 	// sanity
-	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+	if ( !IsValidVotePlayerSlot( clientNum ) || !playerState[ clientNum ].ingame || IsBotVotePlayerSlot( clientNum ) ) {
+		common->DPrintf( "client %d: cast vote ignored (invalid, not ingame, or bot)\n", clientNum );
 		return;
 	}
 	if ( vote == VOTE_NONE ) {
@@ -4212,8 +4521,18 @@ void idMultiplayerGame::CastVote( int clientNum, bool castVote ) {
 		common->DPrintf( "client %d: cast vote while no vote in progress\n", clientNum );
 		return;
 	}
+	if ( voteExecTime != 0 ) {
+		common->DPrintf( "client %d: cast vote ignored during post-pass execution delay\n", clientNum );
+		return;
+	}
 	if ( playerState[ clientNum ].vote != PLAYER_VOTE_WAIT ) {
-		gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04274" ) );
+		const idPlayer *player = static_cast<const idPlayer *>( gameLocal.entities[ clientNum ] );
+		if ( playerState[ clientNum ].vote == PLAYER_VOTE_NONE && player->wantSpectate && !gameLocal.serverInfo.GetBool( "si_spectatorVote" ) ) {
+			const char *strPtr[ 1 ] = { "#str_42756" };
+			gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr );
+		} else {
+			gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04274" ) );
+		}
 		common->DPrintf( "client %d: cast vote - vote %d != PLAYER_VOTE_WAIT\n", clientNum, playerState[ clientNum ].vote );
 		return;
 	}
@@ -4224,6 +4543,9 @@ void idMultiplayerGame::CastVote( int clientNum, bool castVote ) {
 	} else {
 		playerState[ clientNum ].vote = PLAYER_VOTE_NO;
 		noVotes++;
+	}
+	if ( clientNum == gameLocal.localClientNum ) {
+		voted = true;
 	}
 
 #if HUMANHEAD // HUMANHEAD pdm: Announce client's vote
@@ -4240,7 +4562,8 @@ idMultiplayerGame::ServerCallVote
 */
 void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 	vote_flags_t	voteIndex;
-	int				vote_timeLimit, vote_fragLimit, vote_clientNum, vote_gameTypeIndex; //, vote_kickIndex;
+	int				vote_timeLimit, vote_fragLimit, vote_clientNum, vote_gameTypeIndex;
+	int				kickSpawnId = -1;
 	char			value[ MAX_STRING_CHARS ];
 
 	assert( clientNum != -1 );
@@ -4249,15 +4572,56 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 		return;
 	}
 
-	voteIndex = (vote_flags_t)msg.ReadByte( );
+	// Decode and validate wire framing completely before touching policy or state.
+	if ( msg.GetRemainingReadBits() < 8 ) {
+		common->Warning( "client %d: truncated callvote message - ignored", clientNum );
+		return;
+	}
+	voteIndex = (vote_flags_t)msg.ReadByte();
+	if ( !HasBoundedMessageString( msg, sizeof( value ) ) ) {
+		common->Warning( "client %d: missing or oversized callvote value - ignored", clientNum );
+		return;
+	}
 	msg.ReadString( value, sizeof( value ) );
+	if ( voteIndex == VOTE_KICK ) {
+		if ( msg.GetRemainingReadBits() != 32 ) {
+			common->Warning( "client %d: kick vote missing or malformed target identity (%d bits) - ignored", clientNum, msg.GetRemainingReadBits() );
+			return;
+		}
+		kickSpawnId = msg.ReadLong();
+	} else if ( msg.GetRemainingReadBits() != 0 ) {
+		common->Warning( "client %d: callvote contains %d trailing bits - ignored", clientNum, msg.GetRemainingReadBits() );
+		return;
+	}
+	if ( msg.IsReadOverflowed() ) {
+		return;
+	}
 
 #if _HH_LOCALIZE_VOTESTRINGS
-	const  char		*strPtr[16];
+	const char		*strPtr[16];
 	char			strIntHolder[MAX_STRING_CHARS];
 #endif
 
-	// Enforce server-side g_voteFlags and per-client vote cooldown.
+	// Only connected, ingame human players (and spectators when si_spectatorVote 1)
+	// may call a vote; bots never enter the voting pool.
+	if ( !IsEligibleVotePlayerSlot( clientNum ) ) {
+		if ( IsValidVotePlayerSlot( clientNum ) && IsInGame( clientNum ) && !IsBotVotePlayerSlot( clientNum ) &&
+				!gameLocal.serverInfo.GetBool( "si_spectatorVote" ) ) {
+			const char *specStr[ 1 ] = { "#str_42756" };
+			gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, specStr );
+		}
+		common->DPrintf( "client %d: ineligible to call vote - ignored\n", clientNum );
+		return;
+	}
+
+	if ( !gameLocal.serverInfo.GetBool( "si_allowVoting", "1" ) ) {
+		const char *disStr[ 1 ] = { "#str_108023" };
+		gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, disStr );
+		common->DPrintf( "client %d: voting disabled by si_allowVoting - ignored\n", clientNum );
+		return;
+	}
+
+	// Enforce server-side g_voteFlags, per-caller cooldown, and per-map vote limit.
 	if ( voteIndex < VOTE_RESTART || voteIndex >= VOTE_COUNT ) {
 		common->DPrintf( "client %d: invalid vote index %d - ignored\n", clientNum, (int)voteIndex );
 		return;
@@ -4266,11 +4630,9 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 		common->DPrintf( "client %d: vote index %d disabled by g_voteFlags - ignored\n", clientNum, (int)voteIndex );
 		return;
 	}
-	if ( serverVoteThrottle[ clientNum ] > gameLocal.time ) {
-		common->DPrintf( "client %d: vote call throttled\n", clientNum );
+	if ( !VoteRateLimitAccepted( clientNum ) || !VoteLimitAccepted( clientNum ) ) {
 		return;
 	}
-	serverVoteThrottle[ clientNum ] = gameLocal.time + 5000;
 
 	// sanity checks - setup the vote
 	if ( vote != VOTE_NONE ) {
@@ -4302,34 +4664,26 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 #endif
 			break;
 		case VOTE_TIMELIMIT: {
-			char *endPtr = NULL;
-			vote_timeLimit = static_cast<int>( strtol( value, &endPtr, 10 ) );
-			if ( endPtr == value || *endPtr != '\0' ) {
-				common->DPrintf( "client %d: invalid timelimit value for vote: %s\n", clientNum, value );
+			if ( !ParseVoteIntegerRange( value, (int)si_timeLimit.GetMinValue(), (int)si_timeLimit.GetMaxValue(), vote_timeLimit ) ) {
+				//HUMANHEAD PCF rww 05/17/06
+				strPtr[0] = "#str_04269";
+				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
+				//HUMANHEAD END
+				common->DPrintf( "client %d: invalid or out-of-range timelimit value for vote: %s\n", clientNum, value );
 				return;
 			}
 			if ( vote_timeLimit == gameLocal.serverInfo.GetInt( "si_timeLimit" ) ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04270" ) );
 				strPtr[0] = "#str_04270";
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
 				//HUMANHEAD END
 				common->DPrintf( "client %d: already at the voted Time Limit\n", clientNum );
-				return;					
-			}
-			if ( vote_timeLimit < si_timeLimit.GetMinValue() || vote_timeLimit > si_timeLimit.GetMaxValue() ) {
-				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04269" ) );
-				strPtr[0] = "#str_04269";
-				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
-				//HUMANHEAD END
-				common->DPrintf( "client %d: timelimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, va( "%d", vote_timeLimit ) );
 #if _HH_LOCALIZE_VOTESTRINGS
 			strPtr[0] = "#str_04268";
-			sprintf(strIntHolder, "%i", vote_timeLimit);
+			idStr::snPrintf( strIntHolder, sizeof( strIntHolder ), "%i", vote_timeLimit );
 			strPtr[1] = strIntHolder;
 			ClientStartVote(clientNum, VOTESTR_TIMELIMIT, 2, strPtr);
 #else
@@ -4338,28 +4692,20 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			break;
 		}
 		case VOTE_FRAGLIMIT: {
-			char *endPtr = NULL;
-			vote_fragLimit = static_cast<int>( strtol( value, &endPtr, 10 ) );
-			if ( endPtr == value || *endPtr != '\0' ) {
-				common->DPrintf( "client %d: invalid fraglimit value for vote: %s\n", clientNum, value );
+			if ( !ParseVoteIntegerRange( value, (int)si_fragLimit.GetMinValue(), (int)si_fragLimit.GetMaxValue(), vote_fragLimit ) ) {
+				//HUMANHEAD PCF rww 05/17/06
+				strPtr[0] = "#str_04266";
+				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
+				//HUMANHEAD END
+				common->DPrintf( "client %d: invalid or out-of-range fraglimit value for vote: %s\n", clientNum, value );
 				return;
 			}
 			if ( vote_fragLimit == gameLocal.serverInfo.GetInt( "si_fragLimit" ) ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04267" ) );
 				strPtr[0] = "#str_04267";
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
 				//HUMANHEAD END
 				common->DPrintf( "client %d: already at the voted Frag Limit\n", clientNum );
-				return;					
-			}
-			if ( vote_fragLimit < si_fragLimit.GetMinValue() || vote_fragLimit > si_fragLimit.GetMaxValue() ) {
-				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04266" ) );
-				strPtr[0] = "#str_04266";
-				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
-				//HUMANHEAD END
-				common->DPrintf( "client %d: fraglimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, va( "%d", vote_fragLimit ) );
@@ -4367,7 +4713,7 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 #if _HH_LOCALIZE_VOTESTRINGS
 			strPtr[0] = "#str_04303";
 			strPtr[1] = "#str_04265";
-			sprintf(strIntHolder, "%i", vote_fragLimit);
+			idStr::snPrintf( strIntHolder, sizeof( strIntHolder ), "%i", vote_fragLimit );
 			strPtr[2] = strIntHolder;
 			ClientStartVote(clientNum, VOTESTR_FRAGLIMIT, 3, strPtr);
 #else
@@ -4376,29 +4722,22 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			break;
 		}
 		case VOTE_GAMETYPE: {
-			char *endPtr = NULL;
-			vote_gameTypeIndex = static_cast<int>( strtol( value, &endPtr, 10 ) );
-			if ( endPtr == value || *endPtr != '\0' || vote_gameTypeIndex < 0 || vote_gameTypeIndex > 3 ) {
+			if ( !ParseVoteIntegerRange( value, 0, 3, vote_gameTypeIndex ) ) {
 				common->DPrintf( "client %d: invalid game type index for vote: %s\n", clientNum, value );
 				return;
 			}
 			switch ( vote_gameTypeIndex ) {
 				case 0:
-					strcpy( value, "Deathmatch" );
+					idStr::Copynz( value, "Deathmatch", sizeof( value ) );
 					break;
 				case 1:
-					strcpy( value, "Team DM" ); //HUMANHEAD rww
-					break;
 				case 2:
-					strcpy( value, "Team DM" );
-					break;
 				case 3:
-					strcpy( value, "Team DM" ); //HUMANHEAD rww
+					idStr::Copynz( value, "Team DM", sizeof( value ) ); //HUMANHEAD rww
 					break;
 			}
 			if ( !idStr::Icmp( value, gameLocal.serverInfo.GetString( "si_gameType" ) ) ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04259" ) );
 				strPtr[0] = "#str_04259";
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
 				//HUMANHEAD END
@@ -4416,20 +4755,26 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			break;
 		}
 		case VOTE_KICK: {
-			char *endPtr = NULL;
-			vote_clientNum = static_cast<int>( strtol( value, &endPtr, 10 ) );
-			if ( endPtr == value || *endPtr != '\0' || vote_clientNum < 0 || vote_clientNum >= MAX_CLIENTS
-					|| gameLocal.entities[ vote_clientNum ] == NULL || !gameLocal.entities[ vote_clientNum ]->IsType( idPlayer::Type ) ) {
+			if ( !ParseVotePlayerSlot( value, vote_clientNum ) ) {
 				common->DPrintf( "client %d: invalid kick vote target: %s\n", clientNum, value );
+				return;
+			}
+			if ( IsBotVotePlayerSlot( vote_clientNum ) ) {
+				strPtr[0] = "#str_42749";
+				gameLocal.ServerSendSpecialMessage( idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr );
+				common->DPrintf( "client %d: called kick for bot slot %d\n", clientNum, vote_clientNum );
 				return;
 			}
 			if ( vote_clientNum == gameLocal.localClientNum ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04257" ) );
 				strPtr[0] = "#str_04257";
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_JUSTONE, clientNum, "#str_02047", 1, strPtr);
 				//HUMANHEAD END
 				common->DPrintf( "client %d: called kick for the server host\n", clientNum );
+				return;
+			}
+			if ( !IsCurrentVotePlayerTarget( vote_clientNum, kickSpawnId ) ) {
+				common->DPrintf( "client %d: stale kick target identity for slot %d\n", clientNum, vote_clientNum );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, va( "%d", vote_clientNum ) );
@@ -4445,10 +4790,19 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			break;
 		}
 		case VOTE_MAP: {
-			//HUMANHEAD rww - changed from FindText == -1 to Cmp == 0
-			if ( idStr::Cmp( gameLocal.serverInfo.GetString( "si_map" ), value ) == 0 ) {
+			idStr normalizedRequested;
+			idStr normalizedCurrent;
+			NormalizeVoteMapPath( value, normalizedRequested );
+			NormalizeVoteMapPath( gameLocal.serverInfo.GetString( "si_map" ), normalizedCurrent );
+			if ( normalizedRequested.Length() == 0 ) {
+				strPtr[0] = "#str_04296";
+				strPtr[1] = value;
+				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_ALREADYRUNNINGMAP, clientNum, "#str_02047", 2, strPtr);
+				common->Printf( "client %d: empty map vote target\n", clientNum );
+				return;
+			}
+			if ( normalizedCurrent.Icmp( normalizedRequested ) == 0 ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", va( common->GetLanguageDict()->GetString( "#str_04295" ), value ) );
 				strPtr[0] = "#str_04295";
 				strPtr[1] = value;
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_ALREADYRUNNINGMAP, clientNum, "#str_02047", 2, strPtr);
@@ -4463,22 +4817,24 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			//HUMANHEAD END
 			int				num = fileSystem->GetNumMaps();
 			int				i;
-			const idDict	*dict;
+			const idDict	*dict = NULL;
 			bool			haveMap = false;
+			idStr			canonicalPath;
+			idStr			displayName;
 			for ( i = 0; i < num; i++ ) {
 				dict = fileSystem->GetMapDecl( i );
-				if ( dict && !idStr::Icmp( dict->GetString( "path" ), value ) ) {
-					//HUMANHEAD PCF rww 05/27/06 - demo map check
-					#ifdef ID_DEMO_BUILD
-					if (dict->GetBool("indemo")) {
-					#endif
-					//HUMANHEAD END
+				if ( !IsMultiplayerMapDecl( dict ) ) {
+					continue;
+				}
+				idStr normalizedDeclPath;
+				NormalizeVoteMapPath( dict->GetString( "path" ), normalizedDeclPath );
+				if ( normalizedDeclPath.Icmp( normalizedRequested ) == 0 ) {
 					haveMap = true;
-					//HUMANHEAD PCF rww 05/27/06 - demo map check
-					#ifdef ID_DEMO_BUILD
+					canonicalPath = dict->GetString( "path" );
+					displayName = dict->GetString( "name" );
+					if ( displayName.Length() == 0 ) {
+						displayName = canonicalPath;
 					}
-					#endif
-					//HUMANHEAD END
 					break;
 				}
 			}
@@ -4488,21 +4844,20 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 
 			if ( !haveMap ) {
 				//HUMANHEAD PCF rww 05/17/06
-				//gameLocal.ServerSendChatMessage( clientNum, "server", va( common->GetLanguageDict()->GetString( "#str_04296" ), value ) );
 				strPtr[0] = "#str_04296";
 				strPtr[1] = value;
 				gameLocal.ServerSendSpecialMessage(idGameLocal::SPECIALMSG_ALREADYRUNNINGMAP, clientNum, "#str_02047", 2, strPtr);
 				//HUMANHEAD END
-				common->Printf( "client %d: map not found: %s\n", clientNum, value );
+				common->Printf( "client %d: multiplayer map not found: %s\n", clientNum, value );
 				return;
 			}
-			ServerStartVote( clientNum, voteIndex, value );
+			ServerStartVote( clientNum, voteIndex, canonicalPath.c_str() );
 #if _HH_LOCALIZE_VOTESTRINGS
 			strPtr[0] = "#str_04256";
-			strPtr[1] = dict ? dict->GetString( "name" ) : value;
+			strPtr[1] = displayName.c_str();
 			ClientStartVote(clientNum, VOTESTR_NAMEVAL, 2, strPtr);
 #else
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04256" ), common->GetLanguageDict()->GetString( dict ? dict->GetString( "name" ) : value ) ) );
+			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04256" ), common->GetLanguageDict()->GetString( displayName.c_str() ) ) );
 #endif
 			break;
 		}
@@ -4537,7 +4892,14 @@ idMultiplayerGame::DisconnectClient
 ================
 */
 void idMultiplayerGame::DisconnectClient( int clientNum ) {
-	DisconnectVotingPlayer(clientNum); //HUMANHEAD rww
+	if ( clientNum >= 0 && clientNum < MAX_CLIENTS ) {
+		playerState[ clientNum ].vote = PLAYER_VOTE_NONE;
+		playerState[ clientNum ].ingame = false;
+		ResetVoteCooldownSlot( clientNum );
+	}
+	if ( !gameLocal.isClient && vote != VOTE_NONE && !VoteKickTargetCurrent() ) {
+		AbortActiveVote();
+	}
 	ResetVoiceState( clientNum );
 
 	if (gameLocal.gameType == GAME_TDM) { //HUMANHEAD rww
@@ -4617,6 +4979,7 @@ void idMultiplayerGame::MapRestart( void ) {
 	int clientNum;
 
 	assert( !gameLocal.isClient );
+	AbortActiveVote();
 	if ( gameState != WARMUP ) {
 		NewState( WARMUP );
 		nextState = INACTIVE;

@@ -1142,4 +1142,11 @@
 	"#str_43010"	"Movement buttons (WASD)"
 	"#str_43011"	"Left click"
 	"#str_43012"	"Graphics options"
+
+	// MultiPrey voting policy strings
+	"#str_42749"	"Bots cannot be kicked by vote."
+	"#str_42750"	"You must wait %s more seconds before calling another vote."
+	"#str_42755"	"You have called every vote allowed on this map."
+	"#str_42756"	"Spectators cannot vote on this server."
+	"#str_108023"	"Voting disabled on server"
 }
