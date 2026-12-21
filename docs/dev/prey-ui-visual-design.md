@@ -2651,40 +2651,77 @@ the 570x370 u tab page as Options' do.
   other, and turning flips the page with the tab sound. Data Rate offers the stock ISDN,
   DSL/Cable and T1/LAN (16000, 24000 and 32000) and Broadband (128000,
   openPR06's default), slowest first; another value shows as its number.
-- **Create Server.** The stock Create and Advanced side tabs and openPR06's
-  Bots (80 u wide, sharing 310 u below a 40 u margin) beside the 440x350 u
-  inner page. Create names the server and shows the chosen map's picture
-  (170x120 u) over Game Map and the map list, beside Server Type, Game Type,
-  Team Damage, Team Balance, Frag Limit, Time Limit, Max Players, Do Warmup,
-  Allow Spectators and Dedicated (220x24 u rows on a 27 u pitch, the values
-  right-aligned as the stock choices are). Team Damage and Team Balance
-  (`g_balanceTDM`) are drawn at 0.40 and take no input outside Team DM.
-  Advanced has its heading bar and the password, remote console, reload,
-  server-side mods, map cycle, pure and rate rows; the password dims while
-  Use Password is No, the map cycle file while Run Map Cycle Script is No.
-  Configure Server Rate offers today's upload speeds: No Change, 5, 10 and
-  25 Mbit, Fiber (50 Mbit and up) and LAN, a per-client cap of 32000, 64000,
-  80000 and 128000 B/s for up to 16, 16, 32 and 32 players, and 128000 on a
-  LAN (the stock 128 to 512 kbit presets held a listen server to two to four
-  players and its LAN preset to 25600).
-  Bots has its heading bar, Minimum Players (0 to 32, `bot_minPlayers`):
-  bots keep the server up to that many players, leaving as people join and
-  coming back as they leave. Then Bot Skill, Skill Spread, Bot Chat and
-  Named Characters (`bot_skill`, `bot_skillVariance`, `bot_chat`,
-  `bot_characters`), the last four dimmed while Minimum Players is 0, and a
-  note at 0.26 in `#BFD1FF` at 0.72 on what bots
-  do. Typed values (the names, passwords, map cycle file and the numbers)
-  sit in a black well at 0.45 inset 3 u from the plate's top and foot and
-  clear of its slanted end, so an empty field still reads as one. Create on
-  each side tab (120x30 u, 284 u below the inner page's rows) starts the
-  server as the stock button does (`StartMenuServer`, with its warnings),
-  which clears any fixed bot count (`g_artificialPlayerCount`) so that only
-  Minimum Players brings bots in (`idGameLocal::ReconcileArtificialPlayers`).
-  The verbs are the Create Server page's (`HandleRetainedCreateServerRequest`),
-  which offer Prey's two game types, up to 32 players and a frag limit of
-  at most 100 (`MP_PLAYER_MAXFRAGS`). Server Type and
-  Dedicated bind `net_menulanserver` and `net_serverMenuDedicated`, which the
-  stock page now binds too: it kept them in GUI keys nothing read.
+- **Create Server.** Four side tabs — Create, Map Cycle, Advanced, and Bots
+  (80 u wide, sharing 310 u below a 40 u margin) — beside the 440x350 u inner
+  page (`420 u` aligned content column) and a shared `tooltip_card` that
+  surfaces plain-language descriptions on hover or focus so row captions stay
+  short and scannable.
+  - *Create* holds Server Name across the top (`420x24 u` plated text row with
+    a dark bordered input well), a `174x100 u` arena preview viewport with a
+    bottom gradient cycle-summary ribbon over a unified `174x20 u` search bar
+    (magnifying-glass icon, live placeholder, docked `×` clear chip), an exact
+    8-row (`128 u`) arena list showing cycle-order badges (`#1`, `#2`, ...),
+    and `+ Add to Cycle` flush with `Create` (`120x28 u`) at the bottom. The
+    `236 u` right column groups match settings with Prey graphical controls
+    separated by `prey_hook_hairline` dividers: `Server Type` (`Internet |
+    LAN`) and `Game Type` (`Deathmatch | Team DM`) as 1-click Prey Radio
+    Segment bars (`ControlRole::Slider` discrete tracks), side-by-side compact
+    `Team Damage` and `Team Balance` (`g_balanceTDM`) slide-switch chips
+    (drawn at 0.40 without shadow bleed-through and taking no input outside
+    Team DM), `Frag Limit` (`1..100`), `Time Limit` (`0..60`, showing `Off` at
+    0 and `m` suffix), and `Max Players` (`1..32`) as Prey `sliderbackground`
+    + luminous steel-blue fill beam + `sliderbutton` sliders, and `Warmup`,
+    `Spectators`, and `Dedicated` as 1-click Prey steel-glass slide switches.
+  - *Map Cycle* opens with a header bar carrying the live step count, a 4-way
+    icon+label `Rotation` segmented bar (`Same | Order | Shuffle | Script`)
+    beside `Preset`, and three compact toggle chips (`Arena Vote`, `Map
+    Queue`, `Player Bounds`). Below them sit split lists on exact row
+    multiples: `Available Arenas` (`13 × 15 u`) on the left and `Cycle
+    Playlist` (`10 × 16 u`, dimming disabled steps to 0.45) on the right,
+    above a flush icon step toolbar (`↑`, `↓`, `Rules`, `Duplicate`, `Remove`)
+    and a bottom cycle toolbar (`Shuffle`, `Save`, `Delete Preset`, `Clear`)
+    separated by a wide gap from `Create`. `Rules` opens the *Step Rules*
+    modal (`cycleStepModal`) with plated rows: a 3-way `Game Type` segmented
+    bar (`Inherit | DM | Team DM`), sliders for `Frag Limit` (`Inherit` at 0),
+    `Time Limit` (`Inherit` at 0, `m` suffix), `Min Players` and `Max Players`
+    (`Any` at 0), and a `Step Enabled` slide switch. `Save` opens *Save Map
+    Cycle* (`cycleSaveModal`) with a bordered cycle-name field and commits any
+    pending text draft before saving.
+  - *Advanced* organizes settings under three `section_heading` dividers:
+    *Security & Access* (lock-icon `Use Password` slide switch beside the
+    bordered `Password` field, dimmed at 0.40 when disabled, plus key-icon
+    `RCON Password`), *Match & Rotation* (`Arena Vote` slide switch beside a
+    `Review Time` `5..60 s` slider and script-icon `Legacy Script File`,
+    dimmed outside `Script` rotation), and *Network & Engine* (three inline
+    toggle chips for `Pure Server`, `Server Mods`, and `Map Reload` binding
+    `net_serverReloadEngine` via boolean `select`, over `Server Rate` with a
+    live 5-bar graphical bandwidth signal meter). `Server Rate` offers today's
+    upload speeds: No Change, 5, 10 and 25 Mbit, Fiber (50+ Mbit) and LAN, a
+    per-client cap of 32000, 64000, 80000 and 128000 B/s for up to 16, 16, 32
+    and 32 players, and 128000 on a LAN (the stock 128 to 512 kbit presets
+    held a listen server to two to four players and its LAN preset to 25600).
+  - *Bots* leads with `Minimum Players` (`0..32`, `bot_minPlayers`, showing
+    `Off` at 0) as a full-width Prey slider above a live 32-slot steel-glass
+    roster visualizer grouped `8 | 8 | 8 | 8` (`Bot Fill` bright slots, `Open`
+    human slots up to `si_maxPlayers`, and half-height ghost slots when
+    `bot_minPlayers > si_maxPlayers` with `Bots Disabled`, `Auto-Fill Active`,
+    or `Capped at Max Players` status) replacing static explanatory prose.
+    Below it sit a 5-bar ascending graphical `Bot Skill` slider (`1..5`,
+    `Easiest`..`Hardest`), 3-way segmented bars for `Skill Spread` (`None |
+    ±1 | ±2`, `bot_skillVariance`) and `Bot Chat` (`Off | Normal | Frequent`,
+    `bot_chat`), and a `Named Characters` (`bot_characters`) slide switch —
+    the last four dimmed cleanly at 0.40 while `Minimum Players` is 0.
+  - Typed values sit in a dark recessed bordered well inset 3 u from the
+    plate's top and foot and clear of its slanted end, so an empty field still
+    reads as an input. `Create` on each side tab starts the server as the
+    stock button does (`StartMenuServer`, with its warnings), clearing any
+    fixed bot count (`g_artificialPlayerCount`) so that only `Minimum Players`
+    brings bots in (`idGameLocal::ReconcileArtificialPlayers`). The verbs are
+    the Create Server page's (`HandleRetainedCreateServerRequest`), offering
+    Prey's two game types, up to 32 players and a frag limit of at most 100
+    (`MP_PLAYER_MAXFRAGS`). `Server Type` and `Dedicated` bind
+    `net_menulanserver` and `net_serverMenuDedicated`, which the stock page
+    now binds too: it kept them in GUI keys nothing read.
 - **Find Servers.** The server list with its column headings (each sorts its
   column; the lock column, which leads, sorts by password, and Server takes
   the 228 u the stock game and PunkBuster icon columns left), the passworded
