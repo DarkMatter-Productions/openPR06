@@ -1318,4 +1318,13 @@
 	"#str_122891"	"Grille visuelle en 3 colonnes de cartes d'arene sculptees."
 	"#str_122892"	"Tri"
 	"#str_122893"	"Changer l'affichage de la liste des serveurs."
+	"#str_122894"	"Batterie et énergie"
+	"#str_229969"	"Écran tactile"
+	"#str_229970"	"Seuil batterie"
+	"#str_229971"	"Limite batterie"
+	"#str_232741"	"Alerte batterie"
+	"#str_122895"	"Dirige les appuis et glissements tactiles natifs vers les menus, la console et le chargement."
+	"#str_122896"	"Pourcentage de batterie au-dessous duquel les vibrations sont limitées (0 désactive)."
+	"#str_122897"	"Intensité maximale des vibrations lorsque la batterie passe sous le seuil bas."
+	"#str_122898"	"Pourcentage de batterie déclenchant une alerte manette à l'écran (0 désactive)."
 }

@@ -1318,4 +1318,13 @@
 	"#str_122891"	"Visual 3-column grid of sculpted Prey arena cards."
 	"#str_122892"	"Sort"
 	"#str_122893"	"Cycle server list view."
+	"#str_122894"	"Battery & Power"
+	"#str_229969"	"Touchscreen"
+	"#str_229970"	"Rumble Cutoff"
+	"#str_229971"	"Low Battery Cap"
+	"#str_232741"	"Battery Notice"
+	"#str_122895"	"Route native touchscreen taps and drags to menus, the console, and loading prompts."
+	"#str_122896"	"Battery percentage at or below which controller vibration is capped (0 disables)."
+	"#str_122897"	"Maximum vibration scale applied while the controller battery is at or below the low-battery threshold."
+	"#str_122898"	"Battery percentage that triggers an on-screen low-battery controller notice (0 disables)."
 }

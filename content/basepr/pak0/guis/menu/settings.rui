@@ -1026,6 +1026,10 @@
   "cv.in_gyroMenuPointer": {"type": "boolean", "initial": false, "cvar": "in_gyroMenuPointer"},
   "cv.in_touchpadMode": {"type": "number", "initial": 0, "cvar": "in_touchpadMode"},
   "cv.in_touchpadSensitivity": {"type": "number", "initial": 0, "cvar": "in_touchpadSensitivity"},
+  "cv.in_touchscreen": {"type": "boolean", "initial": false, "cvar": "in_touchscreen"},
+  "cv.in_joystickLowBatteryRumbleThreshold": {"type": "number", "initial": 0, "cvar": "in_joystickLowBatteryRumbleThreshold"},
+  "cv.in_joystickLowBatteryRumbleScale": {"type": "number", "initial": 0, "cvar": "in_joystickLowBatteryRumbleScale"},
+  "cv.in_joystickLowBatteryNotice": {"type": "number", "initial": 0, "cvar": "in_joystickLowBatteryNotice"},
   "profileList_sel_0": {"type": "number", "initial": -1},
   "profiles.count": {"type": "number", "initial": 0},
   "saveProfileName": {"type": "string", "initial": ""},
@@ -1610,6 +1614,26 @@
    "input": "number",
    "operation": "settings.player.set",
    "arguments": {"cvar": "in_touchpadSensitivity", "value": {"input": "value"}}
+  },
+  "set.in_touchscreen": {
+   "input": "boolean",
+   "operation": "settings.player.set",
+   "arguments": {"cvar": "in_touchscreen", "value": {"input": "value"}}
+  },
+  "set.in_joystickLowBatteryRumbleThreshold": {
+   "input": "number",
+   "operation": "settings.player.set",
+   "arguments": {"cvar": "in_joystickLowBatteryRumbleThreshold", "value": {"input": "value"}}
+  },
+  "set.in_joystickLowBatteryRumbleScale": {
+   "input": "number",
+   "operation": "settings.player.set",
+   "arguments": {"cvar": "in_joystickLowBatteryRumbleScale", "value": {"input": "value"}}
+  },
+  "set.in_joystickLowBatteryNotice": {
+   "input": "number",
+   "operation": "settings.player.set",
+   "arguments": {"cvar": "in_joystickLowBatteryNotice", "value": {"input": "value"}}
   },
   "profileSelect": {"operation": "session.menu", "arguments": {"command": "profileSelect"}},
   "profileLoad": {"operation": "session.menu", "arguments": {"command": "profileLoad"}},
@@ -83120,6 +83144,386 @@
     },
     {
      "node": "opt_in_touchpadsensitivity-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_touchscreen.default",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_touchscreen-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}}
+     ]
+    },
+    {
+     "node": "opt_in_touchscreen-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_touchscreen.hover",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_touchscreen-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_touchscreen-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_touchscreen.focus",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_touchscreen-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_touchscreen-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_touchscreen.pressed",
+   "durationMs": 60,
+   "tracks": [
+    {
+     "node": "opt_in_touchscreen-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_touchscreen-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 60, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_touchscreen.disabled",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_touchscreen-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}}
+     ]
+    },
+    {
+     "node": "opt_in_touchscreen-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblethreshold.default",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblethreshold.hover",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblethreshold.focus",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblethreshold.pressed",
+   "durationMs": 60,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 60, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblethreshold.disabled",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblethreshold-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblescale.default",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblescale.hover",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblescale.focus",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblescale.pressed",
+   "durationMs": 60,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 60, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatteryrumblescale.disabled",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatteryrumblescale-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatterynotice.default",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatterynotice-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatterynotice-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatterynotice.hover",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatterynotice-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatterynotice-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatterynotice.focus",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatterynotice-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 1, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatterynotice-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 1, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatterynotice.pressed",
+   "durationMs": 60,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatterynotice-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}},
+      {"atMs": 60, "value": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatterynotice-rim",
+     "property": "opacity",
+     "keys": [{"atMs": 0, "value": {"type": "number", "value": 1}}, {"atMs": 60, "value": {"type": "number", "value": 1}}]
+    }
+   ]
+  },
+  {
+   "id": "opt_in_joysticklowbatterynotice.disabled",
+   "durationMs": 1,
+   "tracks": [
+    {
+     "node": "opt_in_joysticklowbatterynotice-value",
+     "property": "color",
+     "keys": [
+      {"atMs": 0, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}},
+      {"atMs": 1, "value": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.4]}}
+     ]
+    },
+    {
+     "node": "opt_in_joysticklowbatterynotice-rim",
      "property": "opacity",
      "keys": [{"atMs": 0, "value": {"type": "number", "value": 0}}, {"atMs": 1, "value": {"type": "number", "value": 0}}]
     }
@@ -173946,7 +174350,7 @@
                   "up": "opt_in_gyrosensitivity",
                   "down": "opt_in_gyrospace",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_touchscreen"
                  }
                 }
                },
@@ -174539,7 +174943,7 @@
                   "up": "opt_in_gyroactivation",
                   "down": "opt_in_gyrodeadzone",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_touchscreen"
                  }
                 }
                },
@@ -174830,7 +175234,7 @@
                   "up": "opt_in_gyrospace",
                   "down": "opt_in_gyroinvertyaw",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_joysticklowbatteryrumblethreshold"
                  }
                 }
                },
@@ -175346,7 +175750,7 @@
                   "up": "opt_in_gyrodeadzone",
                   "down": "opt_in_gyroinvertpitch",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_joysticklowbatteryrumblescale"
                  }
                 }
                },
@@ -175862,7 +176266,7 @@
                   "up": "opt_in_gyroinvertyaw",
                   "down": "opt_in_gyromenupointer",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_joysticklowbatterynotice"
                  }
                 }
                },
@@ -176378,7 +176782,7 @@
                   "up": "opt_in_gyroinvertpitch",
                   "down": "act_controlscalibrategyro",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_joysticklowbatterynotice"
                  }
                 }
                },
@@ -176572,7 +176976,7 @@
                   "up": "opt_in_gyromenupointer",
                   "down": "page_back",
                   "left": "tab_side0_5",
-                  "right": "opt_in_touchpadsensitivity"
+                  "right": "opt_in_joysticklowbatterynotice"
                  }
                 }
                },
@@ -177596,9 +178000,1463 @@
                  },
                  "navigation": {
                   "up": "opt_in_touchpadmode",
-                  "down": "page_reset",
+                  "down": "opt_in_touchscreen",
                   "right": "opt_in_touchpadsensitivity",
                   "left": "opt_in_gyrosensitivity"
+                 }
+                }
+               },
+               {
+                "id": "opt_in_touchscreen",
+                "type": "group",
+                "properties": {
+                 "position": {"type": "keyword", "value": "absolute"},
+                 "left": {"type": "length", "value": 547.5, "unit": "dp"},
+                 "top": {"type": "length", "value": 204.0, "unit": "dp"},
+                 "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                 "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                 "opacity": {"type": "number", "value": 1}
+                },
+                "children": [
+                 {
+                  "id": "opt_in_touchscreen-plate",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_touchscreen-plate-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_touchscreen-plate-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_touchscreen-plate-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_touchscreen-rim",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "opacity": {"type": "number", "value": 0}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_touchscreen-rim-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_touchscreen-rim-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_touchscreen-rim-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_touchscreen-label-shadow",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229969"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 16.5, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.492, "unit": "dp"},
+                   "width": {"type": "length", "value": 172.5, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_touchscreen-label",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229969"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 15.0, "unit": "dp"},
+                   "top": {"type": "length", "value": -1.008, "unit": "dp"},
+                   "width": {"type": "length", "value": 172.5, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [1.0, 1.0, 1.0, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_touchscreen-value",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_20128"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 190.5, "unit": "dp"},
+                   "top": {"type": "length", "value": 1.992, "unit": "dp"},
+                   "width": {"type": "length", "value": 124.5, "unit": "dp"},
+                   "height": {"type": "length", "value": 25.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 25.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "center"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_touchscreen-popup",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 57.0, "unit": "dp"},
+                   "display": {"type": "keyword", "value": "none"},
+                   "background-color": {"type": "color", "value": [0.016, 0.026, 0.046, 0.96]},
+                   "border-width": {"type": "length", "value": 1.35, "unit": "dp"},
+                   "border-color": {"type": "color", "value": [0.5569, 0.6588, 0.7843, 0.78]},
+                   "box-sizing": {"type": "keyword", "value": "border-box"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_touchscreen-viewport",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "relative"},
+                     "display": {"type": "keyword", "value": "block"},
+                     "width": {"type": "length", "value": 330.0, "unit": "dp"},
+                     "height": {"type": "length", "value": 54.0, "unit": "dp"},
+                     "margin-left": {"type": "length", "value": 1.5, "unit": "dp"},
+                     "margin-top": {"type": "length", "value": 1.5, "unit": "dp"}
+                    },
+                    "children": [
+                     {
+                      "id": "opt_in_touchscreen-content",
+                      "type": "group",
+                      "properties": {
+                       "position": {"type": "keyword", "value": "absolute"},
+                       "left": {"type": "length", "value": 0, "unit": "dp"},
+                       "top": {"type": "length", "value": 0, "unit": "dp"},
+                       "width": {"type": "length", "value": 100, "unit": "%"}
+                      },
+                      "children": [
+                       {
+                        "id": "opt_in_touchscreen-option-0",
+                        "type": "group",
+                        "properties": {
+                         "position": {"type": "keyword", "value": "relative"},
+                         "display": {"type": "keyword", "value": "block"},
+                         "width": {"type": "length", "value": 100, "unit": "%"},
+                         "height": {"type": "length", "value": 27.0, "unit": "dp"}
+                        },
+                        "children": [
+                         {
+                          "id": "opt_in_touchscreen-option-0-selected",
+                          "type": "group",
+                          "properties": {
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 0, "unit": "dp"},
+                           "top": {"type": "length", "value": 0, "unit": "dp"},
+                           "width": {"type": "length", "value": 100, "unit": "%"},
+                           "height": {"type": "length", "value": 100, "unit": "%"},
+                           "display": {"type": "keyword", "value": "none"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "border-width": {"type": "length", "value": 1.275, "unit": "dp"},
+                           "border-color": {"type": "color", "value": [0.7216, 0.8235, 0.949, 0.72]},
+                           "border-left-width": {"type": "length", "value": 3.0, "unit": "dp"},
+                           "border-left-color": {"type": "color", "value": [0.8627, 0.9333, 1.0, 0.95]},
+                           "box-sizing": {"type": "keyword", "value": "border-box"}
+                          }
+                         },
+                         {
+                          "id": "opt_in_touchscreen-option-0-highlight",
+                          "type": "group",
+                          "properties": {
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 0, "unit": "dp"},
+                           "top": {"type": "length", "value": 0, "unit": "dp"},
+                           "width": {"type": "length", "value": 100, "unit": "%"},
+                           "height": {"type": "length", "value": 100, "unit": "%"},
+                           "display": {"type": "keyword", "value": "none"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "background-color": {"type": "color", "value": [0.498, 0.6314, 0.7882, 0.34]}
+                          }
+                         },
+                         {
+                          "id": "opt_in_touchscreen-option-0-label",
+                          "type": "text",
+                          "properties": {
+                           "text": {"type": "text", "value": "#str_20152"},
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 190.5, "unit": "dp"},
+                           "top": {"type": "length", "value": -1.044, "unit": "dp"},
+                           "width": {"type": "length", "value": 124.5, "unit": "dp"},
+                           "height": {"type": "length", "value": 27.0, "unit": "dp"},
+                           "font-family": {"type": "font", "value": "chain"},
+                           "font-size": {"type": "length", "value": 22.133, "unit": "dp"},
+                           "line-height": {"type": "length", "value": 27.0, "unit": "dp"},
+                           "text-align": {"type": "keyword", "value": "center"},
+                           "white-space": {"type": "keyword", "value": "nowrap"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "overflow": {"type": "keyword", "value": "hidden"},
+                           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                           "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                          }
+                         }
+                        ]
+                       },
+                       {
+                        "id": "opt_in_touchscreen-option-1",
+                        "type": "group",
+                        "properties": {
+                         "position": {"type": "keyword", "value": "relative"},
+                         "display": {"type": "keyword", "value": "block"},
+                         "width": {"type": "length", "value": 100, "unit": "%"},
+                         "height": {"type": "length", "value": 27.0, "unit": "dp"}
+                        },
+                        "children": [
+                         {
+                          "id": "opt_in_touchscreen-option-1-selected",
+                          "type": "group",
+                          "properties": {
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 0, "unit": "dp"},
+                           "top": {"type": "length", "value": 0, "unit": "dp"},
+                           "width": {"type": "length", "value": 100, "unit": "%"},
+                           "height": {"type": "length", "value": 100, "unit": "%"},
+                           "display": {"type": "keyword", "value": "none"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "border-width": {"type": "length", "value": 1.275, "unit": "dp"},
+                           "border-color": {"type": "color", "value": [0.7216, 0.8235, 0.949, 0.72]},
+                           "border-left-width": {"type": "length", "value": 3.0, "unit": "dp"},
+                           "border-left-color": {"type": "color", "value": [0.8627, 0.9333, 1.0, 0.95]},
+                           "box-sizing": {"type": "keyword", "value": "border-box"}
+                          }
+                         },
+                         {
+                          "id": "opt_in_touchscreen-option-1-highlight",
+                          "type": "group",
+                          "properties": {
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 0, "unit": "dp"},
+                           "top": {"type": "length", "value": 0, "unit": "dp"},
+                           "width": {"type": "length", "value": 100, "unit": "%"},
+                           "height": {"type": "length", "value": 100, "unit": "%"},
+                           "display": {"type": "keyword", "value": "none"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "background-color": {"type": "color", "value": [0.498, 0.6314, 0.7882, 0.34]}
+                          }
+                         },
+                         {
+                          "id": "opt_in_touchscreen-option-1-label",
+                          "type": "text",
+                          "properties": {
+                           "text": {"type": "text", "value": "#str_20152"},
+                           "position": {"type": "keyword", "value": "absolute"},
+                           "left": {"type": "length", "value": 190.5, "unit": "dp"},
+                           "top": {"type": "length", "value": -1.044, "unit": "dp"},
+                           "width": {"type": "length", "value": 124.5, "unit": "dp"},
+                           "height": {"type": "length", "value": 27.0, "unit": "dp"},
+                           "font-family": {"type": "font", "value": "chain"},
+                           "font-size": {"type": "length", "value": 22.133, "unit": "dp"},
+                           "line-height": {"type": "length", "value": 27.0, "unit": "dp"},
+                           "text-align": {"type": "keyword", "value": "center"},
+                           "white-space": {"type": "keyword", "value": "nowrap"},
+                           "pointer-events": {"type": "keyword", "value": "none"},
+                           "overflow": {"type": "keyword", "value": "hidden"},
+                           "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                           "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                          }
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "id": "opt_in_touchscreen-scroll-track",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 325.5, "unit": "dp"},
+                     "top": {"type": "length", "value": 1.5, "unit": "dp"},
+                     "width": {"type": "length", "value": 5.25, "unit": "dp"},
+                     "height": {"type": "length", "value": 54.0, "unit": "dp"},
+                     "background-color": {"type": "color", "value": [0.01, 0.02, 0.035, 0.6]}
+                    },
+                    "children": [
+                     {
+                      "id": "opt_in_touchscreen-scroll-thumb",
+                      "type": "group",
+                      "properties": {
+                       "position": {"type": "keyword", "value": "absolute"},
+                       "left": {"type": "length", "value": 0, "unit": "dp"},
+                       "top": {"type": "length", "value": 0, "unit": "dp"},
+                       "width": {"type": "length", "value": 5.25, "unit": "dp"},
+                       "height": {"type": "length", "value": 24, "unit": "dp"}
+                      },
+                      "children": [
+                       {
+                        "id": "opt_in_touchscreen-scroll-pill",
+                        "type": "vector",
+                        "properties": {
+                         "position": {"type": "keyword", "value": "absolute"},
+                         "left": {"type": "length", "value": 0, "unit": "dp"},
+                         "top": {"type": "length", "value": 0, "unit": "dp"},
+                         "width": {"type": "length", "value": 100, "unit": "%"},
+                         "height": {"type": "length", "value": 100, "unit": "%"},
+                         "pointer-events": {"type": "keyword", "value": "none"}
+                        },
+                        "paths": [
+                         {
+                          "id": "pill",
+                          "commands": [
+                           {"id": "m", "op": "move", "points": [[0.3, {"fraction": 0, "dp": 3.325}]]},
+                           {
+                            "id": "tl",
+                            "op": "cubic",
+                            "points": [
+                             [0.3, {"fraction": 0, "dp": 2.041}],
+                             [1.341, {"fraction": 0, "dp": 1.0}],
+                             [2.625, {"fraction": 0, "dp": 1.0}]
+                            ]
+                           },
+                           {
+                            "id": "tr",
+                            "op": "cubic",
+                            "points": [
+                             [3.909, {"fraction": 0, "dp": 1.0}],
+                             [4.95, {"fraction": 0, "dp": 2.041}],
+                             [4.95, {"fraction": 0, "dp": 3.325}]
+                            ]
+                           },
+                           {"id": "rs", "op": "line", "points": [[4.95, {"fraction": 1, "dp": -3.325}]]},
+                           {
+                            "id": "br",
+                            "op": "cubic",
+                            "points": [
+                             [4.95, {"fraction": 1, "dp": -2.041}],
+                             [3.909, {"fraction": 1, "dp": -1.0}],
+                             [2.625, {"fraction": 1, "dp": -1.0}]
+                            ]
+                           },
+                           {
+                            "id": "bl",
+                            "op": "cubic",
+                            "points": [
+                             [1.341, {"fraction": 1, "dp": -1.0}],
+                             [0.3, {"fraction": 1, "dp": -2.041}],
+                             [0.3, {"fraction": 1, "dp": -3.325}]
+                            ]
+                           },
+                           {"id": "z", "op": "close"}
+                          ],
+                          "fill": {"type": "solid", "color": {"type": "color", "value": [0.6078, 0.7216, 0.8549, 0.9]}}
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ],
+                "control": {
+                 "label": "#str_229969",
+                 "action": "set.in_touchscreen",
+                 "value": {"state": "cv.in_touchscreen"},
+                 "tooltip": "#str_122895",
+                 "role": "choice",
+                 "states": {
+                  "default": "opt_in_touchscreen.default",
+                  "hover": "opt_in_touchscreen.hover",
+                  "focus": "opt_in_touchscreen.focus",
+                  "pressed": "opt_in_touchscreen.pressed",
+                  "disabled": "opt_in_touchscreen.disabled"
+                 },
+                 "options": [
+                  {
+                   "id": "opt_in_touchscreen-option-0",
+                   "node": "opt_in_touchscreen-option-0",
+                   "label": "#str_20152",
+                   "value": false,
+                   "parts": {
+                    "label": "opt_in_touchscreen-option-0-label",
+                    "selected": "opt_in_touchscreen-option-0-selected",
+                    "highlight": "opt_in_touchscreen-option-0-highlight"
+                   },
+                   "labelIndex": 0
+                  },
+                  {
+                   "id": "opt_in_touchscreen-option-1",
+                   "node": "opt_in_touchscreen-option-1",
+                   "label": "#str_20152",
+                   "value": true,
+                   "parts": {
+                    "label": "opt_in_touchscreen-option-1-label",
+                    "selected": "opt_in_touchscreen-option-1-selected",
+                    "highlight": "opt_in_touchscreen-option-1-highlight"
+                   },
+                   "labelIndex": 1
+                  }
+                 ],
+                 "visibleRows": 2,
+                 "placementBounds": "page-contents",
+                 "parts": {
+                  "popup": "opt_in_touchscreen-popup",
+                  "viewport": "opt_in_touchscreen-viewport",
+                  "content": "opt_in_touchscreen-content",
+                  "value": "opt_in_touchscreen-value"
+                 },
+                 "scrollbar": {
+                  "track": "opt_in_touchscreen-scroll-track",
+                  "thumb": "opt_in_touchscreen-scroll-thumb",
+                  "lineStep": 27.0,
+                  "minimumThumb": 24
+                 },
+                 "navigation": {
+                  "up": "opt_in_touchpadsensitivity",
+                  "down": "opt_in_joysticklowbatteryrumblethreshold",
+                  "right": "opt_in_touchscreen",
+                  "left": "opt_in_gyroactivation"
+                 }
+                }
+               },
+               {
+                "id": "sec0_5_1_4",
+                "type": "group",
+                "properties": {
+                 "position": {"type": "keyword", "value": "absolute"},
+                 "left": {"type": "length", "value": 547.5, "unit": "dp"},
+                 "top": {"type": "length", "value": 240.0, "unit": "dp"},
+                 "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                 "height": {"type": "length", "value": 36.0, "unit": "dp"},
+                 "pointer-events": {"type": "keyword", "value": "none"}
+                },
+                "children": [
+                 {
+                  "id": "sec0_5_1_4-text-shadow",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_122894"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 7.5, "unit": "dp"},
+                   "top": {"type": "length", "value": -1.082, "unit": "dp"},
+                   "width": {"type": "length", "value": 327.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "menu"},
+                   "font-size": {"type": "length", "value": 20.606, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+                  }
+                 },
+                 {
+                  "id": "sec0_5_1_4-text",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_122894"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 6.0, "unit": "dp"},
+                   "top": {"type": "length", "value": -2.582, "unit": "dp"},
+                   "width": {"type": "length", "value": 327.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "menu"},
+                   "font-size": {"type": "length", "value": 20.606, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "color": {"type": "color", "value": [0.702, 0.8, 0.902, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "sec0_5_1_4-rule",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 1.5, "unit": "dp"},
+                   "background-color": {"type": "color", "value": [0.7412, 0.8118, 0.8784, 0.4]},
+                   "pointer-events": {"type": "keyword", "value": "none"}
+                  }
+                 }
+                ]
+               },
+               {
+                "id": "opt_in_joysticklowbatteryrumblethreshold",
+                "type": "group",
+                "properties": {
+                 "position": {"type": "keyword", "value": "absolute"},
+                 "left": {"type": "length", "value": 547.5, "unit": "dp"},
+                 "top": {"type": "length", "value": 276.0, "unit": "dp"},
+                 "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                 "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                 "opacity": {"type": "number", "value": 1}
+                },
+                "children": [
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-plate",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-plate-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-plate-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-plate-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-rim",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "opacity": {"type": "number", "value": 0}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-rim-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-rim-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-rim-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-label-shadow",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229970"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 16.5, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.492, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-label",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229970"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 15.0, "unit": "dp"},
+                   "top": {"type": "length", "value": -1.008, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [1.0, 1.0, 1.0, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-track",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 177.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 3.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 90.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-rail",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/sliderbackground"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 100, "unit": "%"},
+                     "height": {"type": "length", "value": 100, "unit": "%"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-fill",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 11.25, "unit": "dp"},
+                     "width": {"type": "length", "value": 0, "unit": "dp"},
+                     "height": {"type": "length", "value": 3.0, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblethreshold-thumb",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                     "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                    },
+                    "children": [
+                     {
+                      "id": "opt_in_joysticklowbatteryrumblethreshold-knob",
+                      "type": "image",
+                      "properties": {
+                       "image": {"type": "image", "value": "guis/assets/retained/sliderbutton"},
+                       "image-fit": {"type": "keyword", "value": "fill"},
+                       "position": {"type": "keyword", "value": "absolute"},
+                       "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                       "top": {"type": "length", "value": 0.75, "unit": "dp"},
+                       "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "height": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "pointer-events": {"type": "keyword", "value": "none"}
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblethreshold-value",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_20128"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 277.5, "unit": "dp"},
+                   "top": {"type": "length", "value": -0.936, "unit": "dp"},
+                   "width": {"type": "length", "value": 48.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 19.843, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                  }
+                 }
+                ],
+                "control": {
+                 "label": "#str_229970",
+                 "action": "set.in_joystickLowBatteryRumbleThreshold",
+                 "value": {"state": "cv.in_joystickLowBatteryRumbleThreshold"},
+                 "tooltip": "#str_122896",
+                 "role": "slider",
+                 "states": {
+                  "default": "opt_in_joysticklowbatteryrumblethreshold.default",
+                  "hover": "opt_in_joysticklowbatteryrumblethreshold.hover",
+                  "focus": "opt_in_joysticklowbatteryrumblethreshold.focus",
+                  "pressed": "opt_in_joysticklowbatteryrumblethreshold.pressed",
+                  "disabled": "opt_in_joysticklowbatteryrumblethreshold.disabled"
+                 },
+                 "minimum": 0,
+                 "maximum": 100,
+                 "step": 5,
+                 "decimals": 0,
+                 "orientation": "horizontal",
+                 "parts": {
+                  "track": "opt_in_joysticklowbatteryrumblethreshold-track",
+                  "fill": "opt_in_joysticklowbatteryrumblethreshold-fill",
+                  "thumb": "opt_in_joysticklowbatteryrumblethreshold-thumb",
+                  "value": "opt_in_joysticklowbatteryrumblethreshold-value"
+                 },
+                 "navigation": {
+                  "up": "opt_in_touchscreen",
+                  "down": "opt_in_joysticklowbatteryrumblescale",
+                  "right": "opt_in_joysticklowbatteryrumblethreshold",
+                  "left": "opt_in_gyrodeadzone"
+                 }
+                }
+               },
+               {
+                "id": "opt_in_joysticklowbatteryrumblescale",
+                "type": "group",
+                "properties": {
+                 "position": {"type": "keyword", "value": "absolute"},
+                 "left": {"type": "length", "value": 547.5, "unit": "dp"},
+                 "top": {"type": "length", "value": 312.0, "unit": "dp"},
+                 "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                 "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                 "opacity": {"type": "number", "value": 1}
+                },
+                "children": [
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-plate",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-plate-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-plate-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-plate-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-rim",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "opacity": {"type": "number", "value": 0}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-rim-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-rim-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-rim-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-label-shadow",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229971"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 16.5, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.492, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-label",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_229971"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 15.0, "unit": "dp"},
+                   "top": {"type": "length", "value": -1.008, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [1.0, 1.0, 1.0, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-track",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 177.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 3.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 90.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-rail",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/sliderbackground"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 100, "unit": "%"},
+                     "height": {"type": "length", "value": 100, "unit": "%"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-fill",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 11.25, "unit": "dp"},
+                     "width": {"type": "length", "value": 0, "unit": "dp"},
+                     "height": {"type": "length", "value": 3.0, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatteryrumblescale-thumb",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                     "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                    },
+                    "children": [
+                     {
+                      "id": "opt_in_joysticklowbatteryrumblescale-knob",
+                      "type": "image",
+                      "properties": {
+                       "image": {"type": "image", "value": "guis/assets/retained/sliderbutton"},
+                       "image-fit": {"type": "keyword", "value": "fill"},
+                       "position": {"type": "keyword", "value": "absolute"},
+                       "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                       "top": {"type": "length", "value": 0.75, "unit": "dp"},
+                       "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "height": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "pointer-events": {"type": "keyword", "value": "none"}
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatteryrumblescale-value",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_20128"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 277.5, "unit": "dp"},
+                   "top": {"type": "length", "value": -0.936, "unit": "dp"},
+                   "width": {"type": "length", "value": 48.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 19.843, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                  }
+                 }
+                ],
+                "control": {
+                 "label": "#str_229971",
+                 "action": "set.in_joystickLowBatteryRumbleScale",
+                 "value": {"state": "cv.in_joystickLowBatteryRumbleScale"},
+                 "tooltip": "#str_122897",
+                 "role": "slider",
+                 "states": {
+                  "default": "opt_in_joysticklowbatteryrumblescale.default",
+                  "hover": "opt_in_joysticklowbatteryrumblescale.hover",
+                  "focus": "opt_in_joysticklowbatteryrumblescale.focus",
+                  "pressed": "opt_in_joysticklowbatteryrumblescale.pressed",
+                  "disabled": "opt_in_joysticklowbatteryrumblescale.disabled"
+                 },
+                 "minimum": 0,
+                 "maximum": 2,
+                 "step": 0.05,
+                 "decimals": 2,
+                 "orientation": "horizontal",
+                 "parts": {
+                  "track": "opt_in_joysticklowbatteryrumblescale-track",
+                  "fill": "opt_in_joysticklowbatteryrumblescale-fill",
+                  "thumb": "opt_in_joysticklowbatteryrumblescale-thumb",
+                  "value": "opt_in_joysticklowbatteryrumblescale-value"
+                 },
+                 "navigation": {
+                  "up": "opt_in_joysticklowbatteryrumblethreshold",
+                  "down": "opt_in_joysticklowbatterynotice",
+                  "right": "opt_in_joysticklowbatteryrumblescale",
+                  "left": "opt_in_gyroinvertyaw"
+                 }
+                }
+               },
+               {
+                "id": "opt_in_joysticklowbatterynotice",
+                "type": "group",
+                "properties": {
+                 "position": {"type": "keyword", "value": "absolute"},
+                 "left": {"type": "length", "value": 547.5, "unit": "dp"},
+                 "top": {"type": "length", "value": 348.0, "unit": "dp"},
+                 "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                 "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                 "opacity": {"type": "number", "value": 1}
+                },
+                "children": [
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-plate",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-plate-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-plate-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-plate-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-rim",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 333.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "opacity": {"type": "number", "value": 0}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-rim-start",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_corner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-rim-middle",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbarstrip"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 301.5, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-rim-end",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/menu/textbar_invcorner"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 317.25, "unit": "dp"},
+                     "top": {"type": "length", "value": 0.0, "unit": "dp"},
+                     "width": {"type": "length", "value": 15.75, "unit": "dp"},
+                     "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"},
+                     "image-blend": {"type": "keyword", "value": "glow"},
+                     "image-color": {"type": "color", "value": [0.5, 0.5, 0.5, 1]}
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-label-shadow",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_232741"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 16.5, "unit": "dp"},
+                   "top": {"type": "length", "value": 0.492, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [0, 0, 0, 0.95]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-label",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_232741"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 15.0, "unit": "dp"},
+                   "top": {"type": "length", "value": -1.008, "unit": "dp"},
+                   "width": {"type": "length", "value": 159.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 21.37, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "overflow": {"type": "keyword", "value": "hidden"},
+                   "text-overflow": {"type": "keyword", "value": "ellipsis"},
+                   "color": {"type": "color", "value": [1.0, 1.0, 1.0, 0.9]}
+                  }
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-track",
+                  "type": "group",
+                  "properties": {
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 177.0, "unit": "dp"},
+                   "top": {"type": "length", "value": 3.0, "unit": "dp"},
+                   "width": {"type": "length", "value": 90.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                  },
+                  "children": [
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-rail",
+                    "type": "image",
+                    "properties": {
+                     "image": {"type": "image", "value": "guis/assets/retained/sliderbackground"},
+                     "image-fit": {"type": "keyword", "value": "fill"},
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 100, "unit": "%"},
+                     "height": {"type": "length", "value": 100, "unit": "%"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-fill",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 11.25, "unit": "dp"},
+                     "width": {"type": "length", "value": 0, "unit": "dp"},
+                     "height": {"type": "length", "value": 3.0, "unit": "dp"},
+                     "pointer-events": {"type": "keyword", "value": "none"}
+                    }
+                   },
+                   {
+                    "id": "opt_in_joysticklowbatterynotice-thumb",
+                    "type": "group",
+                    "properties": {
+                     "position": {"type": "keyword", "value": "absolute"},
+                     "left": {"type": "length", "value": 0, "unit": "dp"},
+                     "top": {"type": "length", "value": 0, "unit": "dp"},
+                     "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                     "height": {"type": "length", "value": 25.5, "unit": "dp"}
+                    },
+                    "children": [
+                     {
+                      "id": "opt_in_joysticklowbatterynotice-knob",
+                      "type": "image",
+                      "properties": {
+                       "image": {"type": "image", "value": "guis/assets/retained/sliderbutton"},
+                       "image-fit": {"type": "keyword", "value": "fill"},
+                       "position": {"type": "keyword", "value": "absolute"},
+                       "left": {"type": "length", "value": 0.0, "unit": "dp"},
+                       "top": {"type": "length", "value": 0.75, "unit": "dp"},
+                       "width": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "height": {"type": "length", "value": 24.0, "unit": "dp"},
+                       "pointer-events": {"type": "keyword", "value": "none"}
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "id": "opt_in_joysticklowbatterynotice-value",
+                  "type": "text",
+                  "properties": {
+                   "text": {"type": "text", "value": "#str_20128"},
+                   "position": {"type": "keyword", "value": "absolute"},
+                   "left": {"type": "length", "value": 277.5, "unit": "dp"},
+                   "top": {"type": "length", "value": -0.936, "unit": "dp"},
+                   "width": {"type": "length", "value": 48.0, "unit": "dp"},
+                   "height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "font-family": {"type": "font", "value": "chain"},
+                   "font-size": {"type": "length", "value": 19.843, "unit": "dp"},
+                   "line-height": {"type": "length", "value": 31.5, "unit": "dp"},
+                   "text-align": {"type": "keyword", "value": "left"},
+                   "white-space": {"type": "keyword", "value": "nowrap"},
+                   "pointer-events": {"type": "keyword", "value": "none"},
+                   "color": {"type": "color", "value": [0.7216, 0.7882, 0.902, 0.9]}
+                  }
+                 }
+                ],
+                "control": {
+                 "label": "#str_232741",
+                 "action": "set.in_joystickLowBatteryNotice",
+                 "value": {"state": "cv.in_joystickLowBatteryNotice"},
+                 "tooltip": "#str_122898",
+                 "role": "slider",
+                 "states": {
+                  "default": "opt_in_joysticklowbatterynotice.default",
+                  "hover": "opt_in_joysticklowbatterynotice.hover",
+                  "focus": "opt_in_joysticklowbatterynotice.focus",
+                  "pressed": "opt_in_joysticklowbatterynotice.pressed",
+                  "disabled": "opt_in_joysticklowbatterynotice.disabled"
+                 },
+                 "minimum": 0,
+                 "maximum": 100,
+                 "step": 5,
+                 "decimals": 0,
+                 "orientation": "horizontal",
+                 "parts": {
+                  "track": "opt_in_joysticklowbatterynotice-track",
+                  "fill": "opt_in_joysticklowbatterynotice-fill",
+                  "thumb": "opt_in_joysticklowbatterynotice-thumb",
+                  "value": "opt_in_joysticklowbatterynotice-value"
+                 },
+                 "navigation": {
+                  "up": "opt_in_joysticklowbatteryrumblescale",
+                  "down": "page_reset",
+                  "right": "opt_in_joysticklowbatterynotice",
+                  "left": "opt_in_gyroinvertpitch"
                  }
                 }
                }

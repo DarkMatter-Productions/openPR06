@@ -89,8 +89,10 @@ STAGED_FORBIDDEN_PK4_MEMBER_SUBSTRINGS = (
 STAGED_FORBIDDEN_LOOSE_GAME_PATHS = (
     "default.cfg",
     "openpr06_defaults.cfg",
+    "openpr06_profile_couch.cfg",
     "openpr06_profile_steamdeck.cfg",
     "openq4_defaults.cfg",
+    "openq4_profile_couch.cfg",
     "openq4_profile_steamdeck.cfg",
     "botfiles",
     "def",

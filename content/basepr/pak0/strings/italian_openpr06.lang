@@ -1318,4 +1318,13 @@
 	"#str_122891"	"Griglia visiva a 3 colonne di schede arena scolpite."
 	"#str_122892"	"Ordina"
 	"#str_122893"	"Cambia visualizzazione lista server."
+	"#str_122894"	"Batteria ed energia"
+	"#str_229969"	"Touchscreen"
+	"#str_229970"	"Soglia batteria"
+	"#str_229971"	"Limite batteria"
+	"#str_232741"	"Avviso batteria"
+	"#str_122895"	"Invia tocchi e trascinamenti touchscreen nativi a menu, console e schermate di caricamento."
+	"#str_122896"	"Percentuale di batteria sotto la quale la vibrazione del controller viene limitata (0 disattiva)."
+	"#str_122897"	"Scala massima della vibrazione quando la batteria scende sotto la soglia bassa."
+	"#str_122898"	"Percentuale di batteria che mostra un avviso di batteria scarica a schermo (0 disattiva)."
 }

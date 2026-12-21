@@ -1385,12 +1385,13 @@ static bool Common_HasSteamDeckHostSignal( void ) {
 	return false;
 }
 
-// openQ4: Steam's Big Picture mode (SteamTenfoot) means a television across the
-// room, the Couch viewing profile of ui-visual-design.md section 13.2.
-// OPENQ4_COUCH forces the answer either way.
+// openPR06: Steam's Big Picture mode (SteamTenfoot) means a television across the
+// room, the Couch viewing profile. OPENPR06_COUCH (or legacy OPENQ4_COUCH)
+// forces the answer either way.
 static bool Common_HasCouchHostSignal( void ) {
 	const char *explicitSignals[] = {
 		"OPENPR06_COUCH",
+		"OPENPR06_AUTODETECT_COUCH",
 		"OPENQ4_COUCH",
 		"OPENQ4_AUTODETECT_COUCH",
 		"SteamTenfoot"

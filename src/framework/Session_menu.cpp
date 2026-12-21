@@ -5137,9 +5137,10 @@ static const char *const MAINMENU_RESET_CONTROLS_CVARS[] = {
 	"in_joystickDeadZone", "in_joystickLookDeadZone", "in_joystickLookOuterDeadZone", "in_joystickMoveDeadZone", "in_joystickMoveOuterDeadZone",
 	"in_joystickLookSensitivity", "in_joystickLookCurve",
 	"in_joystickMoveCurve", "in_joystickInvertLook", "in_promptStyle", "in_swapConfirmBack", "in_joystickTriggerThreshold",
-	"in_joystickRumble", "in_joystickRumbleScale", "in_joystickAdaptiveTriggers", "in_joystickTriggerRumble", "in_joystickDirectionalRumble", "in_joystickLight",
+	"in_joystickRumble", "in_joystickRumbleScale", "in_joystickLowBatteryRumbleThreshold", "in_joystickLowBatteryRumbleScale", "in_joystickLowBatteryNotice",
+	"in_joystickAdaptiveTriggers", "in_joystickTriggerRumble", "in_joystickDirectionalRumble", "in_joystickLight",
 	"in_gyro", "in_gyroSensitivity", "in_gyroActivation", "in_gyroSpace", "in_gyroDeadZone", "in_gyroInvertYaw", "in_gyroInvertPitch",
-	"in_gyroMenuPointer", "in_touchpadMode", "in_touchpadSensitivity"
+	"in_gyroMenuPointer", "in_touchpadMode", "in_touchpadSensitivity", "in_touchscreen"
 };
 
 static const char *const MAINMENU_RESET_VIDEO_CVARS[] = {

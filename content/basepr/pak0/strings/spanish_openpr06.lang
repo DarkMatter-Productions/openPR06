@@ -1318,4 +1318,13 @@
 	"#str_122891"	"Cuadricula visual de 3 columnas con tarjetas de arena esculpidas."
 	"#str_122892"	"Orden"
 	"#str_122893"	"Cambiar la vista de la lista de servidores."
+	"#str_122894"	"Batería y energía"
+	"#str_229969"	"Pantalla táctil"
+	"#str_229970"	"Umbral batería"
+	"#str_229971"	"Límite batería"
+	"#str_232741"	"Aviso batería"
+	"#str_122895"	"Dirige toques y arrastres táctiles nativos a los menús, la consola y las pantallas de carga."
+	"#str_122896"	"Porcentaje de batería por debajo del cual se limita la vibración del mando (0 desactiva)."
+	"#str_122897"	"Escala máxima de vibración aplicada mientras la batería está bajo el umbral bajo."
+	"#str_122898"	"Porcentaje de batería que muestra un aviso de batería baja en pantalla (0 desactiva)."
 }
