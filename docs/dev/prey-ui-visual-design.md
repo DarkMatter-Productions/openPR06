@@ -832,6 +832,7 @@ in `guis/hud/`, `guis/mphud.gui`, `guis/scoreboard.gui` and `guis/cursor.gui`
 | Boss and progress bar | 230x36 capsule at 210,70 when shown | Mirrored halves of `bossbarbg` around a 210x20 blood-red fill; caption in the alien face | `hud/hud_progressbar.guifragment:46-79` |
 | Tips | 420x164 window from 220,200 | A keycap image (96x48) with its key label, the tip text starting at the screen centre; a controller's plate while one is in use (section 12.1) | `hud/hud_tips.guifragment:51-97` |
 | Subtitles | 640x50 line at y 400, centred | Body face 0.5, white with shadow | `hud/hud_subtitles.guifragment:5-36` |
+| Game saved banner | Dynamic-width 3-slice curved Prey steel-glass plate (`banner_state_lead` / `banner_state_mid`, 26 u tall at y 14, `screenaligny top`) | Matches the multiplayer game-state banner (`GameState*`), body face 0.34, `#F0F7FF` with shadow | `save.gui:11-68` |
 | Letterbox | 50 u black bars | Hides everything except tips and subtitles during scripted scenes | `hud.gui:36-52`; `src/Prey/game_playerview.cpp:7-8` |
 
 The groups are edge clusters: health and lighter at the bottom left, ammo at
@@ -3634,6 +3635,12 @@ carries their summaries.
 
 ### Version 1.40, 21 December 2026
 
+- Section 10.1, Single-Player Game Saved Banner: restyled `GameSavedMessage` in
+  `guis/save.gui` to match the multiplayer game-state banner (`GameState*`,
+  `y = 14..40 u`, `screenaligny top`), using the dynamic-width 3-slice curved
+  Prey steel-glass plate (`guis/assets/hud/mp/banner_state_lead` and
+  `banner_state_mid`, measured via `GameSavedMeasure::textwidth`) with
+  `textscale 0.34`, `#F0F7FF` (`0.94, 0.97, 1, 1`) and drop shadow.
 - Section 4 and Section 12.5, In-Game Menu Soft Focus: applied full-screen
   `prey.softfocus` (5 u / 7.5 dp Gaussian blur at 0.80 saturation, with a 0.50
   black scrim fallback when `ui_retainedSoftFocus` is 0 and VR passthrough)

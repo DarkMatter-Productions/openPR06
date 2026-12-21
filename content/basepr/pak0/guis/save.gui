@@ -8,22 +8,62 @@ windowDef Desktop {
 	nocursor		1
 	menugui			1
 
+	// Game saved banner ("Game saved."): dynamic-width 3-slice curved Prey
+	// button-arch plate matching the MP game-state banner (14..40 u).
 	windowDef GameSavedMessage {
-		rect			160, 5, 320, 40
-		background		"guis/assets/menu/plaque.tga"
+		rect			0, 0, 640, 480
+		noclip			1
 		visible			("gui::messagetype" == 1)
 
+		windowDef GameSavedMeasure {
+			rect			0, 14, 640, 26
+			screenaligny	top
+			forecolor		0, 0, 0, 0
+			text			"#str_00839"
+			textscale		0.34
+			textalign		1
+			nowrap			1
+			visible			1
+		}
+
+		windowDef GameSavedLead {
+			rect			304 - ( 48 + ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) - 48 ) * ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) > 48 ) ), 14, 16, 26
+			screenaligny	top
+			background		"guis/assets/hud/mp/banner_state_lead"
+			matcolor		1, 1, 1, 1
+			visible			( "GameSavedMeasure::textwidth" > 0 )
+		}
+
+		windowDef GameSavedMid {
+			rect			320 - ( 48 + ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) - 48 ) * ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) > 48 ) ), 14, ( 48 + ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) - 48 ) * ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) > 48 ) ) * 2, 26
+			screenaligny	top
+			background		"guis/assets/hud/mp/banner_state_mid"
+			matcolor		1, 1, 1, 1
+			visible			( "GameSavedMeasure::textwidth" > 0 )
+		}
+
+		windowDef GameSavedTrail {
+			rect			320 + ( 48 + ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) - 48 ) * ( ( ( "GameSavedMeasure::textwidth" * 0.5 ) + 8 ) > 48 ) ), 14, 16, 26
+			screenaligny	top
+			background		"guis/assets/hud/mp/banner_state_lead"
+			matcolor		1, 1, 1, 1
+			matscalex		-1
+			visible			( "GameSavedMeasure::textwidth" > 0 )
+		}
+
 		windowDef saveText {		// Game saved.
-			text		"#str_00839"
-			rect		0, 10, 320, 20
-			backcolor	0, 0, 0, 0
-			forecolor	1, 1, 1, 1
-			textscale	0.33
-			textalign	1
-			textaligny  -5
-			noclip		1
-			visible		1
-			shadow		1
+			text			"#str_00839"
+			rect			0, 14, 640, 26
+			screenaligny	top
+			backcolor		0, 0, 0, 0
+			forecolor		0.94, 0.97, 1, 1
+			textscale		0.34
+			textalign		1
+			textaligny		0
+			nowrap			1
+			noclip			1
+			visible			1
+			shadow			1
 		}
 	}
 
