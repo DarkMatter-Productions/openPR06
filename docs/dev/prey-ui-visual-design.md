@@ -2736,33 +2736,38 @@ the 570x370 u tab page as Options' do.
   (`prey_browser_frame`: asymmetric swept Bezier hull `prey_row_hull_d` with
   triple metallic rim, curved slate-glass header arch masked cleanly to the top
   shoulder, and 3-rivet bottom hardware — avoiding plain rectangular frames).
-  Three persisted view modes (`ui_browserView` `0..2`, morphing each semantic
-  `server-{i}` control in place so focus and selection carry across views) sit
-  inside the chamber beside the modernized capsule scroll bar:
+  Three persisted view modes (`ui_browserView` `0..2`, defaulting to `2`
+  **Tiled**, morphing each semantic `server-{i}` control in place so focus and
+  selection carry across views; every row/banner/tile exposes the server's exact
+  gametype string `join.row{i}.type` via tooltip) sit inside the chamber beside
+  the modernized capsule scroll bar:
   - *Table (`ui_browserView 0`).* Compact sortable multi-column list fitting
     ten exact 16 u rows inside the chamber, with curved-arch column headings,
-    translucent steel dividers, crisp vector favorite-star, lock, dedicated and
-    DM/TDM game-mode icons (`join.row{i}.mode`), occupancy-colored player counts
-    (`join.row{i}.occ`), and color-coded 4-bar ascending ping quality meters
-    (`join.row{i}.quality` via bound vector symbols `mp_qmeter_0..4`).
+    translucent steel dividers, crisp vector favorite-star, lock, dedicated, and
+    an icon-only `Type` column (`11×11 u` centered DM/TDM icon via
+    `join.row{i}.mode`, reclaiming 44 u for wider Server and Map columns),
+    occupancy-colored player counts (`join.row{i}.occ`), and color-coded 4-bar
+    ascending ping quality meters (`join.row{i}.quality` via bound vector
+    symbols `mp_qmeter_0..4`).
   - *Compound (`ui_browserView 1`).* Three sculpted full-width organic Prey
     curved-hull dossiers (`529x50 u`, `prey_row_hull_d` with curved top-left
     selection glow arc and slanted steel divider rib) under a curved **Capsule
     Sort Rail** (`★`, `🔒`, `Server`, `Players`, `Ping`, `Type`, `Map`). Each
     banner pairs a Bezier-masked left arena levelshot viewport (`92x40 u`,
     `join.row{i}.shot`), inline status crests, bold server title, curved
-    `prey_hook_hairline`, icon-led arena/DM-or-TDM mode/IP telemetry
-    (`join.row{i}.address`), 4-bar ping quality + numeric latency, and a live
-    capsule occupancy gauge (`join.row{i}.fill`, color-coded
+    `prey_hook_hairline`, leading icon-only `12×12 u` DM/TDM badge + expanded
+    arena and IP telemetry (`join.row{i}.address`), 4-bar ping quality + numeric
+    latency, and a live capsule occupancy gauge (`join.row{i}.fill`, color-coded
     portal-blue/amber/coral by occupancy tier).
-  - *Tiled (`ui_browserView 2`).* A 3-column by 2-row grid of six sculpted
-    organic Prey arena cards (`172x76 u`) under the Capsule Sort Rail. Each
-    card masks its full-bleed map levelshot inside `prey_row_hull_d` with a
-    triple riveted steel bezel, top-left frosted capsule mode crest carrying the
-    DM/TDM mode icon beside the mode name, top-right frosted circular status
-    badges, dark translucent portal-glass lower scrim, bold server title, arena
-    name, occupancy-colored players, 4-bar ping meter, and a glowing bottom
-    occupancy rail.
+  - *Tiled (`ui_browserView 2`, default).* A 3-column by 2-row grid of six
+    sculpted organic Prey arena cards (`172x76 u`) under the Capsule Sort Rail.
+    Each card masks its full-bleed map levelshot inside `prey_row_hull_d` with a
+    triple riveted steel bezel, compact top-left frosted glass emblem crest
+    (`22×20 u`) showcasing an enlarged icon-only `14.5×14.5 u` DM/TDM badge
+    (hover/focus tooltip displays the gametype name), top-right frosted circular
+    status badges, dark translucent portal-glass lower scrim, bold server title,
+    arena name, occupancy-colored players, 4-bar ping meter, and a glowing
+    bottom occupancy rail.
   - While scanning (`join.scanning`), a 20-segment capsule Prey progress rule
     sweeps along the curved header seam (`join.progress`). While empty, the
     scan's notice stands in the chamber, offering a 1-click `Reset Filters`
@@ -2787,7 +2792,8 @@ the 570x370 u tab page as Options' do.
     scrolling past eight players and a sculpted capsule `Players N/M` badge.
   - *Filters.* Replaces dropdown menus with 1-click graphical controls that
     update the browser live (`idSessionLocal::UpdateRetainedJoinGame`): 3-way
-    segmented bars for `Game Type` (`Any | DM | Team DM`, with DM/TDM icons) and
+    segmented bar for `Game Type` (`Any` + icon-only `12×12 u` DM and TDM
+    segment buttons with per-segment `Deathmatch` / `Team DM` tooltips) and
     `Password` (`Any | Locked | Open`), a 4-way segmented bar for `Players` (`Any | Not
     Full | Not Empty | Active`, unlocking `gui_filter_players = 2` for Hide
     Empty alongside Hide Full and Hide Both), and a `Show Idle` slide switch
@@ -3635,6 +3641,29 @@ carries their summaries.
   close-release ramps, ordered `guiSubtitles` beneath active in-game menus so
   every gameplay layer under the menu softens, and skipped the 250 ms release
   hold for the one-line `mp_chat.rui` prompt.
+- Section 12.5, Default Tiled Server List & Icon-First Game-Mode Presentation:
+  made **Tiled (`ui_browserView 2`)** the default Find Servers view across CVar
+  defaults (`src/framework/Session_menu.cpp`) and `multiplayer.rui` (`join.view`
+  initial `2`).
+- Trimmed redundant gametype text wherever the DM/TDM icon communicates mode on
+  its own and added floating Prey tooltips across `multiplayer.rui`,
+  `mp_escape.rui`, and `mp_mappick.rui`:
+  - Find Servers: enlarged top-left icon-only `14.5×14.5 u` mode crest on Tiled
+    cards (`22×20 u` frosted glass pod), icon-only `12×12 u` mode badge on
+    Compound banners, icon-only `11×11 u` `Type` column in Table rows (freeing
+    44 u for Server and Map names), dynamic `join.row{i}.type` tooltips on every
+    server slot, and icon-only DM/TDM segment buttons with individual tooltips
+    in Filters and Map Cycle Step Rules (`mp_icon_segmented_row`).
+  - Map Cycle, Escape & Arena Pick: stripped redundant `DM`/`TDM`/`Deathmatch`/
+    `Team DM` prefixes from cycle step meta (`Session_FormatCycleStepMeta`) and
+    retained Next Arena / Arena Pick rule summaries (`MpMapHost.cpp`), moved
+    `mp_escape.rui` Next Arena mode badges to frosted `13.5×13.5 u` top-left
+    viewport crests with hover tooltips, compacted `Call Vote -> Game Type`'s
+    active pill to `Current` + `12×12 u` mode icon + tooltip, anchored
+    `13.5×13.5 u` mode emblems beside Arena Pick card titles, and wired
+    `tooltip_card` onto `mp_escape.rui` and `mp_mappick.rui`. Explicit gametype
+    names remain only where needed: Create Server primary `Game Type`, Call Vote
+    `Game Type` cards, and Selected Server `Summary` / `Details`.
 
 ### Version 1.39, 21 December 2026
 

@@ -130,7 +130,7 @@ idCVar ui_controllerNotice( "ui_controllerNotice", "0", CVAR_GUI | CVAR_INTEGER 
 	"set by the session for the multiplayer HUD: 0 nothing, 1 the controller in use disconnected, 2 its battery is low, 3 it started charging", 0, 3 );
 idCVar ui_retained( "ui_retained", "1", CVAR_GUI | CVAR_BOOL | CVAR_ARCHIVE, "use the retained interface by default; 0 selects the stock interface" );
 idCVar ui_hudScale( "ui_hudScale", "1", CVAR_GUI | CVAR_FLOAT | CVAR_ARCHIVE, "retained status bar scale, independent of menus", .5f, 2.0f );
-idCVar ui_browserView( "ui_browserView", "0", CVAR_GUI | CVAR_INTEGER | CVAR_ARCHIVE, "the server browser's list: 0 table rows, 1 compound arena banners, 2 tiled arena cards", 0, 2 );
+idCVar ui_browserView( "ui_browserView", "2", CVAR_GUI | CVAR_INTEGER | CVAR_ARCHIVE, "the server browser's list: 0 table rows, 1 compound arena banners, 2 tiled arena cards", 0, 2 );
 idCVar ui_hudSafeInset( "ui_hudSafeInset", "0", CVAR_GUI | CVAR_FLOAT | CVAR_ARCHIVE, "retained status bar safe inset in percent of viewport", 0.0f, 10.0f );
 idCVar ui_retainedCaptureLoadFade( "ui_retainedCaptureLoadFade", "0", CVAR_GUI | CVAR_BOOL | CVAR_NOCHEAT, "diagnostic: use the engine screenshot command to capture the middle and end of the retained loading fade" );
 
@@ -13042,11 +13042,7 @@ static bool Session_MapIsInstalled( const char *mapPath ) {
 
 static idStr Session_FormatCycleStepMeta( const mpMapCycleEntry &step ) {
 	idStr meta;
-	if ( step.gameType[0] != '\0' ) {
-		meta = !idStr::Icmp( step.gameType, "Team DM" ) ? "TDM" : "DM";
-	}
 	if ( step.scoreLimit > 0 ) {
-		if ( meta.Length() > 0 ) meta += " - ";
 		meta += va( "%df", step.scoreLimit );
 	}
 	if ( step.timeLimit > 0 ) {

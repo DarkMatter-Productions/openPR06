@@ -1120,6 +1120,31 @@ void mpMapHost::ClientReceiveMessage( const idBitMsg &msg ) {
 	}
 }
 
+static idStr StripLeadingModeLabel( const char *text ) {
+	if ( text == NULL || text[ 0 ] == '\0' ) {
+		return idStr();
+	}
+	idStr s = text;
+	bool queued = false;
+	if ( !idStr::Icmpn( s.c_str(), "Queued - ", 9 ) ) {
+		queued = true;
+		s = s.c_str() + 9;
+	}
+	if ( !idStr::Icmpn( s.c_str(), "Team DM - ", 10 ) ) {
+		s = s.c_str() + 10;
+	} else if ( !idStr::Icmp( s.c_str(), "Team DM" ) ) {
+		s.Clear();
+	} else if ( !idStr::Icmpn( s.c_str(), "Deathmatch - ", 13 ) ) {
+		s = s.c_str() + 13;
+	} else if ( !idStr::Icmp( s.c_str(), "Deathmatch" ) ) {
+		s.Clear();
+	}
+	if ( queued ) {
+		return s.Length() > 0 ? idStr( "Queued - " ) + s : idStr( "Queued" );
+	}
+	return s;
+}
+
 /*
 ================
 mpMapHost::PublishRetainedEscapeState
@@ -1191,9 +1216,10 @@ void mpMapHost::PublishRetainedEscapeState( idUserInterface *gui ) const {
 		}
 	}
 
+	const idStr nextInfoRetained = StripLeadingModeLabel( nextInfo );
 	gui->SetStateString( "mp.rot.next_path", nextPath );
 	gui->SetStateString( "mp.rot.next_name", nextPath[ 0 ] != '\0' ? ResolveDisplayName( nextPath ).c_str() : ResolveDisplayName( si.GetString( "si_map" ) ).c_str() );
-	gui->SetStateString( "mp.rot.next_info", nextInfo );
+	gui->SetStateString( "mp.rot.next_info", nextInfoRetained.c_str() );
 	gui->SetStateString( "mp.rot.badge", rotBadge.c_str() );
 	gui->SetStateBool( "mp.rot.queue_open", queueOpen );
 	gui->SetStateInt( "mp.rot.queue_count", queueItems );
@@ -1269,11 +1295,12 @@ void mpMapHost::PublishRetainedMapPickState( idUserInterface *gui ) const {
 			} else if ( idStr::FindText( meta, "Deathmatch", false ) >= 0 ) {
 				pickMode = 1;
 			}
+			const idStr pickMetaRetained = StripLeadingModeLabel( meta );
 			char shot[ MAX_STRING_CHARS ];
 			fileSystem->FindMapScreenshot( path.c_str(), shot, sizeof( shot ) );
 			gui->SetStateString( va( "mp.pick%d.path", i ), path.c_str() );
 			gui->SetStateString( va( "mp.pick%d.name", i ), display.c_str() );
-			gui->SetStateString( va( "mp.pick%d.meta", i ), meta );
+			gui->SetStateString( va( "mp.pick%d.meta", i ), pickMetaRetained.c_str() );
 			gui->SetStateInt( va( "mp.pick%d.mode", i ), pickMode );
 			gui->SetStateString( va( "mp.pick%d.shot", i ), shot );
 			gui->SetStateString( va( "mp.pick%d.key", i ), va( "%d", i + 1 ) );
