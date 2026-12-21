@@ -89,6 +89,8 @@ inline bool SoundWeaponVariant_IsTargetShader( const char* shaderName ) {
 		"monster_hunter_snipe_1",
 		"weapon_autocannon_fire",
 		"weapon_autocannon_altfire",
+		"weapon_plasma_fire",
+		"monster_creaturex_plasma_attack",
 	};
 	for ( const char* target : TARGET_SHADERS ) {
 		if ( SoundWeaponVariant_StrIcmp( shaderName, target ) ) {

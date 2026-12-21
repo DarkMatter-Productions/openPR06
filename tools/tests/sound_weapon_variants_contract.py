@@ -58,6 +58,8 @@ def main() -> int:
         "monster_hunter_snipe_1",
         "weapon_autocannon_fire",
         "weapon_autocannon_altfire",
+        "weapon_plasma_fire",
+        "monster_creaturex_plasma_attack",
     ):
         require(f'"{target}"' in header, f"target shader {target} listed in SoundWeaponVariant.h")
 

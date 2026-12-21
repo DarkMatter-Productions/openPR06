@@ -49,6 +49,9 @@ int main() {
 	Check( SoundWeaponVariant_IsTargetShader( "monster_hunter_snipe_1" ), "enemy hunter sniper is targeted" );
 	Check( SoundWeaponVariant_IsTargetShader( "weapon_autocannon_fire" ), "autocannon primary is targeted" );
 	Check( SoundWeaponVariant_IsTargetShader( "weapon_autocannon_altfire" ), "autocannon altfire is targeted" );
+	Check( SoundWeaponVariant_IsTargetShader( "weapon_plasma_fire" ), "leech gun plasma fire is targeted" );
+	Check( SoundWeaponVariant_IsTargetShader( "monster_creaturex_plasma_attack" ), "creaturex plasma attack is targeted" );
+	Check( !SoundWeaponVariant_IsTargetShader( "weapon_soulcannon_fire" ), "looping leech suck beam is not targeted" );
 	Check( !SoundWeaponVariant_IsTargetShader( "monsters_asplode" ), "unrelated explosion shader is not targeted" );
 	Check( !SoundWeaponVariant_IsTargetShader( "guisounds_menu_volumetick" ), "menu volume tick is not targeted" );
 	Check( !SoundWeaponVariant_IsTargetShader( "weapon_wrench_fire" ), "multi-sample wrench shader is not targeted" );
