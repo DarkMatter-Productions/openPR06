@@ -2883,11 +2883,11 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 		} else {
 			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04250" ) );
 		}
-		DrawChat();
 		if ( currentMenu == 1 ) {
 			UpdateMainGui();
 			mainGui->Redraw( gameLocal.time );
 		} else {
+			DrawChat();
 			msgmodeGui->Redraw( gameLocal.time );
 		}
 	} else {
