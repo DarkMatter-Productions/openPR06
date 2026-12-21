@@ -1310,4 +1310,12 @@
 	"#str_122883"	"Enter a server IP address or hostname and optional port (default 27719)."
 	"#str_122884"	"Connect directly to the entered IP address or hostname."
 	"#str_122885"	"Sort server list by this column; select again to reverse order."
+	"#str_122886"	"Table View"
+	"#str_122887"	"Compound View"
+	"#str_122888"	"Tiled View"
+	"#str_122889"	"Compact sortable table listing up to ten servers at once."
+	"#str_122890"	"Detailed Prey compound banners with arena previews, telemetry and capacity gauges."
+	"#str_122891"	"Visual 3-column grid of sculpted Prey arena cards."
+	"#str_122892"	"Sort"
+	"#str_122893"	"Cycle server list view."
 }

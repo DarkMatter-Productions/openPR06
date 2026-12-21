@@ -1310,4 +1310,12 @@
 	"#str_122883"	"Saisissez une adresse IP ou un nom d'hote avec port optionnel (27719)."
 	"#str_122884"	"Se connecte directement a l'adresse IP ou au nom d'hote saisi."
 	"#str_122885"	"Trie la liste par cette colonne ; recliquez pour inverser l'ordre."
+	"#str_122886"	"Vue tableau"
+	"#str_122887"	"Vue detaillee"
+	"#str_122888"	"Vue tuiles"
+	"#str_122889"	"Tableau compact triable affichant jusqu'a dix serveurs a la fois."
+	"#str_122890"	"Bannieres detaillees avec apercus d'arene, telemetrie et jauges de capacite."
+	"#str_122891"	"Grille visuelle en 3 colonnes de cartes d'arene sculptees."
+	"#str_122892"	"Tri"
+	"#str_122893"	"Changer l'affichage de la liste des serveurs."
 }

@@ -1310,4 +1310,12 @@
 	"#str_122883"	"Introduce una direccion IP o host y puerto opcional (defecto 27719)."
 	"#str_122884"	"Conecta directamente a la direccion IP o host introducido."
 	"#str_122885"	"Ordena la lista por esta columna; selecciona de nuevo para invertir."
+	"#str_122886"	"Vista de tabla"
+	"#str_122887"	"Vista compuesta"
+	"#str_122888"	"Vista de tarjetas"
+	"#str_122889"	"Tabla compacta ordenable con hasta diez servidores visibles."
+	"#str_122890"	"Banners detallados con vistas previas de arena, telemetria e indicadores de aforo."
+	"#str_122891"	"Cuadricula visual de 3 columnas con tarjetas de arena esculpidas."
+	"#str_122892"	"Orden"
+	"#str_122893"	"Cambiar la vista de la lista de servidores."
 }

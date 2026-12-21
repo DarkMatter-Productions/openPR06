@@ -1310,4 +1310,12 @@
 	"#str_122883"	"Inserisci un indirizzo IP o host e porta opzionale (predef. 27719)."
 	"#str_122884"	"Connettiti direttamente all'indirizzo IP o host inserito."
 	"#str_122885"	"Ordina i server per questa colonna; ripeti per invertire l'ordine."
+	"#str_122886"	"Vista tabella"
+	"#str_122887"	"Vista composta"
+	"#str_122888"	"Vista riquadri"
+	"#str_122889"	"Tabella compatta ordinabile con fino a dieci server visibili."
+	"#str_122890"	"Banner dettagliati con anteprime arena, telemetria e indicatori di capacita."
+	"#str_122891"	"Griglia visiva a 3 colonne di schede arena scolpite."
+	"#str_122892"	"Ordina"
+	"#str_122893"	"Cambia visualizzazione lista server."
 }

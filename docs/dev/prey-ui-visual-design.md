@@ -2730,57 +2730,84 @@ the 570x370 u tab page as Options' do.
     (`MP_PLAYER_MAXFRAGS`). `Server Type` and `Dedicated` bind
     `net_menulanserver` and `net_serverMenuDedicated`, which the stock page
     now binds too: it kept them in GUI keys nothing read.
-- **Find Servers.** A modernized steel-glass server table (`modern_list_frame`
-  with slate-gradient sortable column headings and translucent steel column
-  dividers; the star/lock columns lead and sort by favorite/password, while
-  Server takes the width left by removing the retired game and PunkBuster
-  columns). Each row displays crisp vector favorite-star, lock and dedicated
-  server icons, a live 4-bar ascending ping quality meter beside the numeric
-  ping (`join.row{i}.quality`), and fits ten exact 16 u rows cleanly inside its
-  viewport beside the modernized capsule scroll bar. While scanning
-  (`join.scanning`), a 20-segment Prey progress rule sweeps along the header
-  foot (`join.progress`). While empty, the scan's notice stands in the table,
-  offering a 1-click `Reset Filters` button whenever servers were listed but
-  filtered out (`join.count == 0 && join.listed > 0`).
+- **Find Servers.** Housed inside a sculpted organic Prey steel-glass chamber
+  (`prey_browser_frame`: asymmetric swept Bezier hull `prey_row_hull_d` with
+  triple metallic rim, curved slate-glass header arch masked cleanly to the top
+  shoulder, and 3-rivet bottom hardware — avoiding plain rectangular frames).
+  Three persisted view modes (`ui_browserView` `0..2`, morphing each semantic
+  `server-{i}` control in place so focus and selection carry across views) sit
+  inside the chamber beside the modernized capsule scroll bar:
+  - *Table (`ui_browserView 0`).* Compact sortable multi-column list fitting
+    ten exact 16 u rows inside the chamber, with curved-arch column headings,
+    translucent steel dividers, crisp vector favorite-star, lock and dedicated
+    icons, occupancy-colored player counts (`join.row{i}.occ`), and color-coded
+    4-bar ascending ping quality meters (`join.row{i}.quality` via bound vector
+    symbols `mp_qmeter_0..4`).
+  - *Compound (`ui_browserView 1`).* Three sculpted full-width organic Prey
+    curved-hull dossiers (`529x50 u`, `prey_row_hull_d` with curved top-left
+    selection glow arc and slanted steel divider rib) under a curved **Capsule
+    Sort Rail** (`★`, `🔒`, `Server`, `Players`, `Ping`, `Type`, `Map`). Each
+    banner pairs a Bezier-masked left arena levelshot viewport (`92x40 u`,
+    `join.row{i}.shot`), inline status crests, bold server title, curved
+    `prey_hook_hairline`, icon-led arena/mode/IP telemetry (`join.row{i}.address`),
+    4-bar ping quality + numeric latency, and a live capsule occupancy gauge
+    (`join.row{i}.fill`, color-coded portal-blue/amber/coral by occupancy tier).
+  - *Tiled (`ui_browserView 2`).* A 3-column by 2-row grid of six sculpted
+    organic Prey arena cards (`172x76 u`) under the Capsule Sort Rail. Each
+    card masks its full-bleed map levelshot inside `prey_row_hull_d` with a
+    triple riveted steel bezel, top-left frosted capsule mode crest, top-right
+    frosted circular status badges, dark translucent portal-glass lower scrim,
+    bold server title, arena name, occupancy-colored players, 4-bar ping meter,
+    and a glowing bottom occupancy rail.
+  - While scanning (`join.scanning`), a 20-segment capsule Prey progress rule
+    sweeps along the curved header seam (`join.progress`). While empty, the
+    scan's notice stands in the chamber, offering a 1-click `Reset Filters`
+    button whenever servers were listed but filtered out
+    (`join.count == 0 && join.listed > 0`).
   - *Action bar.* Drops static prose in favour of compact icon buttons (`Quick
-    Refresh`, `Refresh All`), a recessed live `• N Servers` status pill, and a
-    158x22 u capsule `two_way_switch` with globe and LAN node icons for
-    `Internet | LAN` (140 ms thumb glide, instant under reduced motion, hover
-    and `prey.rail` focus feedback, and compact tooltips).
+    Refresh`, `Refresh All`), a wide sculpted capsule status pill
+    (`• Showing X out of Y`), a sculpted 3-way capsule **View Switcher**
+    (`Table | Compound | Tiled`, each with its own tooltip and backed by
+    `ui_browserView`), and the twin capsule `two_way_switch` with globe and LAN
+    node icons for `Internet | LAN` (140 ms thumb glide, instant under reduced
+    motion, hover and `prey.rail` focus feedback).
   - *Selected Server.* Three sub-tabs (`Summary`, `Details`, `Players`) above a
     bottom action rail with `Favorite`/`Unfavorite` (star toggle), `Spectate`
     (`joinSpectate`) and `Join Game`. *Summary* shows the map inside the curved
     `prey_arena_viewport` thumbnail beside icon-led `Arena`, `Game Type` and
     `Players` readouts; *Details* pairs crisp micro-icons with Title Case
     `IP Address`, `Arena`, `Game Type`, `Password`, `Dedicated` and `Players`
-    telemetry; *Players* renders the 2-column roster inside a single unified
-    steel-glass list frame with a center hairline divider, synchronized 15 u
-    scrolling past eight players and an aligned `Players N/M` badge.
+    telemetry; *Players* renders the 2-column roster inside a curved organic
+    `prey_steel_panel` with a center hairline divider, synchronized 15 u
+    scrolling past eight players and a sculpted capsule `Players N/M` badge.
   - *Filters.* Replaces dropdown menus with 1-click graphical controls that
     update the browser live (`idSessionLocal::UpdateRetainedJoinGame`): 3-way
     segmented bars for `Game Type` (`Any | DM | Team DM`) and `Password`
     (`Any | Locked | Open`), a 4-way segmented bar for `Players` (`Any | Not
     Full | Not Empty | Active`, unlocking `gui_filter_players = 2` for Hide
     Empty alongside Hide Full and Hide Both), and a `Show Idle` slide switch
-    (`gui_filter_idle`). Below sits a unified recessed steel-glass `Search
+    (`gui_filter_idle`). Below sits a curved organic steel-glass `Search
     Player` input well with subtle placeholder text, docked `×` clear chip,
     `Search` and `Reset Filters` icon buttons.
   - *IP Connect.* Concise `Direct Address` heading (swapping to a refused-join
-    reason on failure), a wide 358x28 u recessed steel-glass address well
-    (`host:port (default 27719)` placeholder) and a `Connect` icon button.
+    reason on failure), a wide 358x28 u curved organic steel-glass address well
+    (`curved_rim=True`, `host:port (default 27719)` placeholder) and a
+    `Connect` icon button.
   - *Controller, VR, mobile & on-screen keyboard.* On Find Servers, controller
     triggers (`onSectionPrevious`/`onSectionNext`) cycle `Selected Server`,
     `Filters` and `IP Connect`; West (`onSecondary`) toggles Favorite (or runs
     Quick Refresh when none is selected); North (`onTertiary`) cycles column
-    sort (`joinSortNext`). Focusing any text field activates native system
-    text input (`SDL_StartTextInput`) on mobile or automatically opens Prey's
-    retained on-screen keyboard (`guis/menu/keyboard.rui`, docked top or bottom
-    clear of the focused field) on controllers, VR headsets / VR interface
-    variant, and touch setups without native OSK support
-    (`idSessionLocal::UpdateOnScreenKeyboard`). A row chooses its server, and
-    Accept on the chosen one, or Join Game, joins it. The verbs are the Join
-    Game page's (`HandleRetainedJoinGameRequest`); a join that fails returns to
-    the title.
+    sort (`joinSortNext`); View (`onViewButton`) cycles `Table -> Compound ->
+    Tiled -> Table`; Left Stick (`onLeftStick`) spectates the selected server.
+    Focusing any text field activates native system text input
+    (`SDL_StartTextInput`) on mobile or automatically opens Prey's retained
+    on-screen keyboard (`guis/menu/keyboard.rui`, docked top or bottom clear of
+    the focused field) on controllers, VR headsets / VR interface variant, and
+    touch setups without native OSK support
+    (`idSessionLocal::UpdateOnScreenKeyboard`). A row or card chooses its
+    server, and Accept on the chosen one, or Join Game, joins it. The verbs are
+    the Join Game page's (`HandleRetainedJoinGameRequest`); a join that fails
+    returns to the title.
 
 Differences from the stock page: PunkBuster, a discontinued service, has no
 row, column or filter; the game column is not drawn; the players filter offers
@@ -3580,6 +3607,21 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.38, 21 December 2026
+
+- Section 12.5, Alternative Prey Server List Views: extended `ui_browserView`
+  (`0..2`) and `PublishRetainedJoinGame` (`join.row{i}.shot`, `.fill`, `.occ`,
+  `.address`, fixing the levelshot fallback to `RETAINED_LOAD_GENERIC_SHOT`) to
+  power three sculpted Prey steel-glass server browser layouts inside an organic
+  curved `prey_browser_frame` chamber (replacing plain rectangular frames across
+  Find Servers): **Table (`0`)**, **Compound (`1`, 3 curved-hull arena banners
+  with Bezier-masked previews, hook-hairlines, IP telemetry and color-coded
+  capsule occupancy gauges)**, and **Tiled (`2`, 3×2 grid of curved-hull arena
+  cards with frosted capsule mode/status crests and glowing foot occupancy
+  rails)**, paired with a curved Capsule Sort Rail, a 3-way capsule View
+  Switcher in the Action Bar, and controller `onViewButton` cycling plus
+  `onLeftStick` Spectate.
 
 ### Version 1.37, 21 December 2026
 

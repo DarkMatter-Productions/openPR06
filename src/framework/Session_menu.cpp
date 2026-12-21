@@ -130,7 +130,7 @@ idCVar ui_controllerNotice( "ui_controllerNotice", "0", CVAR_GUI | CVAR_INTEGER 
 	"set by the session for the multiplayer HUD: 0 nothing, 1 the controller in use disconnected, 2 its battery is low, 3 it started charging", 0, 3 );
 idCVar ui_retained( "ui_retained", "1", CVAR_GUI | CVAR_BOOL | CVAR_ARCHIVE, "use the retained interface by default; 0 selects the stock interface" );
 idCVar ui_hudScale( "ui_hudScale", "1", CVAR_GUI | CVAR_FLOAT | CVAR_ARCHIVE, "retained status bar scale, independent of menus", .5f, 2.0f );
-idCVar ui_browserView( "ui_browserView", "0", CVAR_GUI | CVAR_INTEGER | CVAR_ARCHIVE, "the server browser's list: 0 rows, 1 tiles with each map's levelshot", 0, 1 );
+idCVar ui_browserView( "ui_browserView", "0", CVAR_GUI | CVAR_INTEGER | CVAR_ARCHIVE, "the server browser's list: 0 table rows, 1 compound arena banners, 2 tiled arena cards", 0, 2 );
 idCVar ui_hudSafeInset( "ui_hudSafeInset", "0", CVAR_GUI | CVAR_FLOAT | CVAR_ARCHIVE, "retained status bar safe inset in percent of viewport", 0.0f, 10.0f );
 idCVar ui_retainedCaptureLoadFade( "ui_retainedCaptureLoadFade", "0", CVAR_GUI | CVAR_BOOL | CVAR_NOCHEAT, "diagnostic: use the engine screenshot command to capture the middle and end of the retained loading fade" );
 
@@ -13829,31 +13829,43 @@ void idSessionLocal::PublishRetainedJoinGame( idUserInterface *gui ) {
 	}
 	retainedJoinFirst = idMath::ClampInt( 0, Max( 0, count - 1 ) / RETAINED_JOIN_ROWS * RETAINED_JOIN_ROWS, retainedJoinFirst );
 	retainedJoinRowAddresses.SetNum( RETAINED_JOIN_ROWS );
+	idStrList precachedRowShots;
 	for ( int row = 0; row < RETAINED_JOIN_ROWS; ++row ) {
 		const int index = retainedJoinFirst + row;
 		const networkServer_t *server = index < count ? &servers[ retainedJoinServers[ index ] ] : NULL;
 		retainedJoinRowAddresses[ row ] = server != NULL ? Sys_NetAdrToString( server->adr ) : "";
 		idStr name, ping, players, type, map;
+		int clients = 0, maxPlayers = 0;
 		if ( server != NULL ) {
 			name = Session_RetainedColoredText( server->serverInfo.GetString( "si_name" ), 96, 1 );
 			if ( name.Length() == 0 ) {
 				name = Sys_NetAdrToString( server->adr );
 			}
 			ping = va( "%d", Max( 0, server->ping ) );
-			players = va( "%d/%d", idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, server->clients ),
-				idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, server->serverInfo.GetInt( "si_maxPlayers" ) ) );
+			clients = idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, server->clients );
+			maxPlayers = idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, server->serverInfo.GetInt( "si_maxPlayers" ) );
+			players = va( "%d/%d", clients, maxPlayers );
 			type = Session_RetainedPlayerText( idServerScan::MatchTypeName( server->serverInfo ).c_str(), 64, 1 );
 			map = Session_RetainedPlayerText( server->serverInfo.GetString( "si_mapName" ), 64, 1 );
 		}
+		const float fill = maxPlayers > 0 ? idMath::ClampFloat( 0.0f, 1.0f, static_cast<float>( clients ) / static_cast<float>( maxPlayers ) ) : 0.0f;
+		const int occ = server == NULL || clients <= 0 ? 0 : ( maxPlayers > 0 && clients >= maxPlayers ) ? 3 : fill >= 0.8f ? 2 : 1;
 		gui->SetStateBool( va( "join.row%d.fav", row ), server != NULL && servers.IsFavoriteServer( retainedJoinServers[ index ] ) );
 		gui->SetStateBool( va( "join.row%d.lock", row ), server != NULL && server->serverInfo.GetBool( "si_usePass" ) );
 		gui->SetStateBool( va( "join.row%d.ded", row ), server != NULL && server->serverInfo.GetInt( "net_serverDedicated" ) != 0 );
 		gui->SetStateBool( va( "join.row%d.rep", row ), server != NULL && server->serverInfo.GetBool( "si_repeater" ) );
-		// The row's levelshot, which the list's tiles show (ui_browserView 1);
-		// the rows look none up.
+		// The row's levelshot, shown by Compound (1) and Tiled (2) views; Table (0) looks none up.
 		const char *rowMap = server != NULL ? server->serverInfo.GetString( "si_map" ) : "";
-		gui->SetStateString( va( "join.row%d.shot", row ), server == NULL || ui_browserView.GetInteger() != 1 ? "" :
-			idServerScan::ValidMapPath( rowMap ) ? RetainedPauseShot( rowMap ).c_str() : "gfx/guis/loadscreens/generic" );
+		const idStr rowShot = server == NULL || ui_browserView.GetInteger() == 0 ? idStr() :
+			( idServerScan::ValidMapPath( rowMap ) ? RetainedPauseShot( rowMap ) : idStr( RETAINED_LOAD_GENERIC_SHOT ) );
+		if ( rowShot.Length() > 0 && precachedRowShots.FindIndex( rowShot ) < 0 ) {
+			precachedRowShots.Append( rowShot );
+			UI_RetainedPrecacheImage( rowShot.c_str() );
+		}
+		gui->SetStateString( va( "join.row%d.shot", row ), rowShot.c_str() );
+		gui->SetStateString( va( "join.row%d.address", row ), retainedJoinRowAddresses[ row ].c_str() );
+		gui->SetStateFloat( va( "join.row%d.fill", row ), fill );
+		gui->SetStateInt( va( "join.row%d.occ", row ), occ );
 		gui->SetStateString( va( "join.row%d.name", row ), name.c_str() );
 		gui->SetStateString( va( "join.row%d.ping", row ), ping.c_str() );
 		// The browser hears no packet loss, so the ping alone sets the bars.
@@ -13872,7 +13884,7 @@ void idSessionLocal::PublishRetainedJoinGame( idUserInterface *gui ) {
 		retainedJoinShot.Clear();
 	} else if ( retainedJoinShot.Length() == 0 || retainedJoinShotMap.Cmp( chosenMap ) != 0 ) {
 		retainedJoinShotMap = chosenMap;
-		retainedJoinShot = idServerScan::ValidMapPath( chosenMap ) ? RetainedPauseShot( chosenMap ) : idStr( "gfx/guis/loadscreens/generic" );
+		retainedJoinShot = idServerScan::ValidMapPath( chosenMap ) ? RetainedPauseShot( chosenMap ) : idStr( RETAINED_LOAD_GENERIC_SHOT );
 		UI_RetainedPrecacheImage( retainedJoinShot.c_str() );
 	}
 	gui->SetStateString( "join.shot", chosen >= 0 ? retainedJoinShot.c_str() : RETAINED_LOAD_GENERIC_SHOT );
