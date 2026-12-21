@@ -343,6 +343,8 @@ if get_option('build_native_tests')
     args: [files('tools/build/vulkan_material_sources.py'), '--check'], timeout: 30)
   test('openpr06-retained-screens', py,
     args: [files('tools/ui/build_retained_screens.py'), '--check'], timeout: 30)
+  test('openpr06-mp-map-cycle-database', py,
+    args: [files('tools/tests/mp_map_cycle_database_contract.py')], timeout: 60)
   # The multiplayer scoreboard's compact layouts for 32 players.
   test('openpr06-scoreboard', py,
     args: [files('tools/ui/build_scoreboard.py'), '--check'], timeout: 30)

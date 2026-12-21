@@ -4763,6 +4763,13 @@ void idSessionLocal::Clear() {
 	retainedCreateMaps.Clear();
 	retainedCreateMapFirst = 0;
 	retainedCreateMapSelected = -1;
+	retainedCreateMapSearch.Clear();
+	retainedCreateCycle.Clear();
+	retainedCreateCycleSlug.Clear();
+	retainedCreateCyclePreset = 0;
+	retainedCreateCycleSelected = -1;
+	retainedCreateCycleSavedSlugs.Clear();
+	retainedCreateCycleSavedNames.Clear();
 	retainedCreateBanGuids.Clear();
 	retainedCreateBanSelected = -1;
 	guiRetainedJoin = NULL;
@@ -4807,6 +4814,9 @@ void idSessionLocal::Clear() {
 	guiRetainedSummary = guiRetainedArenaPause = retainedMultiplayerTarget = NULL;
 	guiRetainedBuy = NULL;
 	guiRetainedChat = NULL;
+	guiRetainedMapPick = NULL;
+	retainedMapPickOpen = false;
+	retainedMapPickLastPublish = 0;
 	retainedMultiplayerSummary = false;
 	retainedMultiplayerBuy = false;
 	retainedSummaryTyping = false;
@@ -6054,6 +6064,8 @@ static void Session_RetainedGui_f( const idCmdArgs &args ) {
 		gui = sessLocal.guiRetainedHome;
 	} else if ( sessLocal.RetainedMultiplayerCovers() ) {
 		gui = sessLocal.guiRetainedMultiplayer;
+	} else if ( sessLocal.RetainedMapPickActive() ) {
+		gui = sessLocal.guiRetainedMapPick;
 	}
 	// The right stick held at x,y for the given milliseconds: the session turns
 	// Player Setup's preview here, and the view scrolls its detail area below.
@@ -11285,6 +11297,12 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 		return true;
 	}
 
+	// openPR06: end-of-match 3-arena pick overlay receives pointer, 1/2/3 and pad input
+	// during GAMEREVIEW while allowing chat/scoreboard/screenshot bindings through.
+	if ( RetainedMapPickActive() && ProcessRetainedMapPickEvent( event ) ) {
+		return true;
+	}
+
 	// if we aren't in a game, force the console to take it
 	if ( !mapSpawned ) {
 		console->ProcessEvent( event, true );
@@ -12103,6 +12121,11 @@ void idSessionLocal::Draw() {
 		if ( guiRetainedReleasing != NULL ) {
 			guiRetainedReleasing->Redraw( presentationTime );
 		}
+		// openPR06: end-of-match 3-arena pick overlay during GAMEREVIEW.
+		if ( RetainedMapPickActive() ) {
+			CarryMenuPointer();
+			guiRetainedMapPick->Redraw( presentationTime );
+		}
 	} else {
 #if ID_CONSOLE_LOCK
 		if ( con_allowConsole.GetBool() ) {
@@ -12737,8 +12760,14 @@ void Session_DeclareMultiplayerMenuGameCVars( void ) {
 	static const menuGameCVar_t menuGameCVars[] = {
 		{ "bot_minPlayers",			"0",	CVAR_INTEGER },
 		{ "bot_skill",				"3",	CVAR_INTEGER },
+		{ "g_mapDatabase",			"1",	CVAR_BOOL },
 		{ "g_mapRotation",			"1",	CVAR_INTEGER },
+		{ "g_mapCycleFile",			"",		0 },
+		{ "g_mapUsePlayerBounds",	"0",	CVAR_BOOL },
 		{ "g_mapQueue",				"1",	CVAR_BOOL },
+		{ "g_mapPick",				"1",	CVAR_BOOL },
+		{ "g_gameReviewPause",		"12",	CVAR_INTEGER },
+		{ "si_mapCycle",			"",		CVAR_SERVERINFO },
 		{ "si_itemTimers",			"1",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_timeouts",			"0",	CVAR_INTEGER | CVAR_SERVERINFO },
 		{ "si_spectatorLock",		"0",	CVAR_INTEGER | CVAR_SERVERINFO },

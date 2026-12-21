@@ -646,11 +646,12 @@ void idAsyncServer::ExecuteMapChange( void ) {
 	//game->GetBestGameType( cvarSystem->GetCVarString("si_map"), cvarSystem->GetCVarString("si_gametype"), bestGameType );
 	//cvarSystem->SetCVarString("si_gametype", bestGameType );
 
-	// openQ4: the game settles the settings of the map about to load before the
-	// server info is read from them: its map database gives the previous map's
-	// settings back and applies this map's (MP-13).
-	// OPENPR06-GATED(D9): Prey's v7 idGame has no map database and no
-	// ValidateServerSettings; its server info is read from the cvars as they are.
+	// openPR06: settle per-map / per-cycle-step settings before rescanSI
+	// latches serverInfo, using v7's HandleMainMenuCommands bridge.
+	if ( game != NULL ) {
+		const char *targetMap = cvarSystem->GetCVarString( "si_map" );
+		game->HandleMainMenuCommands( va( "serverPrepareMap %s", targetMap != NULL ? targetMap : "" ), NULL );
+	}
 
 	// initialize map settings
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "rescanSI" );

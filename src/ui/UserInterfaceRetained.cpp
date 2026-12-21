@@ -290,6 +290,10 @@ bool SessionMenuCommand(const std::string& command) {
         "createBack","createMap","createStart","createName","createMapCycle","createPassword","createRconPassword",
         "createMapsNewer","createMapsOlder","createBanList","createBanPick","createBanRemove","createMotd","createAdminPassword","createRefPassword",
         "createRevert","createResetDefaults",
+        "createMapSearch","createMapSearchClear",
+        "createCycleAdd","createCycleAddSelected","createCycleRemove","createCycleSelect",
+        "createCycleUp","createCycleDown","createCycleDuplicate","createCycleShuffle","createCycleClear",
+        "createCycleStepApply","createCycleSave","createCycleDelete",
         "joinBack","joinPick","joinServer","joinSpectate","joinNewer","joinOlder","joinRefresh","joinNewList","joinSourceInternet",
         "joinSourceLan","joinClearSort","joinSortFavorite","joinSortLocked","joinSortName","joinSortPing","joinSortPlayers",
         "joinSortGameType","joinSortMap","joinSortDedicated","joinSortRepeater","joinFavorite","joinModPrevious","joinModNext",
@@ -319,6 +323,9 @@ bool SessionMenuCommand(const std::string& command) {
         "mpPreyName","mpPreyModel","mpPreyMaster","joinApplyFilters",
         // openPR06: the in-game multiplayer card's stock commands.
         "mpPreySpectate","mpPreyReady","mpPreyTeam","mpPreyChat","mpPreyMap","mpPreyMapScan",
+        "mpPreyQueueSelected","mpPreyQueueClear","mpPreyVoteRandom",
+        // openPR06: end-of-match 3-arena pick overlay (guis/menu/mp_mappick.rui).
+        "mpPickArena0","mpPickArena1","mpPickArena2",
         // openPR06: the connecting screen's Cancel.
         "netAbort",
         "storageBrowseScreenshots","storageBrowseVideos","storageClearCache",
@@ -410,7 +417,7 @@ bool SessionMenuValueCommand(const std::string& command) {
 		"createBuying","createBots","createBotSkill","createAutoJoin","createOwnerAutoJoin","createShuffle","createOvertime","createMercy","createRoundLimit",
 		"createRuleset","createGrapple","createInstagib",
 		"createQuadHog","createVampiric","createFrenzy","createWeaponArena","createPowerups","createSelfDamage","createKnockback",
-		"createFallDamage","createWeaponRespawn","createPreset","createMapRotation","createMapQueue","createItemTimers",
+		"createFallDamage","createWeaponRespawn","createPreset","createMapRotation","createMapQueue","createMapUseBounds","createCyclePreset","createItemTimers",
 		"createTimeouts","createSpectatorLock","createInactivity","createMaxBrightskin","createForcedModels","weaponOrderEnable",
 		"createMatchType","createReadyShare","createCountdown","createRoundTime","createReviewTime","createMapPick","createAnnounce","createTimeoutLength","createTeamLock","createForfeit","createPauseDisconnect","createRejoin","createSpectatorChat","createCasterAccess","createHitFeedback","createAimAssist","createVotePercent","createVoteLimit","createSpectatorVote","createTickRate","createPerAddress","createIdentity","createRanking","createMatchLog","createHordeWaves","createHordeStartWave","createHordeDifficulty","createHordeLives","createHordeAwakening",
 		"audioVolume","audioMusic","audioDialogue","audioBackend","audioDevice","audioEax","audioSpeakers","audioHrtf","audioRetailUpsampling",

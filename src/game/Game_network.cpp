@@ -981,6 +981,10 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			mpGame.CastVote( clientNum, vote );
 			break;
 		}
+		case GAME_RELIABLE_MESSAGE_MAPDB: {
+			mpMapHost.ServerReceiveMessage( clientNum, msg );
+			break;
+		}
 #if 0
 		// uncomment this if you want to track when players are in a menu
 		case GAME_RELIABLE_MESSAGE_MENU: {
@@ -1821,6 +1825,10 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 				return;
 			}
 			gameLocal.SetServerInfo( info );
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_MAPDB: {
+			mpMapHost.ClientReceiveMessage( msg );
 			break;
 		}
 		case GAME_RELIABLE_MESSAGE_RESTART: {

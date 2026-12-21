@@ -3643,12 +3643,22 @@ MP_CREATE_Y = 284                            # u below the inner page's rows: ea
 # state the session publishes (create.*) and its kind.
 for _name, _kind in (("lan", "number"), ("gametype", "number"), ("teamdamage", "boolean"), ("autobalance", "boolean"),
                      ("warmup", "boolean"), ("spectators", "boolean"), ("dedicated", "boolean"), ("usepass", "boolean"),
-                     ("servermods", "boolean"), ("pure", "boolean"), ("rate", "number"), ("botskill", "number")):
+                     ("servermods", "boolean"), ("pure", "boolean"), ("rate", "number"), ("botskill", "number"),
+                     ("maprotation", "number"), ("mapqueue", "boolean"), ("mappick", "boolean"), ("mapbounds", "boolean")):
     _verb = {"lan": "createLan", "gametype": "createGameType", "teamdamage": "createTeamDamage", "autobalance": "createAutoBalance",
              "warmup": "createWarmup", "spectators": "createSpectators", "dedicated": "createDedicated",
              "usepass": "createUsePass", "servermods": "createServerMods", "pure": "createPure", "rate": "createRate",
-             "botskill": "createBotSkill"}[_name]
+             "botskill": "createBotSkill", "maprotation": "createMapRotation", "mapqueue": "createMapQueue",
+             "mappick": "createMapPick", "mapbounds": "createMapUseBounds"}[_name]
     OPTION_VERBS[f"create.{_name}"] = {"verb": _verb, "state": f"create.{_name}", "kind": _kind}
+MP_CYCLE_PRESETS = 16
+OPTION_VERBS["create.cycle.preset"] = {
+    "verb": "createCyclePreset", "state": "create.cycle.preset", "kind": "number",
+    "entries": [({"state": f"create.cycle.preset{slot}"}, slot) for slot in range(MP_CYCLE_PRESETS)],
+    "count": {"state": "create.cycle.preset_count"},
+}
+for _name, _kind in (("gametype", "number"), ("enabled", "boolean")):
+    OPTION_VERBS[f"create.step.{_name}"] = {"verb": f"set.create.step.{_name}", "state": f"create.step.{_name}", "kind": _kind, "local": True}
 # Team Damage and Team Balance only act in Team DM (game type 1), and the bot
 # rows only once the server has bots: the rows dim otherwise.
 MP_TEAM_GAME = {"op": "==", "args": [{"state": "create.gametype"}, 1]}
@@ -3960,78 +3970,304 @@ def mp_list_row(doc: Document, ident: str, width: float, height: float, cells: l
     return row
 
 
+def mp_cycle_modals(doc: Document) -> list[dict]:
+    """Prey claw-framed modals for Create Server -> Map Cycle: per-step rules
+    editor and Save Map Cycle dialog."""
+    click, cancel = doc.session("soundClick"), doc.session("soundCancel")
+
+    # 1. Step Rules modal.
+    ident = "cycleStepModal"
+    fw, fh = 396, 276
+    fx, fy = (CANVAS_W - fw) / 2, (CANVAS_H - fh) / 2
+    doc.state[f"{ident}.visible"] = {"type": "boolean", "initial": False}
+    doc.state["create.step.map"] = {"type": "string", "initial": ""}
+    doc.state["create.step.fraglimit"] = {"type": "number", "initial": 0}
+    doc.state["create.step.timelimit"] = {"type": "number", "initial": 0}
+    doc.state["create.step.minplayers"] = {"type": "number", "initial": 0}
+    doc.state["create.step.maxplayers"] = {"type": "number", "initial": 0}
+    doc.events[f"{ident}Show"] = [{"op": "setState", "values": {f"{ident}.visible": True}}]
+    doc.events[f"{ident}Hide"] = [{"op": "setState", "values": {f"{ident}.visible": False}}]
+    doc.events[f"{ident}Cancel"] = [{"op": "action", "action": cancel}, {"op": "call", "event": f"{ident}Hide"}]
+    doc.events[f"{ident}Apply"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("createCycleStepApply")},
+                                   {"op": "call", "event": f"{ident}Hide"}]
+    step_gt = mp_row((0, 0, fw - 52, 22), "#str_20149", (8, 0, 150, 22), (164, 0, 170, 22), "create.step.gametype",
+                     choices="#str_122742", plain=True, scale=0.28)
+    step_gt_node = setting_row(doc, "cycle_step_gametype", step_gt, (26, 62), check_enabled=False)
+    step_gt_node["control"]["placementBounds"] = f"{ident}-frame"
+    step_en = mp_row((0, 0, fw - 52, 22), "#str_122747", (8, 0, 150, 22), (164, 0, 170, 22), "create.step.enabled",
+                     choices="#str_20152", plain=True, scale=0.28)
+    step_en_node = setting_row(doc, "cycle_step_enabled", step_en, (26, 194), check_enabled=False)
+    step_en_node["control"]["placementBounds"] = f"{ident}-frame"
+    step_contents = [
+        title_bar(f"{ident}-title-bar", (32, 8, fw - 64, 24)),
+        *label(f"{ident}-title", "#str_122741", (32, 8, fw - 64, 24), DISPLAY, 0.38, TEXT_NAV, shadow=True, ty=-3),
+        *bound(doc, label(f"{ident}-map", PLACEHOLDER, (28, 36, fw - 56, 20), BODY, 0.30, MP_TEXT_VALUE, align="center", shadow=True),
+               "create.step.map"),
+        step_gt_node,
+    ]
+    for idx, (fld, key, lo, hi) in enumerate((
+            ("fraglimit", "#str_122743", 0, 999),
+            ("timelimit", "#str_122744", 0, 60),
+            ("minplayers", "#str_122745", 0, 32),
+            ("maxplayers", "#str_122746", 0, 32))):
+        ry = 90 + idx * 25
+        step_contents += [
+            *label(f"cycle-step-{fld}-lbl", key, (34, ry, 230, 20), BODY, 0.28, TEXT_LABEL, align="left", shadow=True),
+            number_field(doc, f"cycle_step_{fld}", key, None, (296, ry, 64, 20), lo, hi, verb=(f"create.step.{fld}", None)),
+        ]
+    step_contents += [
+        step_en_node,
+        button(doc, "cycle_step_apply", "#str_122748", (74, 230, 114, 28), event=f"{ident}Apply", scale=0.32),
+        button(doc, "cycle_step_cancel", "#str_122752", (208, 230, 114, 28), event=f"{ident}Cancel", scale=0.32),
+    ]
+    step_frame = group(f"{ident}-frame", absolute(fx, fy, fw, fh), [*frame_parts(f"{ident}-frame", 0.88, 1), *step_contents])
+    step_modal = group(ident, {**FULL, "display": keyword("none")}, [
+        soft_focus(doc, ident),
+        group(f"{ident}-scrim", {**FULL, "background-color": colour([0, 0, 0, 0.78])}),
+        group(f"{ident}-stage", STAGE, [step_frame]),
+    ], modal={"initialFocus": "cycle_step_apply", "back": f"{ident}Cancel"})
+    doc.bind(ident, "display", {"op": "select", "args": [{"state": f"{ident}.visible"}, "block", "none"]})
+
+    # 2. Save Map Cycle modal.
+    sident = "cycleSaveModal"
+    sfw, sfh = 360, 160
+    sfx, sfy = (CANVAS_W - sfw) / 2, (CANVAS_H - sfh) / 2
+    doc.state[f"{sident}.visible"] = {"type": "boolean", "initial": False}
+    doc.state["create.cycle.save_name"] = {"type": "string", "initial": ""}
+    doc.events[f"{sident}Show"] = [{"op": "setState", "values": {f"{sident}.visible": True}}]
+    doc.events[f"{sident}Hide"] = [{"op": "setState", "values": {f"{sident}.visible": False}}]
+    doc.events[f"{sident}Cancel"] = [{"op": "action", "action": cancel}, {"op": "call", "event": f"{sident}Hide"}]
+    doc.events[f"{sident}Confirm"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("createCycleSave")},
+                                      {"op": "call", "event": f"{sident}Hide"}]
+    doc.actions["enter.create.cycle.save_name"] = {
+        "input": "string", "operation": "ui.state.set",
+        "arguments": {"key": "create.cycle.save_name", "value": {"input": "value"}, "event": f"{sident}Confirm"}}
+    save_contents = [
+        title_bar(f"{sident}-title-bar", (32, 8, sfw - 64, 24)),
+        *label(f"{sident}-title", "#str_122749", (32, 8, sfw - 64, 24), DISPLAY, 0.36, TEXT_NAV, shadow=True, ty=-3),
+        *label(f"{sident}-lbl", "#str_122750", (28, 48, sfw - 56, 18), BODY, 0.28, TEXT_LABEL, align="left", shadow=True),
+        box_fill(f"{sident}-field-box", (28, 70, sfw - 56, 22), [0, 0, 0, 0.55], border=PICTURE_FRAME),
+        name_field(doc, (30, 71, sfw - 60, 20), ident="cycle_save_name", state="create.cycle.save_name",
+                   action="enter.create.cycle.save_name", key="#str_122750", max_bytes=44, wash=False, tint=MP_TEXT_VALUE, scale=0.28),
+        button(doc, "cycle_save_ok", "#str_122751", (62, 112, 110, 28), event=f"{sident}Confirm", scale=0.32),
+        button(doc, "cycle_save_cancel", "#str_122752", (188, 112, 110, 28), event=f"{sident}Cancel", scale=0.32),
+    ]
+    save_frame = group(f"{sident}-frame", absolute(sfx, sfy, sfw, sfh), [*frame_parts(f"{sident}-frame", 0.88, 1), *save_contents])
+    save_modal = group(sident, {**FULL, "display": keyword("none")}, [
+        soft_focus(doc, sident),
+        group(f"{sident}-scrim", {**FULL, "background-color": colour([0, 0, 0, 0.78])}),
+        group(f"{sident}-stage", STAGE, [save_frame]),
+    ], modal={"initialFocus": "cycle_save_name", "back": f"{sident}Cancel"})
+    doc.bind(sident, "display", {"op": "select", "args": [{"state": f"{sident}.visible"}, "block", "none"]})
+    return [step_modal, save_modal]
+
+
 def mp_create_page(doc: Document) -> tuple[list[dict], str]:
-    """Create Server: the Create and Advanced side tabs. Create names the
-    server, shows the chosen map's picture over the map list and the rows
-    beside them; Advanced has the password, remote console, map cycle and
-    rate rows. Create on either starts the server, as the stock page's does.
-    PunkBuster, a discontinued service, has no row."""
+    """Create Server: sleek Create, Map Cycle, Advanced and Bots side tabs."""
     px, py = MP_BOOK[0], MP_BOOK[1]
     column = (px + 25, py + 10, 80, 350)
     inner = (px + 105, py + 10, 440, 350)
     doc.state["create.side"] = {"type": "number", "initial": 0}
-    furniture, tabs = mp_side_tabs(doc, "create", column, [("#str_20143", []), ("#str_20160", []), ("#str_122301", [])],
-                                   "create.side", 40, ty=19)
+    furniture, tabs = mp_side_tabs(doc, "create", column, [
+        ("#str_20143", []), ("#str_122721", []), ("#str_20160", []), ("#str_122301", [])],
+        "create.side", 40, ty=19)
     ix, iy, iw, ih = inner
     nodes = [line("create-inner-top", (ix, iy, iw, 1)), line("create-inner-right", (ix + iw - 1, iy, 1, ih)),
              line("create-inner-foot", (ix, iy + ih - 1, iw, 1)), *furniture]
-    click = doc.session("soundClick")
+    click, tick = doc.session("soundClick"), doc.session("soundTick")
     doc.events["createRequested"] = [{"op": "action", "action": click}, {"op": "action", "action": doc.session("createStart")}]
 
-    # Create.
-    name = mp_text_row(doc, "create_name", (ix + 20, iy + 10, 400, 24), "#str_20144", (10, 0, 130, 24), (140, 0, 260, 24),
-                       "create.name", "createName", 24, color_escapes=True)
-    cx, cy = ix + 20, iy + 32
-    # The chosen map's picture, Game Map and the map list.
-    doc.state["create.shot"] = {"type": "string", "initial": ""}
-    for key in ("map_count", "map_first"):
+    # Shared Create Server map & cycle states.
+    for key in ("shot", "map_search", "cycle_summary", "cycle.count_label"):
+        doc.state[f"create.{key}"] = {"type": "string", "initial": ""}
+    doc.state["create.map_search_active"] = {"type": "boolean", "initial": False}
+    doc.state["create.cycle.can_delete"] = {"type": "boolean", "initial": False}
+    for key in ("map_count", "map_first", "cycle.count", "cycle.preset_count"):
         doc.state[f"create.{key}"] = {"type": "number", "initial": 0}
-    for key in ("map_selected", "pick"):
+    for key in ("map_selected", "pick", "cycle.selected", "cycle.pick", "cycle.add_pick"):
         doc.state[f"create.{key}"] = {"type": "number", "initial": -1}
-    shot = picture("create-shot", RETAINED_GENERIC_SHOT, {**absolute(cx, cy + 9, 170, 120), "background-color": colour([0, 0, 0, 1]),
+    for slot in range(MP_CYCLE_PRESETS):
+        doc.state[f"create.cycle.preset{slot}"] = {"type": "string", "initial": ""}
+
+    # ---------------- Side Tab 0: Create ----------------
+    name = mp_text_row(doc, "create_name", (ix + 20, iy + 8, 400, 24), "#str_20144", (10, 0, 130, 24), (140, 0, 260, 24),
+                       "create.name", "createName", 24, color_escapes=True)
+    cx, cy = ix + 20, iy + 34
+    shot = picture("create-shot", RETAINED_GENERIC_SHOT, {**absolute(cx, cy + 4, 170, 102), "background-color": colour([0, 0, 0, 1]),
                                                           **PASSIVE}, fit="cover")
     doc.bind("create-shot", "image", {"state": "create.shot"})
+    summary_pill = [
+        box_fill("create-shot-pill", (cx + 1, cy + 89, 168, 16), [0.02, 0.05, 0.09, 0.78]),
+        *bound(doc, label("create-shot-summary", PLACEHOLDER, (cx + 4, cy + 89, 162, 16), BODY, 0.22, rgb("#CCDEFA"),
+                          align="center", centre=True, overflow=keyword("hidden"), **ELLIPSIS), "create.cycle_summary"),
+    ]
+    # Compact search bar right above the map list.
+    doc.session("createMapSearch")
+    doc.session("createMapSearchClear")
+    doc.actions["enter.create.map_search"] = {
+        "input": "string", "operation": "ui.state.set",
+        "arguments": {"key": "create.map_search", "value": {"input": "value"}, "event": "createMapSearchEntered"}}
+    doc.events["createMapSearchEntered"] = [{"op": "action", "action": "createMapSearch"}]
+    doc.events["createMapSearchClearPick"] = [{"op": "action", "action": tick}, {"op": "action", "action": "createMapSearchClear"}]
+    search_bar = [
+        box_fill("create-search-box", (cx, cy + 111, 122, 20), [0, 0, 0, 0.55], border=PICTURE_FRAME),
+        name_field(doc, (cx + 2, cy + 112, 118, 18), ident="create-map-search", state="create.map_search",
+                   action="enter.create.map_search", key="#str_122722", max_bytes=40, wash=False, tint=MP_TEXT_VALUE, scale=0.24),
+        button(doc, "create_search_clear", "#str_122740", (cx + 126, cy + 111, 44, 20), event="createMapSearchClearPick",
+               scale=0.21, enabled={"state": "create.map_search_active"}),
+    ]
+
     doc.session("createMap")
+    doc.session("createCycleAddSelected")
+    doc.events["createAddSelectedPick"] = [{"op": "action", "action": tick}, {"op": "action", "action": "createCycleAddSelected"}]
     rows = []
     for index in range(MP_MAP_ROWS):
         doc.state[f"create.map{index}"] = {"type": "string", "initial": ""}
+        doc.state[f"create.map{index}.badge"] = {"type": "string", "initial": ""}
         at = {"op": "+", "args": [{"state": "create.map_first"}, index]}
-        doc.events[f"createMap{index}Pick"] = [{"op": "action", "action": "soundTick"},
+        doc.events[f"createMap{index}Pick"] = [{"op": "action", "action": tick},
                                               {"op": "setState", "values": {"create.pick": index}}, {"op": "action", "action": "createMap"}]
-        rows.append(mp_list_row(doc, f"map-{index}", 150, MP_MAP_ROW_H, [("name", f"create.map{index}", 3, 145, "left")],
-                                {"op": "==", "args": [at, {"state": "create.map_selected"}]}, f"createMap{index}Pick",
-                                {"op": "<", "args": [at, {"state": "create.map_count"}]}))
-    doc.session("soundTick")
+        rows.append(mp_list_row(doc, f"map-{index}", 150, MP_MAP_ROW_H, [
+            ("name", f"create.map{index}", 3, 114, "left"),
+            ("badge", f"create.map{index}.badge", 118, 29, "right")],
+            {"op": "==", "args": [at, {"state": "create.map_selected"}]}, f"createMap{index}Pick",
+            {"op": "<", "args": [at, {"state": "create.map_count"}]}))
     column_node = group("create-maps-column", {"position": keyword("relative"), "display": keyword("flex"),
                                               "flex-direction": keyword("column")}, rows)
-    map_list = [box_fill("create-maps-wash", (cx, cy + 155, 170, 155), [0, 0, 0, 0.5]),
-                picture_frame("create-maps-frame", (cx, cy + 155, 170, 155)),
-                group("create-maps", {**absolute(cx + 2, cy + 159, 150, 146), "overflow": keyword("auto")}, [column_node]),
-                scrollbar(doc, "create_maps_scroll", "create-maps", (cx + 153, cy + 156, 16, 153), "#str_20146", MP_MAP_ROW_H)]
-    normal = [name, shot, picture_frame("create-shot-frame", (cx, cy + 9, 170, 120)),
-              *label("create-map-title", "#str_20146", (cx, cy + 133, 170, 25), BODY, 0.33, TEXT_LABEL, align="left", shadow=True),
-              *map_list]
-    # openPR06 adds Team Balance (g_balanceTDM) under Team Damage; both dim
-    # outside Team DM.
+    map_list = [box_fill("create-maps-wash", (cx, cy + 135, 170, 142), [0, 0, 0, 0.5]),
+                picture_frame("create-maps-frame", (cx, cy + 135, 170, 142)),
+                group("create-maps", {**absolute(cx + 2, cy + 138, 150, 136), "overflow": keyword("auto")}, [column_node]),
+                scrollbar(doc, "create_maps_scroll", "create-maps", (cx + 153, cy + 136, 16, 140), "#str_20146", MP_MAP_ROW_H),
+                button(doc, "create_add_to_cycle", "#str_122723", (cx, cy + 281, 170, 24), event="createAddSelectedPick",
+                       scale=0.27, enabled={"op": ">=", "args": [{"state": "create.map_selected"}, 0]})]
+    normal = [name, shot, *summary_pill, picture_frame("create-shot-frame", (cx, cy + 4, 170, 102)),
+              *search_bar, *map_list]
     choices = [("lan", "#str_20147", "#str_20148"), ("gametype", "#str_20149", "#str_20150"), ("teamdamage", "#str_20151", "#str_20152"),
                ("autobalance", "#str_122311", "#str_20152")]
     for at, (field, key, options) in enumerate(choices):
-        row = mp_row((0, 9 + 27 * at, 220, 24), key, (10, 0, 200, 24), (80, 0, 115, 24), f"create.{field}", choices=options)
+        row = mp_row((0, 4 + 27 * at, 220, 24), key, (10, 0, 200, 24), (80, 0, 115, 24), f"create.{field}", choices=options)
         normal.append(setting_row(doc, f"create_{field}", row, (cx + 180, cy)))
     for at, (field, key, verb, low, high, box) in enumerate((
-            ("fraglimit", "#str_20153", "createFragLimit", 1, 100, (172, 0, 40, 24)),    # MP_PLAYER_MAXFRAGS
+            ("fraglimit", "#str_20153", "createFragLimit", 1, 100, (172, 0, 40, 24)),
             ("timelimit", "#str_20154", "createTimeLimit", 0, 60, (172, 0, 40, 24)),
             ("maxplayers", "#str_20155", "createMaxPlayers", 1, 32, (172, 0, 40, 24)))):
-        normal.append(mp_number_row(doc, f"create_{field}", (cx + 180, cy + 9 + 27 * (4 + at), 220, 24), key, box,
+        normal.append(mp_number_row(doc, f"create_{field}", (cx + 180, cy + 4 + 27 * (4 + at), 220, 24), key, box,
                                     f"create.{field}", verb, low, high))
     for at, (field, key) in enumerate((("warmup", "#str_20156"), ("spectators", "#str_20157"), ("dedicated", "#str_20158"))):
-        row = mp_row((0, 9 + 27 * (7 + at), 220, 24), key, (10, 0, 200, 24), (80, 0, 115, 24), f"create.{field}", choices="#str_20152")
+        row = mp_row((0, 4 + 27 * (7 + at), 220, 24), key, (10, 0, 200, 24), (80, 0, 115, 24), f"create.{field}", choices="#str_20152")
         normal.append(setting_row(doc, f"create_{field}", row, (cx + 180, cy)))
     create_box = (ix + 300, iy + 32 + MP_CREATE_Y, 120, 30)
     normal.append(button(doc, "create_go", "#str_20143", create_box, event="createRequested", scale=0.35))
 
-    # Advanced.
+    # ---------------- Side Tab 1: Map Cycle ----------------
     ax, ay = ix + 10, iy + 32
+    cycle = [
+        *header_bar("create-cycle-head", (ix + 10, iy + 10, 420, 26), "#str_122721"),
+        *bound(doc, label("create-cycle-count", PLACEHOLDER, (ix + 290, iy + 13, 130, 20), BODY, 0.28, rgb("#CCDEFA"),
+                          align="right", shadow=True), "create.cycle.count_label"),
+    ]
+    # Compact rotation + preset row.
+    rot_row = mp_row((0, 8, 206, 22), "#str_122724", (8, 0, 68, 22), (76, 0, 122, 22), "create.maprotation",
+                     choices="#str_122725", scale=0.27)
+    preset_row = mp_row((212, 8, 208, 22), "#str_122726", (8, 0, 56, 22), (64, 0, 136, 22), "create.cycle.preset",
+                        scale=0.27)
+    cycle.append(setting_row(doc, "create_maprotation", rot_row, (ax, ay)))
+    cycle.append(setting_row(doc, "create_cycle_preset", preset_row, (ax, ay)))
+    # Inline 3 rule toggles: Arena Vote (g_mapPick), Map Queue (g_mapQueue), Player Bounds (g_mapUsePlayerBounds).
+    for idx, (fld, key) in enumerate((("mappick", "#str_122727"), ("mapqueue", "#str_122728"), ("mapbounds", "#str_122729"))):
+        tx = idx * 142
+        trow = mp_row((tx, 34, 136, 22), key, (6, 0, 84, 22), (90, 0, 40, 22), f"create.{fld}",
+                      choices="#str_20152", scale=0.25)
+        cycle.append(setting_row(doc, f"create_{fld}", trow, (ax, ay)))
+
+    # Left split pane: Available Arenas (click to append to cycle).
+    doc.session("createCycleAdd")
+    avail_rows = []
+    for index in range(MP_MAP_ROWS):
+        at = {"op": "+", "args": [{"state": "create.map_first"}, index]}
+        doc.events[f"cycleAvail{index}Pick"] = [
+            {"op": "action", "action": tick},
+            {"op": "setState", "values": {"create.cycle.add_pick": index}},
+            {"op": "action", "action": "createCycleAdd"},
+        ]
+        avail_rows.append(mp_list_row(doc, f"cavail-{index}", 134, 15, [
+            ("name", f"create.map{index}", 3, 100, "left"),
+            ("badge", f"create.map{index}.badge", 104, 27, "right")],
+            {"op": "==", "args": [at, -999]}, f"cycleAvail{index}Pick",
+            {"op": "<", "args": [at, {"state": "create.map_count"}]}))
+    avail_col = group("create-cavail-column", {"position": keyword("relative"), "display": keyword("flex"),
+                                               "flex-direction": keyword("column")}, avail_rows)
+    cycle += [
+        *label("create-cavail-lbl", "#str_122730", (ax + 2, ay + 60, 150, 16), BODY, 0.25, TEXT_LABEL, align="left", shadow=True),
+        box_fill("create-cavail-wash", (ax, ay + 77, 154, 198), [0, 0, 0, 0.5]),
+        picture_frame("create-cavail-frame", (ax, ay + 77, 154, 198)),
+        group("create-cavail-list", {**absolute(ax + 2, ay + 80, 134, 192), "overflow": keyword("auto")}, [avail_col]),
+        scrollbar(doc, "create_cavail_scroll", "create-cavail-list", (ax + 137, ay + 78, 16, 196), "#str_122730", 15),
+    ]
+
+    # Right split pane: Ordered Cycle Playlist + step controls.
+    doc.session("createCycleSelect")
+    step_rows = []
+    for index in range(MP_MAP_ROWS):
+        doc.state[f"create.cycle{index}.num"] = {"type": "string", "initial": ""}
+        doc.state[f"create.cycle{index}.name"] = {"type": "string", "initial": ""}
+        doc.state[f"create.cycle{index}.meta"] = {"type": "string", "initial": ""}
+        doc.state[f"create.cycle{index}.disabled"] = {"type": "boolean", "initial": False}
+        doc.events[f"cycleStep{index}Pick"] = [
+            {"op": "action", "action": tick},
+            {"op": "setState", "values": {"create.cycle.pick": index}},
+            {"op": "action", "action": "createCycleSelect"},
+        ]
+        step_rows.append(mp_list_row(doc, f"cstep-{index}", 240, 16, [
+            ("num", f"create.cycle{index}.num", 3, 20, "left"),
+            ("name", f"create.cycle{index}.name", 24, 118, "left"),
+            ("meta", f"create.cycle{index}.meta", 143, 94, "right")],
+            {"op": "==", "args": [index, {"state": "create.cycle.selected"}]}, f"cycleStep{index}Pick",
+            {"op": "<", "args": [index, {"state": "create.cycle.count"}]}))
+    step_col = group("create-csteps-column", {"position": keyword("relative"), "display": keyword("flex"),
+                                              "flex-direction": keyword("column")}, step_rows)
+    px_r = ax + 160
+    has_sel = {"op": ">=", "args": [{"state": "create.cycle.selected"}, 0]}
+    can_up = {"op": ">", "args": [{"state": "create.cycle.selected"}, 0]}
+    can_down = {"op": "&&", "args": [has_sel, {"op": "<", "args": [{"op": "+", "args": [{"state": "create.cycle.selected"}, 1]},
+                                                                    {"state": "create.cycle.count"}]}]}
+    has_steps = {"op": ">", "args": [{"state": "create.cycle.count"}, 0]}
+    can_shuffle = {"op": ">=", "args": [{"state": "create.cycle.count"}, 2]}
+    for verb, ev_name in (("createCycleUp", "cycleUpPick"), ("createCycleDown", "cycleDownPick"),
+                          ("createCycleDuplicate", "cycleDupPick"), ("createCycleRemove", "cycleRemPick"),
+                          ("createCycleShuffle", "cycleShufPick"), ("createCycleDelete", "cycleDelPick"),
+                          ("createCycleClear", "cycleClrPick")):
+        doc.session(verb)
+        doc.events[ev_name] = [{"op": "action", "action": tick}, {"op": "action", "action": verb}]
+    doc.events["cycleRulesOpen"] = [{"op": "action", "action": click}, {"op": "call", "event": "cycleStepModalShow"}]
+    doc.events["cycleSaveOpen"] = [{"op": "action", "action": click}, {"op": "call", "event": "cycleSaveModalShow"}]
+
+    cycle += [
+        *label("create-csteps-lbl", "#str_122731", (px_r + 2, ay + 60, 256, 16), BODY, 0.25, TEXT_LABEL, align="left", shadow=True),
+        box_fill("create-csteps-wash", (px_r, ay + 77, 260, 170), [0, 0, 0, 0.5]),
+        picture_frame("create-csteps-frame", (px_r, ay + 77, 260, 170)),
+        shown_when(doc, group("create-csteps-empty", {**absolute(px_r + 8, ay + 144, 244, 36), **PASSIVE},
+                              label("create-csteps-empty-text", "#str_122754", (0, 0, 244, 36), BODY, 0.25, rgb("#BFD1FF", 0.65),
+                                    align="center", wrap=True, shadow=True)),
+                   {"op": "==", "args": [{"state": "create.cycle.count"}, 0]}),
+        group("create-csteps-list", {**absolute(px_r + 2, ay + 80, 240, 164), "overflow": keyword("auto")}, [step_col]),
+        scrollbar(doc, "create_csteps_scroll", "create-csteps-list", (px_r + 243, ay + 78, 16, 168), "#str_122731", 16),
+        # Compact step actions right under playlist.
+        button(doc, "cycle_step_up", "#str_122732", (px_r, ay + 252, 44, 22), event="cycleUpPick", scale=0.24, enabled=can_up),
+        button(doc, "cycle_step_down", "#str_122733", (px_r + 48, ay + 252, 48, 22), event="cycleDownPick", scale=0.24, enabled=can_down),
+        button(doc, "cycle_step_rules", "#str_122734", (px_r + 100, ay + 252, 52, 22), event="cycleRulesOpen", scale=0.24, enabled=has_sel),
+        button(doc, "cycle_step_dup", "#str_122735", (px_r + 156, ay + 252, 44, 22), event="cycleDupPick", scale=0.24, enabled=has_sel),
+        button(doc, "cycle_step_rem", "#str_122736", (px_r + 204, ay + 252, 56, 22), event="cycleRemPick", scale=0.24, enabled=has_sel),
+        # Bottom cycle toolbar aligned cleanly with the Create button.
+        button(doc, "cycle_shuffle", "#str_122737", (ax, ay + MP_CREATE_Y + 3, 66, 24), event="cycleShufPick", scale=0.25, enabled=can_shuffle),
+        button(doc, "cycle_save", "#str_122738", (ax + 72, ay + MP_CREATE_Y + 3, 72, 24), event="cycleSaveOpen", scale=0.25, enabled=has_steps),
+        button(doc, "cycle_delete", "#str_122739", (ax + 150, ay + MP_CREATE_Y + 3, 66, 24), event="cycleDelPick", scale=0.25,
+               enabled={"state": "create.cycle.can_delete"}),
+        button(doc, "cycle_clear", "#str_122740", (ax + 222, ay + MP_CREATE_Y + 3, 60, 24), event="cycleClrPick", scale=0.25, enabled=has_steps),
+        button(doc, "create_go_cycle", "#str_20143", create_box, event="createRequested", scale=0.35),
+    ]
+
+    # ---------------- Side Tab 2: Advanced ----------------
     advanced = [*header_bar("create-advanced-head", (ix + 10, iy + 15, 420, 28), "#str_20161")]
     for at, spec in enumerate((
             ("usepass", "#str_20162", "choice", "create.usepass", "#str_20152"),
@@ -4039,7 +4275,7 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
             ("rconpassword", "#str_20164", "text", "create.rconpassword", "createRconPassword", 16, True),
             ("reload", "#str_20165", "choice", "net_serverReloadEngine", "#str_20152"),
             ("servermods", "#str_20166", "choice", "create.servermods", "#str_20152"),
-            ("cyclescript", "#str_122312", "choice", "g_runMapCycle", "#str_20152"),    # the stock #str_41025, in Title Case
+            ("reviewtime", "#str_122753", "number", "create.reviewtime", "createReviewTime", 5, 60),
             ("mapcycle", "#str_20167", "text", "create.mapcycle", "createMapCycle", 200, False),
             ("pure", "#str_20168", "choice", "create.pure", "#str_20152"),
             ("rate", "#str_20169", "choice", "create.rate", "#str_20170", [str(rate) for rate in range(6)]))):
@@ -4048,18 +4284,17 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
         if kind == "choice":
             row = mp_row(box, key, (10, 0, 250, 24), (270, 0, 130, 24), spec[3], choices=spec[4], values=spec[5] if len(spec) > 5 else None)
             advanced.append(setting_row(doc, f"create_{field}", row, (ax, ay)))
+        elif kind == "number":
+            advanced.append(mp_number_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 24), key, (358, 0, 42, 24),
+                                          spec[3], spec[4], spec[5], spec[6]))
         else:
-            # The password counts only while Use Password is Yes, the map
-            # cycle file only while the cycle script runs.
-            enabled = {"password": {"state": "create.usepass"}, "mapcycle": {"state": "cv.g_runMapCycle"}}.get(field)
+            enabled = {"password": {"state": "create.usepass"},
+                       "mapcycle": {"op": "==", "args": [{"state": "create.maprotation"}, 3]}}.get(field)
             advanced.append(mp_text_row(doc, f"create_{field}", (ax + box[0], ay + box[1], 420, 24), key, (10, 0, 250, 24),
                                         (270, 0, 140, 24), spec[3], spec[4], spec[5], masked=spec[6], enabled=enabled))
     advanced.append(button(doc, "create_go2", "#str_20143", create_box, event="createRequested", scale=0.35))
 
-    # Bots (openPR06): Minimum Players, the players bots keep the server up
-    # to, leaving as people join and returning as they leave (bot_minPlayers,
-    # idGameLocal::ReconcileArtificialPlayers), and how they play
-    # (docs/dev/mp-bots.md). The rows after it dim while it is 0.
+    # ---------------- Side Tab 3: Bots ----------------
     bots = [*header_bar("create-bots-head", (ix + 10, iy + 15, 420, 28), "#str_122302"),
             mp_number_row(doc, "create_bots", (ax, ay + 25, 420, 24), "#str_122303", (358, 0, 42, 24), "create.bots", "createBots",
                           0, 32)]
@@ -4076,13 +4311,16 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     bots.append(button(doc, "create_go3", "#str_20143", create_box, event="createRequested", scale=0.35))
     nodes.append(shown_when(doc, layer("create-normal", normal),
                             {"op": "==", "args": [{"state": "create.side"}, 0]}))
-    nodes.append(shown_when(doc, layer("create-advanced", advanced),
+    nodes.append(shown_when(doc, layer("create-cycle", cycle),
                             {"op": "==", "args": [{"state": "create.side"}, 1]}))
-    nodes.append(shown_when(doc, layer("create-bots", bots),
+    nodes.append(shown_when(doc, layer("create-advanced", advanced),
                             {"op": "==", "args": [{"state": "create.side"}, 2]}))
+    nodes.append(shown_when(doc, layer("create-bots", bots),
+                            {"op": "==", "args": [{"state": "create.side"}, 3]}))
     doc.events["create_side0Pick"].append({"op": "focus", "control": "create_name-field"})
-    doc.events["create_side1Pick"].append({"op": "focus", "control": "create_usepass"})
-    doc.events["create_side2Pick"].append({"op": "focus", "control": "create_bots-field"})
+    doc.events["create_side1Pick"].append({"op": "focus", "control": "create_maprotation"})
+    doc.events["create_side2Pick"].append({"op": "focus", "control": "create_usepass"})
+    doc.events["create_side3Pick"].append({"op": "focus", "control": "create_bots-field"})
     return nodes + tabs, "create_side0"
 
 
@@ -4480,7 +4718,7 @@ def multiprey_document() -> dict:
                      [{"op": "setState", "values": {"tab.top": MP_FIND_TAB}}, {"op": "focus", "control": find_first}],
                      alpha=0.5, foot=foot, back_box=PAGE_BACK_BOX, back_scale=OPT_FOOT_SCALE,
                      back_navigation={"left": "page_back", "right": "page_demos"})
-    return page_document(doc, page, [])
+    return page_document(doc, page, mp_cycle_modals(doc))
 
 
 # ------------------------------------------------- the in-game multiplayer menu
@@ -4513,20 +4751,27 @@ def card_document() -> dict:
         doc.state[name] = {"type": "number", "initial": 0}
     doc.state["mp.cover_allowed"] = {"type": "boolean", "initial": False}
     for name in ("readyon", "teamon", "team", "activevote", "registeredvote", "callvote", "si_spectators", "mp.chat.count",
-                 "mp.map.count", "mp.kick.count", "mp.chat.mode", "card.tab", "card.vote", "card.models"):
+                 "mp.map.count", "mp.kick.count", "mp.chat.mode", "card.tab", "card.vote", "card.models",
+                 "mp.vote.yes", "mp.vote.no", "mp.vote.voters", "mp.vote.yes_frac", "mp.vote.no_frac",
+                 "mp.rot.queue_count", "mp.cur.timelimit", "mp.cur.fraglimit"):
         doc.state[name] = {"type": "number", "initial": 0}
+    for name in ("mp.rot.queue_open", "mp.rot.has_my_queue", "mp.keys.vote_yes_bound", "mp.keys.vote_no_bound"):
+        doc.state[name] = {"type": "boolean", "initial": False}
     for name in ("mp.map.selected", "mp.map.pick", "mp.pick"):
         doc.state[name] = {"type": "number", "initial": -1}
     for name in ("ui_ready", "votetime", "vote", "spectext", "current_levelshot", "mp_currentmodelportrait", "mp_currentmodelname",
-                 "mp.name", "mp.chat.text"):
+                 "mp.name", "mp.chat.text", "mp.vote.desc", "mp.keys.vote_yes", "mp.keys.vote_no",
+                 "mp.rot.next_path", "mp.rot.next_name", "mp.rot.next_info", "mp.rot.next_shot",
+                 "mp.rot.badge", "mp.rot.queue_text", "mp.cur.gametype", "mp.cur.timelimit_text", "mp.cur.fraglimit_text"):
         doc.state[name] = {"type": "string", "initial": ""}
-    for index in range(8):
+    for index in range(9):
         doc.state[f"vote{index}"] = {"type": "number", "initial": 0}
     doc.state["mp.vote.index"] = {"type": "number", "initial": -1}
     doc.state["mp.vote.timelimit"] = {"type": "number", "initial": 10}
     doc.state["mp.vote.fraglimit"] = {"type": "number", "initial": 10}
     for verb in ("mpClose", "mpMainMenu", "mpDisconnect", "mpPreySpectate", "mpPreyReady", "mpPreyTeam", "mpVoteYes", "mpVoteNo",
-                 "mpPreyModel", "mpPreyMap", "mpCallVote", "mpPreyName", "mpPreyChat"):
+                 "mpPreyModel", "mpPreyMap", "mpCallVote", "mpPreyName", "mpPreyChat",
+                 "mpPreyQueueSelected", "mpPreyQueueClear", "mpPreyVoteRandom"):
         doc.session(verb)
     click, tick, flip = doc.session("soundClick"), doc.session("soundTick"), doc.session("soundTabFlip")
     bx, by = CARD_BOX[0], CARD_BOX[1]
@@ -4643,27 +4888,82 @@ def card_document() -> dict:
                           key="#str_20138", max_bytes=40, color_escapes=True, wash=False, tint=MP_TEXT_VALUE, scale=0.28)]
     pages.append((player, "model0"))
 
-    # Vote: the vote in progress and the ballot.
+    # Vote: sleek active-vote card with progress bar + live Next Arena & Queue card below.
     active = {"op": "!=", "args": [{"state": "activevote"}, 0]}
     registered = {"op": "!=", "args": [{"state": "registeredvote"}, 0]}
-    ballot = [*label("vote-title", "#str_20579", book((50, 70, 120, 20)), BODY, 0.33, TEXT_LABEL, align="right", shadow=True),
-              button(doc, "vote_yes", "#str_20125", book((180, 70, 40, 20)), event=press("vote_yes", "mpVoteYes"), scale=0.33),
-              button(doc, "vote_no", "#str_20126", book((230, 70, 40, 20)), event=press("vote_no", "mpVoteNo"), scale=0.33)]
-    vote = [shown_when(doc, group("vote-none", {**FULL, **PASSIVE}, label("vote-none-text", "#str_20576", book((0, 0, 500, 230)), BODY,
-                                                                          0.33, TEXT_LABEL, shadow=True)), {"op": "!", "args": [active]}),
-            shown_when(doc, group("vote-active", {**FULL}, [
-                *bound(doc, label("vote-description", PLACEHOLDER, book((50, 30, 300, 20)), BODY, 0.33, TEXT_LABEL, shadow=True), "vote"),
-                shown_when(doc, group("vote-registered", {**FULL, **PASSIVE}, label("vote-registered-text", "#str_20578",
-                                                                                   book((50, 70, 300, 20)), BODY, 0.33, TEXT_LABEL,
-                                                                                   shadow=True)), registered),
-                shown_when(doc, group("vote-ballot", {**FULL}, ballot), {"op": "!", "args": [registered]}),
-                *label("vote-expires", "#str_20577", book((150, 210, 195, 20)), BODY, 0.33, TEXT_LABEL, align="right", shadow=True),
-                *bound(doc, label("vote-time", PLACEHOLDER, book((350, 210, 45, 20)), BODY, 0.33, MP_TEXT_VALUE, align="left", shadow=True),
-                       "votetime")]), active)]
+    doc.events["voteJumpCall"] = [{"op": "action", "action": flip}, {"op": "setState", "values": {"card.tab": 3}},
+                                  {"op": "focus", "control": "votes_side0"}]
+    yes_bar = group("vote-yes-clip", {**absolute(*book((22, 46, 0, 8))), "overflow": keyword("hidden"), **PASSIVE}, [
+        box_fill("vote-yes-fill", (0, 0, 456, 8), LOAD_FILL)])
+    doc.bind("vote-yes-clip", "width", {"op": "*", "args": [{"op": "clamp", "args": [{"state": "mp.vote.yes_frac"}, 0, 1]}, 456 * U]})
+    ballot = [
+        button(doc, "vote_yes", "#str_20125", book((22, 64, 96, 26)), event=press("vote_yes", "mpVoteYes"), scale=0.31),
+        shown_when(doc, group("vote-yes-key", {**absolute(*book((122, 69, 34, 16))), **PASSIVE}, [
+            box_fill("vote-yes-key-bg", (0, 0, 34, 16), [0.05, 0.1, 0.16, 0.85], border=PICTURE_FRAME),
+            *bound(doc, label("vote-yes-key-txt", PLACEHOLDER, (0, 0, 34, 16), BODY, 0.22, rgb("#CCDEFA"), align="center", centre=True),
+                   "mp.keys.vote_yes"),
+        ]), {"state": "mp.keys.vote_yes_bound"}),
+        button(doc, "vote_no", "#str_20126", book((166, 64, 96, 26)), event=press("vote_no", "mpVoteNo"), scale=0.31),
+        shown_when(doc, group("vote-no-key", {**absolute(*book((266, 69, 34, 16))), **PASSIVE}, [
+            box_fill("vote-no-key-bg", (0, 0, 34, 16), [0.05, 0.1, 0.16, 0.85], border=PICTURE_FRAME),
+            *bound(doc, label("vote-no-key-txt", PLACEHOLDER, (0, 0, 34, 16), BODY, 0.22, rgb("#CCDEFA"), align="center", centre=True),
+                   "mp.keys.vote_no"),
+        ]), {"state": "mp.keys.vote_no_bound"}),
+    ]
+    next_shot = picture("vote-next-shot", RETAINED_GENERIC_SHOT, {**absolute(*book((18, 122, 130, 88))),
+                                                                   "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
+    doc.bind("vote-next-shot", "image", {"state": "mp.rot.next_shot"})
+    has_queue = {"op": ">", "args": [{"state": "mp.rot.queue_count"}, 0]}
+    rot_panel = [
+        box_fill("vote-rot-wash", book((10, 114, 480, 106)), [0, 0, 0, 0.52]),
+        picture_frame("vote-rot-frame", book((10, 114, 480, 106))),
+        next_shot,
+        picture_frame("vote-next-shot-frame", book((18, 122, 130, 88))),
+        *label("vote-rot-lbl", "#str_122755", book((158, 122, 92, 16)), BODY, 0.24, rgb("#8EAAC9"), align="left", shadow=True),
+        *bound(doc, label("vote-rot-badge", PLACEHOLDER, book((248, 122, 232, 16)), BODY, 0.23, rgb("#B3C6E2"), align="right",
+                          overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.badge"),
+        *bound(doc, label("vote-rot-name", PLACEHOLDER, book((158, 140, 322, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
+                          overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
+        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((158, 163, 322, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
+                          overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
+        line("vote-rot-div", book((158, 183, 322, 1))),
+        *label("vote-q-lbl", "#str_122756", book((158, 189, 76, 18)), BODY, 0.24, TEXT_LABEL, align="left", shadow=True),
+        shown_when(doc, group("vote-q-empty", {**absolute(*book((236, 189, 150, 18))), **PASSIVE},
+                              label("vote-q-empty-txt", "#str_122757", (0, 0, 150, 18), BODY, 0.24, rgb("#BFD1FF", 0.55), align="left")),
+                   {"op": "!", "args": [has_queue]}),
+        shown_when(doc, group("vote-q-list", {**absolute(*book((236, 189, 152, 18))), **PASSIVE},
+                              bound(doc, label("vote-q-list-txt", PLACEHOLDER, (0, 0, 152, 18), BODY, 0.24, MP_TEXT_VALUE, align="left",
+                                               overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.queue_text")),
+                   has_queue),
+        shown_when(doc, button(doc, "vote_q_clear", "#str_122759", book((390, 188, 92, 22)),
+                               event=press("vote_q_clear", "mpPreyQueueClear", sound=tick), scale=0.22),
+                   {"state": "mp.rot.has_my_queue"}),
+    ]
+    vote = [
+        box_fill("vote-top-wash", book((10, 10, 480, 96)), [0, 0, 0, 0.52]),
+        picture_frame("vote-top-frame", book((10, 10, 480, 96))),
+        shown_when(doc, group("vote-none", {**FULL}, [
+            *label("vote-none-text", "#str_20576", book((24, 44, 300, 24)), BODY, 0.32, TEXT_LABEL, align="left", shadow=True),
+            button(doc, "vote_call_jump", "#str_122761", book((344, 42, 132, 28)), event="voteJumpCall", scale=0.29),
+        ]), {"op": "!", "args": [active]}),
+        shown_when(doc, group("vote-active", {**FULL}, [
+            *bound(doc, label("vote-description", PLACEHOLDER, book((22, 18, 304, 22)), BODY, 0.30, TEXT_HOVER, align="left", shadow=True,
+                              overflow=keyword("hidden"), **ELLIPSIS), "vote"),
+            *label("vote-expires", "#str_20577", book((330, 18, 116, 20)), BODY, 0.24, rgb("#8EAAC9"), align="right", shadow=True),
+            *bound(doc, label("vote-time", PLACEHOLDER, book((450, 18, 28, 20)), BODY, 0.28, MP_TEXT_VALUE, align="right", shadow=True),
+                   "votetime"),
+            box_fill("vote-bar-track", book((22, 46, 456, 8)), [0.05, 0.08, 0.13, 0.85], border=PICTURE_FRAME),
+            yes_bar,
+            shown_when(doc, group("vote-registered", {**FULL, **PASSIVE}, label("vote-registered-text", "#str_20578",
+                                                                               book((22, 67, 456, 22)), BODY, 0.30, rgb("#CCDEFA"),
+                                                                               align="left", shadow=True)), registered),
+            shown_when(doc, group("vote-ballot", {**FULL}, ballot), {"op": "!", "args": [registered]}),
+        ]), active),
+        *rot_panel,
+    ]
     pages.append((vote, "vote_yes"))
 
-    # Call Vote: eight side tabs; each page's Call Vote is lit while the
-    # server allows that vote and none is in progress.
+    # Call Vote: eight sleek side tabs with live server context, map queue & random arena support.
     furniture, tabs = mp_side_tabs(doc, "votes", book((0, 0, 91, 230)), [(key, []) for key, _ in CARD_VOTES], "card.vote", 0,
                                    scale=0.25, edge=TOP_TAB_EDGE)
     call = [*furniture]
@@ -4672,19 +4972,43 @@ def card_document() -> dict:
     for number_of, (key, index) in enumerate(CARD_VOTES):
         allowed = {"op": "&&", "args": [{"op": "!=", "args": [{"state": f"vote{index}"}, 0]}, {"op": "!", "args": [active]}]}
         content = []
-        if index in (0, 7):
-            content += label(f"call{index}-message", "#str_20582" if index == 0 else "#str_20592", page_at((20, 70, 280, 20)), BODY, 0.33,
-                             TEXT_LABEL, shadow=True)
+        if index == 0:
+            content += label("call0-message", "#str_20582", page_at((20, 72, 360, 24)), BODY, 0.33, TEXT_LABEL, shadow=True)
+        elif index == 7:
+            # Next Map: show next arena preview + Random Arena + Vote Next Map!
+            nshot = picture("call7-shot", RETAINED_GENERIC_SHOT, {**absolute(*page_at((20, 22, 176, 120))),
+                                                                  "background-color": colour([0, 0, 0, 1]), **PASSIVE}, fit="cover")
+            doc.bind("call7-shot", "image", {"state": "mp.rot.next_shot"})
+            random_ok = {"op": "&&", "args": [{"op": "!=", "args": [{"state": "vote8"}, 0]}, {"op": "!", "args": [active]}]}
+            content += [
+                nshot, picture_frame("call7-shot-frame", page_at((20, 22, 176, 120))),
+                *label("call7-next-lbl", "#str_122755", page_at((208, 24, 180, 18)), BODY, 0.25, rgb("#8EAAC9"), align="left", shadow=True),
+                *bound(doc, label("call7-next-name", PLACEHOLDER, page_at((208, 44, 180, 24)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
+                                  overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
+                *bound(doc, label("call7-next-info", PLACEHOLDER, page_at((208, 70, 180, 18)), BODY, 0.25, rgb("#9BC2EC"), align="left", shadow=True,
+                                  overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
+                *bound(doc, label("call7-rot-badge", PLACEHOLDER, page_at((208, 94, 180, 36)), BODY, 0.23, rgb("#BFD1FF", 0.72), align="left",
+                                  wrap=True, shadow=True), "mp.rot.badge"),
+                button(doc, "call7_random", "#str_122760", page_at((106, 188, 142, 26)),
+                       event=press("call7_random", "mpPreyVoteRandom"), scale=0.28, enabled=random_ok),
+            ]
         elif index in (1, 2):
             state = "mp.vote.timelimit" if index == 1 else "mp.vote.fraglimit"
-            content += label(f"call{index}-title", "#str_20583" if index == 1 else "#str_20584", page_at((20, 70, 110, 20)), BODY, 0.33,
-                             TEXT_LABEL, align="right", shadow=True)
-            content.append(number_field(doc, f"call{index}-field", key, None, page_at((140, 70, 50, 20)), 0 if index == 1 else 1,
-                                        60 if index == 1 else 999, verb=(state, None)))
+            cur_state = "mp.cur.timelimit_text" if index == 1 else "mp.cur.fraglimit_text"
+            content += [
+                *label(f"call{index}-title", "#str_20583" if index == 1 else "#str_20584", page_at((20, 66, 120, 22)), BODY, 0.33,
+                       TEXT_LABEL, align="right", shadow=True),
+                number_field(doc, f"call{index}-field", key, None, page_at((150, 66, 62, 22)), 0 if index == 1 else 1,
+                             60 if index == 1 else 999, verb=(state, None)),
+                *bound(doc, label(f"call{index}-cur", PLACEHOLDER, page_at((224, 68, 160, 20)), BODY, 0.25, rgb("#8EAAC9"), align="left"),
+                       cur_state),
+            ]
         elif index in (3, 4):
             if index == 3:
                 row = mp_row((0, 0, 280, 20), "#str_20585", (0, 0, 110, 20), (120, 0, 150, 20), "mp.vote.gametype", choices="#str_20150",
                              label_align="right", value_align="left", plain=True)
+                content += bound(doc, label("call3-cur", PLACEHOLDER, page_at((140, 100, 180, 18)), BODY, 0.25, rgb("#8EAAC9"), align="left"),
+                                 "mp.cur.gametype")
             else:
                 row = mp_row((0, 0, 280, 20), "#str_20587", (0, 0, 110, 20), (120, 0, 150, 20), "mp.vote.kick", label_align="right",
                              value_align="left", plain=True)
@@ -4694,24 +5018,30 @@ def card_document() -> dict:
                     doc.state[f"mp.kick{slot}"] = {"type": "string", "initial": ""}
             content.append(setting_row(doc, f"call{index}-choice", row, page_at((20, 70, 0, 0))[:2]))
         elif index == 5:
-            content += label("call5-title", "#str_20590", page_at((20, 20, 140, 20)), BODY, 0.33, TEXT_LABEL, align="left", shadow=True)
+            content += label("call5-title", "#str_20590", page_at((18, 12, 144, 18)), BODY, 0.30, TEXT_LABEL, align="left", shadow=True)
             rows = []
             for slot in range(CARD_MAPS):
                 doc.state[f"mp.map{slot}"] = {"type": "string", "initial": ""}
+                doc.state[f"mp.map{slot}.badge"] = {"type": "string", "initial": ""}
                 pick = press(f"map{slot}", "mpPreyMap", sound=tick, before=[{"op": "setState", "values": {"mp.map.pick": slot}}])
-                rows.append(mp_list_row(doc, f"map-{slot}", 120, 14, [("name", f"mp.map{slot}", 3, 115, "left")],
-                                        {"op": "==", "args": [{"state": "mp.map.selected"}, slot]}, pick,
-                                        {"op": "<", "args": [slot, {"state": "mp.map.count"}]}))
+                rows.append(mp_list_row(doc, f"map-{slot}", 126, 15, [
+                    ("name", f"mp.map{slot}", 3, 95, "left"),
+                    ("badge", f"mp.map{slot}.badge", 99, 24, "right")],
+                    {"op": "==", "args": [{"state": "mp.map.selected"}, slot]}, pick,
+                    {"op": "<", "args": [slot, {"state": "mp.map.count"}]}))
             column_node = group("call5-column", {"position": keyword("relative"), "display": keyword("flex"),
                                                  "flex-direction": keyword("column")}, rows)
-            content += [box_fill("call5-wash", page_at((20, 42, 140, 155)), [0, 0, 0, 0.5]), picture_frame("call5-frame", page_at((20, 42, 140, 155))),
-                        group("call5-list", {**absolute(*page_at((22, 45, 120, 149))), "overflow": keyword("auto")}, [column_node]),
-                        scrollbar(doc, "call5_scroll", "call5-list", page_at((143, 41, 16, 154)), "#str_20590", 14),
-                        *label("call5-none", "#str_20589", page_at((180, 22, 200, 160)), BODY, 0.33, TEXT_LABEL, shadow=True)]
-            shot = picture("call5-shot", RETAINED_GENERIC_SHOT, {**absolute(*page_at((180, 22, 200, 160))), **PASSIVE}, fit="cover")
+            queue_ok = {"op": "&&", "args": [{"state": "mp.rot.queue_open"}, {"op": ">=", "args": [{"state": "mp.map.selected"}, 0]}]}
+            content += [box_fill("call5-wash", page_at((18, 34, 146, 178)), [0, 0, 0, 0.5]), picture_frame("call5-frame", page_at((18, 34, 146, 178))),
+                        group("call5-list", {**absolute(*page_at((20, 37, 126, 172))), "overflow": keyword("auto")}, [column_node]),
+                        scrollbar(doc, "call5_scroll", "call5-list", page_at((147, 35, 16, 176)), "#str_20590", 15),
+                        *label("call5-none", "#str_20589", page_at((174, 16, 220, 156)), BODY, 0.33, TEXT_LABEL, shadow=True)]
+            shot = picture("call5-shot", RETAINED_GENERIC_SHOT, {**absolute(*page_at((174, 16, 220, 156))), **PASSIVE}, fit="cover")
             doc.bind("call5-shot", "image", {"state": "current_levelshot"})
             content += [shown_when(doc, shot, {"op": "!=", "args": [{"state": "current_levelshot"}, ""]}),
-                        picture_frame("call5-shot-frame", page_at((180, 22, 200, 160)))]
+                        picture_frame("call5-shot-frame", page_at((174, 16, 220, 156))),
+                        button(doc, "call5_queue", "#str_122758", page_at((174, 188, 104, 26)),
+                               event=press("call5_queue", "mpPreyQueueSelected", sound=tick), scale=0.27, enabled=queue_ok)]
         else:
             content += label("call6-title", "#str_20596", page_at((20, 70, 110, 20)), BODY, 0.33, TEXT_LABEL, align="right", shadow=True)
             allow = {"op": "==", "args": [{"state": "si_spectators"}, 0]}
@@ -4722,15 +5052,18 @@ def card_document() -> dict:
                                                                                        BODY, 0.33, MP_TEXT_VALUE, align="left")),
                                    {"op": "!", "args": [allow]})]
         event = press(f"call{index}", "mpCallVote", before=[{"op": "setState", "values": {"mp.vote.index": index}}])
-        content.append(button(doc, f"call{index}_go", "#str_20580", page_at((260, 190, 140, 24)), event=event, scale=0.33, enabled=allowed))
+        go_box = page_at((284, 188, 110, 26)) if index == 5 else page_at((258, 188, 136, 26))
+        content.append(button(doc, f"call{index}_go", "#str_20580", go_box, event=event, scale=0.30, enabled=allowed))
         call.append(shown_when(doc, group(f"call-page{number_of}", {**FULL}, content), {"op": "==", "args": [{"state": "card.vote"}, number_of]}))
-    # No vote may be called: the stock page's notice over the pages.
+    # No vote may be called: sleek full-pane steel-glass scrim with centered notice card.
     blocked = {"op": "||", "args": [active, {"op": "==", "args": [{"state": "callvote"}, 0]}]}
-    call.append(shown_when(doc, group("call-blocked", {**absolute(*book((81, 1, 318, 228))), "background-color": colour(PAGE_WASH)}, [
-        shown_when(doc, group("call-blocked-vote", {**FULL, **PASSIVE}, label("call-blocked-vote-text", "#str_20597", (0, 40, 318, 30), BODY,
-                                                                              0.33, TEXT_LABEL, shadow=True)), active),
-        shown_when(doc, group("call-blocked-none", {**FULL, **PASSIVE}, label("call-blocked-none-text", "#str_20565", (0, 40, 318, 30), BODY,
-                                                                              0.33, TEXT_LABEL, shadow=True)), {"op": "!", "args": [active]})]),
+    call.append(shown_when(doc, group("call-blocked", {**absolute(*book((91, 1, 408, 228))), "background-color": colour([0.03, 0.05, 0.09, 0.92])}, [
+        box_fill("call-blocked-plate", (54, 78, 300, 68), [0.05, 0.09, 0.15, 0.92]),
+        picture_frame("call-blocked-frame", (54, 78, 300, 68)),
+        shown_when(doc, group("call-blocked-vote", {**FULL, **PASSIVE}, label("call-blocked-vote-text", "#str_20597", (66, 97, 276, 30), BODY,
+                                                                              0.33, TEXT_HOVER, align="center", centre=True, shadow=True)), active),
+        shown_when(doc, group("call-blocked-none", {**FULL, **PASSIVE}, label("call-blocked-none-text", "#str_20565", (66, 97, 276, 30), BODY,
+                                                                              0.33, TEXT_HOVER, align="center", centre=True, shadow=True)), {"op": "!", "args": [active]})]),
         blocked))
     call += tabs
     pages.append((call, "votes_side0"))
@@ -4763,6 +5096,155 @@ def card_document() -> dict:
     nodes.append(prompt_riser(doc, "prompts", [accept_prompt(doc), back_prompt(doc, PROMPT_RESUME)],
                               right=CANVAS_W - (bx + CARD_BOX[2]) + 2, bottom=by + CARD_BOX[3] + 25))
     stage = group("stage", STAGE, [group("page", {**FULL}, nodes)])   # a choice unfolds within the page
+    root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, [stage])
+    return doc.build(root)
+
+
+def mappick_document() -> dict:
+    """openPR06: Sleek Prey steel-glass End-of-Match Match Results & Pick 1 of 3
+    Arenas overlay (guis/menu/mp_mappick.rui), presented during GAMEREVIEW when
+    g_mapPick offers candidate arenas."""
+    doc = Document("openpr06.mappick")
+    doc.state["mp.pick.open"] = {"type": "boolean", "initial": False}
+    doc.state["mp.pick.is_team"] = {"type": "boolean", "initial": False}
+    for name in ("mp.pick.count", "mp.pick.seconds", "mp.pick.red_score", "mp.pick.blue_score", "mp.pick.row_count"):
+        doc.state[name] = {"type": "number", "initial": 0}
+    doc.state["mp.pick.mine"] = {"type": "number", "initial": -1}
+    doc.state["mp.pick.progress"] = {"type": "number", "initial": 1.0}
+    for name in ("mp.pick.timer", "mp.pick.winner", "mp.pick.map_name", "mp.pick.mode_name"):
+        doc.state[name] = {"type": "string", "initial": ""}
+
+    fw, fh = 592, 366
+    fx, fy = (CANVAS_W - fw) / 2, 56
+    contents = [
+        # Top header bar: Match Complete, Winner Banner, Next Arena countdown.
+        title_bar("mappick-title-bar", (24, 8, fw - 48, 28)),
+        *label("mappick-title", "#str_122762", (32, 11, 130, 22), DISPLAY, 0.32, TEXT_NAV, align="left", shadow=True, ty=-2),
+        *bound(doc, label("mappick-winner", PLACEHOLDER, (162, 11, 276, 22), BODY, 0.33, TEXT_HOVER, align="center", shadow=True,
+                          overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.winner"),
+        *label("mappick-next-lbl", "#str_122771", (436, 13, 80, 18), BODY, 0.25, rgb("#8EAAC9"), align="right", shadow=True),
+        *bound(doc, label("mappick-timer", PLACEHOLDER, (520, 11, 40, 22), DISPLAY, 0.34, rgb("#8CC4FF"), align="right", shadow=True, ty=-2),
+               "mp.pick.timer"),
+        # Countdown draining bar.
+        box_fill("mappick-bar-track", (20, 40, fw - 40, 5), [0.04, 0.07, 0.11, 0.9], border=PICTURE_FRAME),
+    ]
+    bar_clip = group("mappick-bar-clip", {**absolute(20, 40, fw - 40, 5), "overflow": keyword("hidden"), **PASSIVE}, [
+        box_fill("mappick-bar-fill", (0, 0, fw - 40, 5), LOAD_FILL)])
+    doc.bind("mappick-bar-clip", "width", {"op": "*", "args": [{"op": "clamp", "args": [{"state": "mp.pick.progress"}, 0, 1]}, (fw - 40) * U]})
+    contents.append(bar_clip)
+
+    # Compact Match Standings well (top 6 players).
+    sx, sy, sw, sh = 20, 50, fw - 40, 118
+    contents += [
+        box_fill("mappick-scores-wash", (sx, sy, sw, sh), [0, 0, 0, 0.56]),
+        picture_frame("mappick-scores-frame", (sx, sy, sw, sh)),
+        box_fill("mappick-scores-hdr", (sx + 1, sy + 1, sw - 2, 18), [0.16, 0.22, 0.30, 0.65]),
+        *label("mappick-col-player", "#str_122767", (sx + 48, sy + 2, 130, 16), BODY, 0.23, rgb("#8EAAC9"), align="left"),
+        *bound(doc, label("mappick-map-mode", PLACEHOLDER, (sx + 182, sy + 2, 152, 16), BODY, 0.23, rgb("#CCDEFA"), align="center",
+                          overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.map_name"),
+        *label("mappick-col-frags", "#str_122768", (sx + 340, sy + 2, 64, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
+        *label("mappick-col-wins", "#str_122769", (sx + 412, sy + 2, 60, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
+        *label("mappick-col-ping", "#str_122770", (sx + 480, sy + 2, 60, 16), BODY, 0.23, rgb("#8EAAC9"), align="right"),
+    ]
+    for r in range(6):
+        for suf in ("rank", "name", "score", "wins", "ping", "portrait"):
+            doc.state[f"mp.pick.row{r}.{suf}"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick.row{r}.team"] = {"type": "number", "initial": 0}
+        doc.state[f"mp.pick.row{r}.self"] = {"type": "boolean", "initial": False}
+        ry = sy + 21 + r * 16
+        row_nodes = [
+            shown_when(doc, box_fill(f"mappick-row{r}-self", (0, 0, sw - 4, 15), LIST_SELECTION, border=LIST_OUTLINE),
+                       {"state": f"mp.pick.row{r}.self"}),
+            shown_when(doc, box_fill(f"mappick-row{r}-red", (0, 1, 3, 13), [*TEAM_RED[:3], 0.95]),
+                       {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 1]}),
+            shown_when(doc, box_fill(f"mappick-row{r}-blue", (0, 1, 3, 13), [*TEAM_BLUE[:3], 0.95]),
+                       {"op": "==", "args": [{"state": f"mp.pick.row{r}.team"}, 2]}),
+            *bound(doc, label(f"mappick-row{r}-rank", PLACEHOLDER, (8, 0, 26, 15), BODY, 0.23, rgb("#8EAAC9"), align="left", centre=True),
+                   f"mp.pick.row{r}.rank"),
+            *bound(doc, label(f"mappick-row{r}-name", PLACEHOLDER, (48, 0, 270, 15), BODY, 0.25, TEXT_HOVER, align="left", centre=True,
+                              overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick.row{r}.name"),
+            *bound(doc, label(f"mappick-row{r}-score", PLACEHOLDER, (340, 0, 64, 15), BODY, 0.25, MP_TEXT_VALUE, align="right", centre=True),
+                   f"mp.pick.row{r}.score"),
+            *bound(doc, label(f"mappick-row{r}-wins", PLACEHOLDER, (412, 0, 60, 15), BODY, 0.24, TEXT_LABEL, align="right", centre=True),
+                   f"mp.pick.row{r}.wins"),
+            *bound(doc, label(f"mappick-row{r}-ping", PLACEHOLDER, (480, 0, 60, 15), BODY, 0.23, rgb("#8EAAC9"), align="right", centre=True),
+                   f"mp.pick.row{r}.ping"),
+        ]
+        contents.append(shown_when(doc, group(f"mappick-row{r}", {**absolute(sx + 2, ry, sw - 4, 15), **PASSIVE}, row_nodes),
+                                   {"op": "<", "args": [r, {"state": "mp.pick.row_count"}]}))
+
+    # End-of-Match 3-Arena Pick Strip.
+    contents += [
+        *label("mappick-vote-hdr", "#str_122763", (20, 174, 240, 20), DISPLAY, 0.32, TEXT_NAV, align="left", shadow=True, ty=-2),
+        *label("mappick-vote-hint", "#str_122764", (272, 176, 300, 18), BODY, 0.25, rgb("#A6C2E0"), align="right", shadow=True),
+    ]
+    cw, ch, gap = 178, 134, 9
+    start_x = (fw - (3 * cw + 2 * gap)) / 2
+    for idx in range(3):
+        ident = f"pick{idx}"
+        doc.state[f"mp.pick{idx}.path"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.name"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.meta"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.shot"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.key"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.votes_text"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.votes"] = {"type": "number", "initial": 0}
+        doc.state[f"mp.pick{idx}.leading"] = {"type": "boolean", "initial": False}
+        verb = doc.session(f"mpPickArena{idx}")
+        doc.events[f"{ident}Pressed"] = [{"op": "action", "action": verb}]
+
+        mine = {"op": "==", "args": [{"state": "mp.pick.mine"}, idx]}
+        leading = {"state": f"mp.pick{idx}.leading"}
+        img = picture(f"{ident}-shot", RETAINED_GENERIC_SHOT, {**absolute(0, 0, cw, ch), "background-color": colour([0, 0, 0, 1]),
+                                                               **PASSIVE}, fit="cover")
+        doc.bind(f"{ident}-shot", "image", {"state": f"mp.pick{idx}.shot"})
+        veil = box_fill(f"{ident}-veil", (0, 0, cw, ch), [0, 0, 0, 0.22], opacity=number(1))
+        rim = box_fill(f"{ident}-rim", (0, 0, cw, ch), [0, 0, 0, 0], border=RAIL, opacity=number(0))
+        sel_glow = shown_when(doc, box_fill(f"{ident}-selected", (0, 0, cw, ch), [0.35, 0.62, 0.95, 0.16], border=rgb("#8CC4FF")), mine)
+        vote_pill_lead = shown_when(doc, box_fill(f"{ident}-vlead", (100, 7, 70, 18), [0.16, 0.36, 0.58, 0.92], border=rgb("#8CC4FF")), leading)
+        vote_pill_idle = shown_when(doc, box_fill(f"{ident}-vidle", (100, 7, 70, 18), [0.03, 0.06, 0.10, 0.82], border=PICTURE_FRAME),
+                                    {"op": "!", "args": [leading]})
+        voted_tag = shown_when(doc, group(f"{ident}-voted", {**absolute(118, 108, 52, 18), **PASSIVE}, [
+            box_fill(f"{ident}-voted-bg", (0, 0, 52, 18), [0.18, 0.40, 0.66, 0.95], border=rgb("#B3D6FF")),
+            *label(f"{ident}-voted-txt", "#str_122765", (0, 0, 52, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+        ]), mine)
+        card_parts = [
+            img,
+            veil,
+            box_fill(f"{ident}-top-wash", (0, 0, cw, 30), [0, 0, 0, 0.45]),
+            box_fill(f"{ident}-bot-wash", (0, 78, cw, 56), [0.02, 0.04, 0.08, 0.82]),
+            # Key badge [1]/[2]/[3]
+            box_fill(f"{ident}-key-bg", (8, 7, 24, 18), [0.05, 0.10, 0.16, 0.88], border=RAIL),
+            *bound(doc, label(f"{ident}-key-txt", PLACEHOLDER, (8, 7, 24, 18), BODY, 0.26, TEXT_HOVER, align="center", centre=True),
+                   f"mp.pick{idx}.key"),
+            # Vote tally pill
+            vote_pill_idle,
+            vote_pill_lead,
+            *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (100, 7, 70, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True),
+                   f"mp.pick{idx}.votes_text"),
+            # Arena name & optional mode/step summary
+            *bound(doc, label(f"{ident}-name", PLACEHOLDER, (9, 82, cw - 18, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
+                              overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.name"),
+            *bound(doc, label(f"{ident}-meta", PLACEHOLDER, (9, 107, 106, 18), BODY, 0.22, rgb("#9BC2EC"), align="left", shadow=True,
+                              overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.meta"),
+            voted_tag,
+            picture_frame(f"{ident}-frame", (0, 0, cw, ch)),
+            sel_glow,
+            rim,
+        ]
+        ids = doc.states(ident, {state: [(f"{ident}-veil", "opacity", number(v)), (f"{ident}-rim", "opacity", number(r))]
+                                 for state, v, r in (("default", 1, 0), ("hover", 0, 0.8), ("focus", 0, 1), ("pressed", 0, 1),
+                                                     ("disabled", 1, 0))}, enter=1, leave=1)
+        cx = start_x + idx * (cw + gap)
+        nav = {"left": f"pick{(idx - 1) % 3}", "right": f"pick{(idx + 1) % 3}"}
+        card = group(ident, absolute(cx, 198, cw, ch), card_parts,
+                     control=control(PLACEHOLDER, ids, event=f"{ident}Pressed", navigation=nav))
+        contents.append(shown_when(doc, card, {"op": "<", "args": [idx, {"state": "mp.pick.count"}]}))
+
+    contents += label("mappick-foot", "#str_122766", (20, 340, fw - 40, 18), BODY, 0.23, rgb("#BFD1FF", 0.65), align="center", shadow=True)
+    doc.events["open"] = [{"op": "focus", "control": "pick0"}]
+    frame = group("mappick-frame", absolute(fx, fy, fw, fh), [*frame_parts("mappick-frame", 0.86, 1), *contents])
+    stage = group("stage", STAGE, [frame])
     root = group("screen", {**FULL, "font-family": font(BODY), "font-size": length(EM * 0.33 * U), "color": colour(TEXT_LABEL)}, [stage])
     return doc.build(root)
 
@@ -5790,6 +6272,7 @@ DOCUMENTS = {
     "menu/multiplayer.rui": multiprey_document,
     "menu/demos.rui": lambda: retained_demos.demos_document(sys.modules[__name__]),
     "menu/mp_escape.rui": card_document,
+    "menu/mp_mappick.rui": mappick_document,
     "menu/mp_chat.rui": chat_document,
     "menu/connecting.rui": connecting_document,
     "hud/capture_notice.rui": capture_notice_document,

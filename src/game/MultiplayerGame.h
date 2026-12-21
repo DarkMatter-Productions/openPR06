@@ -192,6 +192,7 @@ public:
 		VOTE_MAP,
 		VOTE_SPECTATORS,
 		VOTE_NEXTMAP,
+		VOTE_RANDOMMAP,
 		VOTE_COUNT,
 		VOTE_NONE
 	} vote_flags_t;
@@ -260,6 +261,8 @@ public:
 	void			PlayerStats( int clientNum, char *data, const int len );
 	void			ShutdownMapResources( void );
 	static bool		SanitizeText( const char *in, char *out, int outSize, int maxVisible );
+	void			PublishRetainedVoteState( idUserInterface *gui ) const;
+	void			PublishMatchResultsForPick( idUserInterface *gui ) const;
 
 private:
 	static const char	*MPGuis[];

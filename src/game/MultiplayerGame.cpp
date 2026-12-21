@@ -1801,6 +1801,7 @@ void idMultiplayerGame::NewState( gameState_t news, idPlayer *player ) {
 			bTeamsTied = CheckTeamsTied();
 			//HUMANHEAD END
 			UpdateWinsLosses( player );
+			gameLocal.mpMapHost.ServerMatchEnded( Max( 2, cvarSystem->GetCVarInteger( "g_gameReviewPause" ) ) * 1000 );
 			break;
 		}
 		case SUDDENDEATH: {
@@ -2084,6 +2085,16 @@ void idMultiplayerGame::ExecuteVoteInternal( vote_flags_t execVote, const char *
 		case VOTE_NEXTMAP:
 			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "serverNextMap\n" );
 			break;
+		case VOTE_RANDOMMAP: {
+			idStr randomMap;
+			if ( gameLocal.mpMapHost.ServerSelectRandomMap( randomMap ) ) {
+				si_map.SetString( randomMap.c_str() );
+				gameLocal.MapRestart();
+			} else {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "serverNextMap\n" );
+			}
+			break;
+		}
 		default:
 			break;
 	}
@@ -2190,6 +2201,7 @@ void idMultiplayerGame::Run() {
 	}
 
 	CheckVote();
+	gameLocal.mpMapHost.ServerThink();
 
 	CheckRespawns();
 	XmitVoiceData();
@@ -2377,8 +2389,8 @@ void idMultiplayerGame::UpdateMainGui( void ) {
 	mainGui->SetStateInt( "activevote", ( vote != VOTE_NONE ) ? 1 : 0 );
 	mainGui->SetStateInt( "registeredvote", ( vote != VOTE_NONE && voted ) ? 1 : 0 );
 	if ( vote != VOTE_NONE ) {
-		const int remainingMs = Max( 0, voteTimeOut - gameLocal.time );
-		mainGui->SetStateInt( "votetime", ( remainingMs + 999 ) / 1000 );
+		const int secondsLeft = ( Max( 0, voteTimeOut - gameLocal.time ) + 999 ) / 1000;
+		mainGui->SetStateInt( "votetime", secondsLeft );
 		const char *voteFormat = common->GetLanguageDict()->GetString( "#str_00627" );
 		mainGui->SetStateString( "vote", va( voteFormat, voteString.c_str(), yesVotes, noVotes ) );
 	} else {
@@ -2792,6 +2804,18 @@ const char* idMultiplayerGame::HandleGuiCommands( const char *_menuCommand ) {
 		} else if (	!idStr::Icmp( cmd, "click_maplist" ) ) {
 			SetMapShot(	);
 			return "continue";
+		} else if ( !idStr::Icmp( cmd, "mpQueueSelected" ) ) {
+			int mapNum = mapList->GetSelection( NULL, 0 );
+			if ( mapNum >= 0 ) {
+				const idDict *dict = fileSystem->GetMapDecl( mapNum );
+				if ( dict != NULL ) {
+					gameLocal.mpMapHost.ClientQueueMap( dict->GetString( "path" ) );
+				}
+			}
+			return "continue";
+		} else if ( !idStr::Icmp( cmd, "mpQueueClear" ) ) {
+			gameLocal.mpMapHost.ClientQueueClear();
+			return "continue";
 		} else if ( strstr( cmd, "sound" ) == cmd ) {
 			// pass that back to the core, will know what to do with it
 			return _menuCommand;
@@ -2943,7 +2967,7 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			spectateGui->SetStateString( "spectatetext0", spectatetext[0].c_str() );
 			spectateGui->SetStateString( "spectatetext1", spectatetext[1].c_str() );
 			if ( vote != VOTE_NONE ) {
-				spectateGui->SetStateString( "vote", va( common->GetLanguageDict()->GetString( "#str_00627" ), voteString.c_str(), (int)yesVotes, (int)noVotes ) );
+				spectateGui->SetStateString( "vote", va( common->GetLanguageDict()->GetString( "#str_00627" ), voteString.c_str(), yesVotes, noVotes ) );
 			} else {
 				spectateGui->SetStateString( "vote", "" );
 			}
@@ -3043,7 +3067,7 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 	hud->SetStateString( "timer", (Warmup() || gameState == COUNTDOWN) ? "" : GameTime() );
 	if ( vote != VOTE_NONE ) {
 		const char *voteFormat = common->GetLanguageDict()->GetString( "#str_00627" );
-		hud->SetStateString( "vote", va( voteFormat, voteString.c_str(), (int)yesVotes, (int)noVotes ) );
+		hud->SetStateString( "vote", va( voteFormat, voteString.c_str(), yesVotes, noVotes ) );
 	} else {
 		hud->SetStateString( "vote", "" );
 	}
@@ -3166,7 +3190,9 @@ idMultiplayerGame::DrawScoreBoard
 ================
 */
 void idMultiplayerGame::DrawScoreBoard( idPlayer *player ) {
-	if ( player->scoreBoardOpen || gameState == GAMEREVIEW || g_forceScoreboard.GetBool() ) {	// openPR06: g_forceScoreboard
+	const bool pickCoversReview = ( gameState == GAMEREVIEW && gameLocal.mpMapHost.IsPickOpen() &&
+		!player->scoreBoardOpen && !g_forceScoreboard.GetBool() );
+	if ( !pickCoversReview && ( player->scoreBoardOpen || gameState == GAMEREVIEW || g_forceScoreboard.GetBool() ) ) {	// openPR06: g_forceScoreboard
 		if ( !playerState[ player->entityNumber ].scoreBoardUp ) {
 			scoreBoard->Activate( true, gameLocal.time );
 			playerState[ player->entityNumber ].scoreBoardUp = true;
@@ -4100,15 +4126,193 @@ idMultiplayerGame::Vote_f
 FIXME: voting from console
 ================
 */
-void idMultiplayerGame::Vote_f( const idCmdArgs &args ) { }
+void idMultiplayerGame::Vote_f( const idCmdArgs &args ) {
+	if ( !gameLocal.isMultiplayer ) {
+		common->Printf( "vote: only available in multiplayer\n" );
+		return;
+	}
+	if ( args.Argc() < 2 ) {
+		common->Printf( "usage: vote <yes | no>\n" );
+		return;
+	}
+	const char *val = args.Argv( 1 );
+	if ( !idStr::Icmp( val, "yes" ) || !idStr::Icmp( val, "y" ) || !idStr::Icmp( val, "1" ) ) {
+		gameLocal.mpGame.CastVote( gameLocal.localClientNum, true );
+	} else if ( !idStr::Icmp( val, "no" ) || !idStr::Icmp( val, "n" ) || !idStr::Icmp( val, "0" ) ) {
+		gameLocal.mpGame.CastVote( gameLocal.localClientNum, false );
+	} else {
+		common->Printf( "usage: vote <yes | no>\n" );
+	}
+}
 
 /*
 ================
 idMultiplayerGame::CallVote_f
-FIXME: voting from console
 ================
 */
-void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) { }
+void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) {
+	if ( !gameLocal.isMultiplayer ) {
+		common->Printf( "callvote: only available in multiplayer\n" );
+		return;
+	}
+	if ( args.Argc() < 2 ) {
+		common->Printf( "usage: callvote <restart | nextmap | randommap | map <name> | gametype <dm|tdm> | timelimit <m> | fraglimit <n> | kick <id> | spectators>\n" );
+		return;
+	}
+	const char *kind = args.Argv( 1 );
+	const char *val = args.Argc() >= 3 ? args.Argv( 2 ) : "";
+	if ( !idStr::Icmp( kind, "restart" ) ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_RESTART, "" );
+	} else if ( !idStr::Icmp( kind, "nextmap" ) ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_NEXTMAP, "" );
+	} else if ( !idStr::Icmp( kind, "randommap" ) ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_RANDOMMAP, "" );
+	} else if ( !idStr::Icmp( kind, "map" ) && val[ 0 ] != '\0' ) {
+		const int idx = gameLocal.mpMapHost.Database().FindMap( val );
+		const char *resolved = ( idx >= 0 ) ? gameLocal.mpMapHost.Database().Map( idx )->path : val;
+		gameLocal.mpGame.ClientCallVote( VOTE_MAP, resolved );
+	} else if ( !idStr::Icmp( kind, "timelimit" ) && val[ 0 ] != '\0' ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_TIMELIMIT, val );
+	} else if ( !idStr::Icmp( kind, "fraglimit" ) && val[ 0 ] != '\0' ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_FRAGLIMIT, val );
+	} else if ( !idStr::Icmp( kind, "gametype" ) && val[ 0 ] != '\0' ) {
+		const bool isTdm = !idStr::Icmp( val, "1" ) || !idStr::Icmp( val, "tdm" ) || !idStr::Icmp( val, "team dm" ) || !idStr::Icmp( val, "teamdm" );
+		gameLocal.mpGame.ClientCallVote( VOTE_GAMETYPE, isTdm ? "1" : "0" );
+	} else if ( !idStr::Icmp( kind, "kick" ) && val[ 0 ] != '\0' ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_KICK, val );
+	} else if ( !idStr::Icmp( kind, "spectators" ) ) {
+		gameLocal.mpGame.ClientCallVote( VOTE_SPECTATORS, "" );
+	} else {
+		common->Printf( "callvote: unknown or incomplete vote '%s'\n", kind );
+	}
+}
+
+/*
+================
+idMultiplayerGame::PublishRetainedVoteState
+================
+*/
+void idMultiplayerGame::PublishRetainedVoteState( idUserInterface *gui ) const {
+	if ( gui == NULL ) {
+		return;
+	}
+	const bool active = ( vote != VOTE_NONE );
+	int voters = 0;
+	if ( !gameLocal.isClient && active && voteEligibleCount > 0 ) {
+		voters = voteEligibleCount;
+	} else {
+		const int clientLimit = Min( gameLocal.numClients, MAX_CLIENTS );
+		for ( int i = 0; i < clientLimit; ++i ) {
+			if ( IsEligibleVotePlayerSlot( i ) ) {
+				++voters;
+			}
+		}
+	}
+	if ( voters < yesVotes + noVotes ) {
+		voters = yesVotes + noVotes;
+	}
+	const int yes = active ? yesVotes : 0;
+	const int no = active ? noVotes : 0;
+	const int total = Max( 1, voters );
+	gui->SetStateString( "mp.vote.desc", active ? voteString.c_str() : "" );
+	gui->SetStateInt( "mp.vote.yes", yes );
+	gui->SetStateInt( "mp.vote.no", no );
+	gui->SetStateInt( "mp.vote.voters", voters );
+	gui->SetStateFloat( "mp.vote.yes_frac", active ? idMath::ClampFloat( 0.0f, 1.0f, static_cast<float>( yes ) / static_cast<float>( total ) ) : 0.0f );
+	gui->SetStateFloat( "mp.vote.no_frac", active ? idMath::ClampFloat( 0.0f, 1.0f, static_cast<float>( no ) / static_cast<float>( total ) ) : 0.0f );
+}
+
+/*
+================
+idMultiplayerGame::PublishMatchResultsForPick
+================
+*/
+void idMultiplayerGame::PublishMatchResultsForPick( idUserInterface *gui ) const {
+	if ( gui == NULL ) {
+		return;
+	}
+	const bool isTeam = ( gameLocal.gameType == GAME_TDM );
+	gui->SetStateBool( "mp.pick.is_team", isTeam );
+	gui->SetStateString( "mp.pick.map_name", gameLocal.mpMapHost.ResolveDisplayName( gameLocal.serverInfo.GetString( "si_map" ) ).c_str() );
+	gui->SetStateString( "mp.pick.mode_name", isTeam ? "Team Deathmatch" : "Deathmatch" );
+
+	int redScore = 0;
+	int blueScore = 0;
+	if ( isTeam ) {
+		for ( int i = 0; i < numRankedPlayers; ++i ) {
+			idPlayer *p = rankedPlayers[ i ];
+			if ( p == NULL ) {
+				continue;
+			}
+			const bool isRed = ( idStr::Icmp( p->GetUserInfo()->GetString( "ui_team" ), "Red" ) == 0 );
+			const int tf = idMath::ClampInt( MP_PLAYER_MINFRAGS, MP_PLAYER_MAXFRAGS, playerState[ p->entityNumber ].teamFragCount );
+			if ( isRed ) {
+				redScore = tf;
+			} else {
+				blueScore = tf;
+			}
+		}
+	}
+	gui->SetStateInt( "mp.pick.red_score", redScore );
+	gui->SetStateInt( "mp.pick.blue_score", blueScore );
+
+	idStr winnerBanner;
+	if ( isTeam ) {
+		if ( redScore > blueScore ) {
+			winnerBanner = va( "Red Team Wins  (%d - %d)", redScore, blueScore );
+		} else if ( blueScore > redScore ) {
+			winnerBanner = va( "Blue Team Wins  (%d - %d)", blueScore, redScore );
+		} else {
+			winnerBanner = va( "Match Tied  (%d - %d)", redScore, blueScore );
+		}
+	} else if ( numRankedPlayers > 0 && rankedPlayers[ 0 ] != NULL ) {
+		idStr winName = gameLocal.userInfo[ rankedPlayers[ 0 ]->entityNumber ].GetString( "ui_name", "Player" );
+		winName.RemoveColors();
+		const int topFrags = idMath::ClampInt( MP_PLAYER_MINFRAGS, MP_PLAYER_MAXFRAGS, playerState[ rankedPlayers[ 0 ]->entityNumber ].fragCount );
+		winnerBanner = va( "%s Wins  (%d %s)", winName.c_str(), topFrags, topFrags == 1 ? "Frag" : "Frags" );
+	} else {
+		winnerBanner = "Match Complete";
+	}
+	gui->SetStateString( "mp.pick.winner", winnerBanner.c_str() );
+
+	static const int PICK_RESULT_ROWS = 6;
+	int rowCount = 0;
+	for ( int i = 0; i < numRankedPlayers && rowCount < PICK_RESULT_ROWS; ++i ) {
+		idPlayer *p = rankedPlayers[ i ];
+		if ( p == NULL ) {
+			continue;
+		}
+		const int cnum = p->entityNumber;
+		idStr pname = gameLocal.userInfo[ cnum ].GetString( "ui_name", "Player" );
+		pname.RemoveColors();
+		const int frags = idMath::ClampInt( MP_PLAYER_MINFRAGS, MP_PLAYER_MAXFRAGS, playerState[ cnum ].fragCount );
+		const int wins = playerState[ cnum ].wins;
+		const int ping = playerState[ cnum ].ping;
+		const int teamId = isTeam ? ( idStr::Icmp( gameLocal.userInfo[ cnum ].GetString( "ui_team" ), "Red" ) == 0 ? 1 : 2 ) : 0;
+		const char *portrait = p->GetModelPortraitName( true );
+
+		gui->SetStateString( va( "mp.pick.row%d.rank", rowCount ), va( "#%d", rowCount + 1 ) );
+		gui->SetStateString( va( "mp.pick.row%d.name", rowCount ), pname.c_str() );
+		gui->SetStateString( va( "mp.pick.row%d.score", rowCount ), va( "%d", frags ) );
+		gui->SetStateString( va( "mp.pick.row%d.wins", rowCount ), va( "%d", wins ) );
+		gui->SetStateString( va( "mp.pick.row%d.ping", rowCount ), va( "%d", ping ) );
+		gui->SetStateInt( va( "mp.pick.row%d.team", rowCount ), teamId );
+		gui->SetStateBool( va( "mp.pick.row%d.self", rowCount ), cnum == gameLocal.localClientNum );
+		gui->SetStateString( va( "mp.pick.row%d.portrait", rowCount ), portrait != NULL ? portrait : "" );
+		++rowCount;
+	}
+	for ( int i = rowCount; i < PICK_RESULT_ROWS; ++i ) {
+		gui->SetStateString( va( "mp.pick.row%d.rank", i ), "" );
+		gui->SetStateString( va( "mp.pick.row%d.name", i ), "" );
+		gui->SetStateString( va( "mp.pick.row%d.score", i ), "" );
+		gui->SetStateString( va( "mp.pick.row%d.wins", i ), "" );
+		gui->SetStateString( va( "mp.pick.row%d.ping", i ), "" );
+		gui->SetStateInt( va( "mp.pick.row%d.team", i ), 0 );
+		gui->SetStateBool( va( "mp.pick.row%d.self", i ), false );
+		gui->SetStateString( va( "mp.pick.row%d.portrait", i ), "" );
+	}
+	gui->SetStateInt( "mp.pick.row_count", rowCount );
+}
 
 /*
 ================
@@ -4663,6 +4867,15 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04272" ) );
 #endif
 			break;
+		case VOTE_RANDOMMAP:
+			ServerStartVote( clientNum, voteIndex, "" );
+#if _HH_LOCALIZE_VOTESTRINGS
+			strPtr[0] = "#str_122720";
+			ClientStartVote( clientNum, VOTESTR_JUSTONE, 1, strPtr );
+#else
+			ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_122720" ) );
+#endif
+			break;
 		case VOTE_TIMELIMIT: {
 			if ( !ParseVoteIntegerRange( value, (int)si_timeLimit.GetMinValue(), (int)si_timeLimit.GetMaxValue(), vote_timeLimit ) ) {
 				//HUMANHEAD PCF rww 05/17/06
@@ -4900,6 +5113,7 @@ void idMultiplayerGame::DisconnectClient( int clientNum ) {
 	if ( !gameLocal.isClient && vote != VOTE_NONE && !VoteKickTargetCurrent() ) {
 		AbortActiveVote();
 	}
+	gameLocal.mpMapHost.ServerClientDisconnected( clientNum );
 	ResetVoiceState( clientNum );
 
 	if (gameLocal.gameType == GAME_TDM) { //HUMANHEAD rww
@@ -5603,6 +5817,7 @@ void idMultiplayerGame::ServerWriteInitialReliableMessages( int clientNum ) {
 		outMsg.WriteLong( warmupEndTime );
 		networkSystem->ServerSendReliableMessage( clientNum, outMsg );
 	}
+	gameLocal.mpMapHost.ServerClientInitialSync( clientNum );
 }
 
 /*
