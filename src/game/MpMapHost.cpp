@@ -1208,7 +1208,18 @@ void mpMapHost::PublishRetainedEscapeState( idUserInterface *gui ) const {
 	gui->SetStateString( "mp.cur.timelimit_text", curTL > 0 ? va( "Current: %d min", curTL ) : "Current: Unlimited" );
 	gui->SetStateString( "mp.cur.fraglimit_text", curFL > 0 ? va( "Current: %d frags", curFL ) : "Current: Unlimited" );
 	const char *curMode = si.GetString( "si_gameType", "deathmatch" );
-	gui->SetStateString( "mp.cur.gametype", !idStr::Icmp( curMode, "Team DM" ) ? "Current: Team DM" : "Current: Deathmatch" );
+	const int curModeId = !idStr::Icmp( curMode, "Team DM" ) ? 2 : 1;
+	int nextMode = 0;
+	if ( nextInfo != NULL && idStr::FindText( nextInfo, "Team DM", false ) >= 0 ) {
+		nextMode = 2;
+	} else if ( nextInfo != NULL && idStr::FindText( nextInfo, "Deathmatch", false ) >= 0 ) {
+		nextMode = 1;
+	} else if ( rot != MP_ROTATION_LEGACY ) {
+		nextMode = curModeId;
+	}
+	gui->SetStateInt( "mp.rot.next_mode", nextMode );
+	gui->SetStateInt( "mp.cur.mode", curModeId );
+	gui->SetStateString( "mp.cur.gametype", curModeId == 2 ? "Current: Team DM" : "Current: Deathmatch" );
 }
 
 /*
@@ -1245,17 +1256,25 @@ void mpMapHost::PublishRetainedMapPickState( idUserInterface *gui ) const {
 
 	gui->SetStateInt( "mp.pick.count", count );
 	gui->SetStateInt( "mp.pick.mine", clientPickChoice );
+	const int curModeId = !idStr::Icmp( si.GetString( "si_gameType", "deathmatch" ), "Team DM" ) ? 2 : 1;
 
 	for ( int i = 0; i < MP_MAPDB_PICK_CANDIDATES; ++i ) {
 		if ( i < count ) {
 			const idStr &path = paths[ i ];
 			const idStr display = ResolveDisplayName( path.c_str() );
 			const char *meta = ( i < metas.Num() ) ? metas[ i ].c_str() : "";
+			int pickMode = curModeId;
+			if ( idStr::FindText( meta, "Team DM", false ) >= 0 ) {
+				pickMode = 2;
+			} else if ( idStr::FindText( meta, "Deathmatch", false ) >= 0 ) {
+				pickMode = 1;
+			}
 			char shot[ MAX_STRING_CHARS ];
 			fileSystem->FindMapScreenshot( path.c_str(), shot, sizeof( shot ) );
 			gui->SetStateString( va( "mp.pick%d.path", i ), path.c_str() );
 			gui->SetStateString( va( "mp.pick%d.name", i ), display.c_str() );
 			gui->SetStateString( va( "mp.pick%d.meta", i ), meta );
+			gui->SetStateInt( va( "mp.pick%d.mode", i ), pickMode );
 			gui->SetStateString( va( "mp.pick%d.shot", i ), shot );
 			gui->SetStateString( va( "mp.pick%d.key", i ), va( "%d", i + 1 ) );
 			gui->SetStateInt( va( "mp.pick%d.votes", i ), voteNums[ i ] );
@@ -1266,6 +1285,7 @@ void mpMapHost::PublishRetainedMapPickState( idUserInterface *gui ) const {
 			gui->SetStateString( va( "mp.pick%d.path", i ), "" );
 			gui->SetStateString( va( "mp.pick%d.name", i ), "" );
 			gui->SetStateString( va( "mp.pick%d.meta", i ), "" );
+			gui->SetStateInt( va( "mp.pick%d.mode", i ), 0 );
 			gui->SetStateString( va( "mp.pick%d.shot", i ), "" );
 			gui->SetStateString( va( "mp.pick%d.key", i ), "" );
 			gui->SetStateInt( va( "mp.pick%d.votes", i ), 0 );

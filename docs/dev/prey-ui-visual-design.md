@@ -2672,7 +2672,8 @@ the 570x370 u tab page as Options' do.
     and `+ Add to Cycle` flush with `Create` (`120x28 u`) at the bottom. The
     `236 u` right column groups match settings with Prey graphical controls
     separated by `prey_hook_hairline` dividers: `Server Type` (`Internet |
-    LAN`) and `Game Type` (`Deathmatch | Team DM`) as 1-click Prey Radio
+    LAN`) and `Game Type` (`Deathmatch | Team DM`, carrying the high-clarity DM
+    Frag Skull and Red-vs-Blue TDM clash emblems) as 1-click Prey Radio
     Segment bars (`ControlRole::Slider` discrete tracks), side-by-side compact
     `Team Damage` and `Team Balance` (`g_balanceTDM`) slide-switch chips
     (drawn at 0.40 without shadow bleed-through and taking no input outside
@@ -2685,12 +2686,13 @@ the 570x370 u tab page as Options' do.
     beside `Preset`, and three compact toggle chips (`Arena Vote`, `Map
     Queue`, `Player Bounds`). Below them sit split lists on exact row
     multiples: `Available Arenas` (`13 × 15 u`) on the left and `Cycle
-    Playlist` (`10 × 16 u`, dimming disabled steps to 0.45) on the right,
+    Playlist` (`10 × 16 u`, displaying DM/TDM mode icons on steps with mode
+    overrides and dimming disabled steps to 0.45) on the right,
     above a flush icon step toolbar (`↑`, `↓`, `Rules`, `Duplicate`, `Remove`)
     and a bottom cycle toolbar (`Shuffle`, `Save`, `Delete Preset`, `Clear`)
     separated by a wide gap from `Create`. `Rules` opens the *Step Rules*
     modal (`cycleStepModal`) with plated rows: a 3-way `Game Type` segmented
-    bar (`Inherit | DM | Team DM`), sliders for `Frag Limit` (`Inherit` at 0),
+    bar (`Inherit | DM | Team DM`, with DM/TDM mode icons), sliders for `Frag Limit` (`Inherit` at 0),
     `Time Limit` (`Inherit` at 0, `m` suffix), `Min Players` and `Max Players`
     (`Any` at 0), and a `Step Enabled` slide switch. `Save` opens *Save Map
     Cycle* (`cycleSaveModal`) with a bordered cycle-name field and commits any
@@ -2739,26 +2741,28 @@ the 570x370 u tab page as Options' do.
   inside the chamber beside the modernized capsule scroll bar:
   - *Table (`ui_browserView 0`).* Compact sortable multi-column list fitting
     ten exact 16 u rows inside the chamber, with curved-arch column headings,
-    translucent steel dividers, crisp vector favorite-star, lock and dedicated
-    icons, occupancy-colored player counts (`join.row{i}.occ`), and color-coded
-    4-bar ascending ping quality meters (`join.row{i}.quality` via bound vector
-    symbols `mp_qmeter_0..4`).
+    translucent steel dividers, crisp vector favorite-star, lock, dedicated and
+    DM/TDM game-mode icons (`join.row{i}.mode`), occupancy-colored player counts
+    (`join.row{i}.occ`), and color-coded 4-bar ascending ping quality meters
+    (`join.row{i}.quality` via bound vector symbols `mp_qmeter_0..4`).
   - *Compound (`ui_browserView 1`).* Three sculpted full-width organic Prey
     curved-hull dossiers (`529x50 u`, `prey_row_hull_d` with curved top-left
     selection glow arc and slanted steel divider rib) under a curved **Capsule
     Sort Rail** (`★`, `🔒`, `Server`, `Players`, `Ping`, `Type`, `Map`). Each
     banner pairs a Bezier-masked left arena levelshot viewport (`92x40 u`,
     `join.row{i}.shot`), inline status crests, bold server title, curved
-    `prey_hook_hairline`, icon-led arena/mode/IP telemetry (`join.row{i}.address`),
-    4-bar ping quality + numeric latency, and a live capsule occupancy gauge
-    (`join.row{i}.fill`, color-coded portal-blue/amber/coral by occupancy tier).
+    `prey_hook_hairline`, icon-led arena/DM-or-TDM mode/IP telemetry
+    (`join.row{i}.address`), 4-bar ping quality + numeric latency, and a live
+    capsule occupancy gauge (`join.row{i}.fill`, color-coded
+    portal-blue/amber/coral by occupancy tier).
   - *Tiled (`ui_browserView 2`).* A 3-column by 2-row grid of six sculpted
     organic Prey arena cards (`172x76 u`) under the Capsule Sort Rail. Each
     card masks its full-bleed map levelshot inside `prey_row_hull_d` with a
-    triple riveted steel bezel, top-left frosted capsule mode crest, top-right
-    frosted circular status badges, dark translucent portal-glass lower scrim,
-    bold server title, arena name, occupancy-colored players, 4-bar ping meter,
-    and a glowing bottom occupancy rail.
+    triple riveted steel bezel, top-left frosted capsule mode crest carrying the
+    DM/TDM mode icon beside the mode name, top-right frosted circular status
+    badges, dark translucent portal-glass lower scrim, bold server title, arena
+    name, occupancy-colored players, 4-bar ping meter, and a glowing bottom
+    occupancy rail.
   - While scanning (`join.scanning`), a 20-segment capsule Prey progress rule
     sweeps along the curved header seam (`join.progress`). While empty, the
     scan's notice stands in the chamber, offering a 1-click `Reset Filters`
@@ -2774,16 +2778,17 @@ the 570x370 u tab page as Options' do.
   - *Selected Server.* Three sub-tabs (`Summary`, `Details`, `Players`) above a
     bottom action rail with `Favorite`/`Unfavorite` (star toggle), `Spectate`
     (`joinSpectate`) and `Join Game`. *Summary* shows the map inside the curved
-    `prey_arena_viewport` thumbnail beside icon-led `Arena`, `Game Type` and
-    `Players` readouts; *Details* pairs crisp micro-icons with Title Case
-    `IP Address`, `Arena`, `Game Type`, `Password`, `Dedicated` and `Players`
+    `prey_arena_viewport` thumbnail beside icon-led `Arena`, `Game Type` (using
+    the dynamic DM/TDM mode icon from `join.sel.mode`) and `Players` readouts;
+    *Details* pairs crisp micro-icons (including the dynamic DM/TDM mode icon)
+    with Title Case `IP Address`, `Arena`, `Game Type`, `Password` and `Players`
     telemetry; *Players* renders the 2-column roster inside a curved organic
     `prey_steel_panel` with a center hairline divider, synchronized 15 u
     scrolling past eight players and a sculpted capsule `Players N/M` badge.
   - *Filters.* Replaces dropdown menus with 1-click graphical controls that
     update the browser live (`idSessionLocal::UpdateRetainedJoinGame`): 3-way
-    segmented bars for `Game Type` (`Any | DM | Team DM`) and `Password`
-    (`Any | Locked | Open`), a 4-way segmented bar for `Players` (`Any | Not
+    segmented bars for `Game Type` (`Any | DM | Team DM`, with DM/TDM icons) and
+    `Password` (`Any | Locked | Open`), a 4-way segmented bar for `Players` (`Any | Not
     Full | Not Empty | Active`, unlocking `gui_filter_players = 2` for Hide
     Empty alongside Hide Full and Hide Both), and a `Show Idle` slide switch
     (`gui_filter_idle`). Below sits a curved organic steel-glass `Search
@@ -2864,11 +2869,16 @@ a vote is in progress.
 - **Player.** The chosen model and its portraits on two side tabs, the
   weapon switch, the team (Red or Blue, in team games) and the name.
 - **Vote.** The vote in progress with Yes and No, or that it is registered,
-  and when it expires; or that none is in progress.
+  and when it expires; or that none is in progress. Below it sits the Next Arena
+  card showing the upcoming arena preview, DM/TDM mode icon (`mp.rot.next_mode`)
+  beside its rules summary, and the map queue.
 - **Call Vote.** Eight side tabs: Restart Now, Time Limit, Frag Limit, Game
-  Type, Kick Player, Change Map (the map list beside the chosen map's
-  picture), Next Match and Spectators. Each page's Call Vote is lit while the
-  server allows that vote and none is in progress.
+  Type (two sculpted Prey steel-glass mode cards showcasing large 36 u DM Frag
+  Skull and Red-vs-Blue TDM clash emblems over a frosted current-mode badge pill
+  driven by `mp.cur.mode`), Kick Player, Change Map (the map list beside the
+  chosen map's picture), Next Match (with the upcoming arena preview and DM/TDM
+  mode icon) and Spectators. Each page's Call Vote is lit while the server
+  allows that vote and none is in progress.
 
 Prey's game module keeps its stock menu and draws it itself, so the session
 answers for the game: it copies what the game sets on the stock menu onto the
@@ -3607,6 +3617,27 @@ carries their summaries.
   (`def/consoles.def:497,534`), which are not in the archives.
 
 ## Appendix D. Change record
+
+### Version 1.39, 21 December 2026
+
+- Section 12.5, High-Clarity DM & TDM Game-Mode Icons: designed matched Prey
+  steel-glass vector icons on a 14×14 grid (`dm`: sculpted Prey Frag Skull with
+  vertical steel-white gradient, dark recess cutouts and dark outer keyline;
+  `tdm`: symmetrical Red vs. Blue armored combatants with parallel inner bevels
+  parted by a luminous steel diagonal clash slash, distinct from the monochrome
+  `users` icon), with shared size-matched document symbols (`mp_ic_dm*`,
+  `mp_ic_tdm*`, `mp_ic_mode*`) and flex-centered icon+label segments in
+  `mp_segmented_row`.
+- Published integer mode icon state across `PublishRetainedJoinGame`
+  (`join.row{i}.mode`, `join.sel.mode`), `PublishRetainedCreateCycle`
+  (`create.cycle{i}.mode`), `mpMapHost::PublishRetainedEscapeState`
+  (`mp.rot.next_mode`, `mp.cur.mode`), and `mpMapHost::PublishRetainedMapPickState`
+  (`mp.pick{i}.mode`), integrating the DM and TDM icons across MultiPrey Create
+  Server (`Game Type`, Map Cycle playlist rows, Step Rules modal), Find Servers
+  (Table, Compound, Tiled, Selected Summary, Selected Details, Filters),
+  `mp_escape.rui` (Vote Next Arena, sculpted Call Vote → Game Type mode cards,
+  Call Vote → Next Match), and `mp_mappick.rui` (Match Standings header and the
+  3 end-of-match Arena Pick cards).
 
 ### Version 1.38, 21 December 2026
 

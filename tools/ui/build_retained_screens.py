@@ -4429,12 +4429,100 @@ def _mp_icon_paths(kind: str, w: float, h: float, tint: list[float]) -> list[dic
             svg("stem", "M10.4 3.4V10.6", scale=sc, stroke=st_thin),
             svg("tip", "M8.6 8.8L10.4 10.8L12.2 8.8", scale=sc, stroke=st_thin),
         ]
+    if kind == "dm":
+        # High-clarity sculpted Prey Frag Skull (Deathmatch / Free-for-All):
+        # broad cranium, fierce angled recess eye sockets, triangular nasal cut,
+        # twin jaw grooves, and dark keyline so it pops on both dark glass and
+        # lit steel-blue segmented thumbs down to 8.5 u.
+        alpha = tint[3] if len(tint) > 3 else 1.0
+        muted = alpha < 0.85
+        scale_a = min(1.0, alpha / 0.70) if muted else alpha
+        c_top = rgb("#C6DAEE", round(0.78 * scale_a, 3)) if muted else rgb("#F4FAFF", round(0.99 * scale_a, 3))
+        c_bot = rgb("#8EAAC8", round(0.74 * scale_a, 3)) if muted else rgb("#B2CEE8", round(0.98 * scale_a, 3))
+        kl_a = round((0.50 if muted else 0.78) * scale_a, 3)
+        rc_a = round((0.86 if muted else 0.96) * scale_a, 3)
+        st_kl = stroke(solid([0.02, 0.035, 0.06, kl_a]), max(1.0, 1.15 * min(sx, sy) * U), minimum=1, join="round", cap="round")
+        st_tooth = stroke(solid([0.02, 0.035, 0.06, rc_a]), max(1.0, 0.98 * min(sx, sy) * U), minimum=1, join="round", cap="round")
+        skull_fill = linear([0, 0], [0, h * U], [(0.0, c_top), (1.0, c_bot)])
+        skull_d = (
+            "M7.0 1.2C10.3 1.2 12.1 3.1 12.1 5.7C12.1 7.2 11.4 8.3 10.2 9.0"
+            "L9.8 11.8C9.7 12.4 9.2 12.7 8.5 12.7H5.5C4.8 12.7 4.3 12.4 4.2 11.8"
+            "L3.8 9.0C2.6 8.3 1.9 7.2 1.9 5.7C1.9 3.1 3.7 1.2 7.0 1.2Z"
+        )
+        eye_l = "M3.2 5.4C3.3 4.4 4.4 4.3 5.7 5.1C6.2 5.4 6.2 6.4 5.6 7.0C4.8 7.5 3.1 6.9 3.2 5.4Z"
+        eye_r = "M10.8 5.4C10.7 4.4 9.6 4.3 8.3 5.1C7.8 5.4 7.8 6.4 8.4 7.0C9.2 7.5 10.9 6.9 10.8 5.4Z"
+        nose = "M7.0 7.1L7.85 9.1H6.15Z"
+        rc_fill = solid([0.02, 0.035, 0.06, rc_a])
+        return [
+            svg("kl", skull_d, scale=sc, stroke=st_kl),
+            svg("skull", skull_d, scale=sc, fill=skull_fill),
+            svg("el", eye_l, scale=sc, fill=rc_fill),
+            svg("er", eye_r, scale=sc, fill=rc_fill),
+            svg("nose", nose, scale=sc, fill=rc_fill),
+            svg("t1", "M5.9 10.6V12.8", scale=sc, stroke=st_tooth),
+            svg("t2", "M8.1 10.6V12.8", scale=sc, stroke=st_tooth),
+        ]
+    if kind == "tdm":
+        # High-clarity Red vs. Blue Team DM emblem: symmetrical rival armored
+        # silhouettes with parallel inner bevels parted by a crisp luminous
+        # diagonal clash slash, unmistakable from the monochrome `users` icon.
+        alpha = tint[3] if len(tint) > 3 else 1.0
+        muted = alpha < 0.85
+        scale_a = min(1.0, alpha / 0.70) if muted else alpha
+        r_top = rgb("#DF808C", round(0.76 * scale_a, 3)) if muted else rgb("#FF7686", round(0.99 * scale_a, 3))
+        r_bot = rgb("#A8525E", round(0.72 * scale_a, 3)) if muted else rgb("#C8384A", round(0.98 * scale_a, 3))
+        b_top = rgb("#82B8E8", round(0.76 * scale_a, 3)) if muted else rgb("#7CC8FF", round(0.99 * scale_a, 3))
+        b_bot = rgb("#4F7EC4", round(0.72 * scale_a, 3)) if muted else rgb("#3274E8", round(0.98 * scale_a, 3))
+        s_col = rgb("#C8DCF0", round(0.74 * scale_a, 3)) if muted else rgb("#F4FAFF", round(0.98 * scale_a, 3))
+        kl_a = round((0.48 if muted else 0.78) * scale_a, 3)
+        st_kl = stroke(solid([0.02, 0.035, 0.06, kl_a]), max(1.0, 1.05 * min(sx, sy) * U), minimum=1, join="round", cap="round")
+        st_skl = stroke(solid([0.02, 0.035, 0.06, kl_a]), max(1.0, 1.85 * min(sx, sy) * U), minimum=1, join="round", cap="round")
+        st_slash = stroke(solid(s_col), max(1.0, 1.0 * min(sx, sy) * U), minimum=1, join="round", cap="round")
+        red_fill = linear([0, 0], [0, h * U], [(0.0, r_top), (1.0, r_bot)])
+        blue_fill = linear([0, 0], [0, h * U], [(0.0, b_top), (1.0, b_bot)])
+        head_l = ellipse_d(3.8, 3.85, 1.82, 1.82)
+        body_l = "M0.85 12.2C0.85 8.7 1.9 6.45 3.9 6.45C4.8 6.45 5.45 6.75 5.7 7.35L5.0 12.2Z"
+        head_r = ellipse_d(10.35, 3.85, 1.82, 1.82)
+        body_r = "M13.05 12.2C13.05 8.7 12.05 6.45 10.1 6.45C9.2 6.45 8.5 6.75 8.25 7.35L7.55 12.2Z"
+        slash = "M7.75 1.55L6.25 12.45"
+        return [
+            svg("hl-kl", head_l, scale=sc, stroke=st_kl),
+            svg("bl-kl", body_l, scale=sc, stroke=st_kl),
+            svg("hr-kl", head_r, scale=sc, stroke=st_kl),
+            svg("br-kl", body_r, scale=sc, stroke=st_kl),
+            svg("sl-kl", slash, scale=sc, stroke=st_skl),
+            svg("hl", head_l, scale=sc, fill=red_fill),
+            svg("bl", body_l, scale=sc, fill=red_fill),
+            svg("hr", head_r, scale=sc, fill=blue_fill),
+            svg("br", body_r, scale=sc, fill=blue_fill),
+            svg("sl", slash, scale=sc, stroke=st_slash),
+        ]
     return []
 
 
 def mp_icon(ident: str, kind: str, box, tint: list[float] | None = None, **more) -> dict:
     x, y, w, h = box
     return vector(ident, {**absolute(x, y, w, h), **PASSIVE, **more}, _mp_icon_paths(kind, w, h, tint or TEXT_BUTTON))
+
+
+def _register_mode_symbols(doc: Document, sizes=(("_sm", 9.0), ("", 10.0), ("_md", 11.0))) -> None:
+    """Register shared DM / TDM (and generic rules fallback) vector symbols at
+    exact box sizes so rows, cards, badges, and inspectors reuse them cleanly."""
+    for suffix, sz in sizes:
+        doc.symbols[f"mp_ic_dm{suffix}"] = _mp_icon_paths("dm", sz, sz, TEXT_HOVER)
+        doc.symbols[f"mp_ic_tdm{suffix}"] = _mp_icon_paths("tdm", sz, sz, TEXT_HOVER)
+        doc.symbols[f"mp_ic_mode{suffix}"] = _mp_icon_paths("rules", sz, sz, rgb("#9AB4D2", 0.88))
+
+
+def _mode_symbol_expr(state: str, suffix: str = "", fallback: str | None = None) -> dict:
+    """Bound symbol expression selecting mp_ic_dm / mp_ic_tdm from an integer
+    mode state (1 = Deathmatch, 2 = Team DM, else fallback)."""
+    m = {"state": state}
+    fb = fallback if fallback is not None else f"mp_ic_mode{suffix}"
+    return {"op": "select", "args": [
+        {"op": "==", "args": [m, 2]}, f"mp_ic_tdm{suffix}",
+        {"op": "select", "args": [{"op": "==", "args": [m, 1]}, f"mp_ic_dm{suffix}", fb]},
+    ]}
 
 
 def mp_icon_button(doc: Document, ident: str, key: str, box, icon_kind: str, *, event: str,
@@ -4597,8 +4685,8 @@ def mp_toggle_row(doc: Document, ident: str, box, label_key: str, cvar: str, *, 
 def mp_segmented_row(doc: Document, ident: str, box, label_key: str | None, cvar: str,
                      options: list[tuple[str, int]], *, track_rect=None, label_rect=None,
                      scale: float = 0.24, label_scale: float = 0.28, enabled=None,
-                     tooltip: str | None = None, icons: list[str] | None = None,
-                     check_enabled: bool = True) -> dict:
+                     tooltip: str | None = None, icons: list[str | None] | None = None,
+                     icon_size: float = 8.5, check_enabled: bool = True) -> dict:
     """A 1-click Prey Radio Segment bar backed by a discrete integer slider
     (extent = N * seg_w, thumb = seg_w): every pixel of segment k selects value
     low + k directly on click/drag, Left/Right steps cleanly, and the slider
@@ -4631,24 +4719,49 @@ def mp_segmented_row(doc: Document, ident: str, box, label_key: str | None, cvar
     for idx, (opt_key, opt_val) in enumerate(options):
         sx = round(idx * seg_w, 2)
         chosen = {"op": "==", "args": [{"state": state}, opt_val]}
-        if icons and idx < len(icons):
-            ic_sz = 8.5
-            ic_x = sx + 6.0
-            ic_y = (th - ic_sz) / 2.0
-            track_children.append(shown_when(doc, mp_icon(f"{ident}-ic{idx}-on", icons[idx], (ic_x, ic_y, ic_sz, ic_sz), TEXT_HOVER), chosen))
-            track_children.append(shown_when(doc, mp_icon(f"{ident}-ic{idx}-off", icons[idx], (ic_x, ic_y, ic_sz, ic_sz), TAB_TEXT),
-                                             {"op": "!", "args": [chosen]}))
-            opt_nodes = label(f"{ident}-opt{idx}", opt_key, (sx + 15.0, 0, seg_w - 17.0, th), BODY, scale, TAB_TEXT,
-                              align="center", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS)
+        if icons and idx < len(icons) and icons[idx]:
+            ic_sz = icon_size
+            ic_gap = 3.2 if ic_sz >= 9.5 else 2.5
+            em = EM * scale
+            cap_lift = -CAP_LINE[BODY] * em
+            ic_box = (0, 0, ic_sz, ic_sz)
+            ic_holder = group(f"{ident}-ic{idx}", {"position": keyword("relative"), "width": ul(ic_sz), "height": ul(ic_sz),
+                                                   "flex-shrink": number(0), **PASSIVE}, [
+                shown_when(doc, mp_icon(f"{ident}-ic{idx}-on", icons[idx], ic_box, TEXT_HOVER), chosen),
+                shown_when(doc, mp_icon(f"{ident}-ic{idx}-off", icons[idx], ic_box, TAB_TEXT), {"op": "!", "args": [chosen]}),
+            ])
+            ic_spacer = group(f"{ident}-ics{idx}", {"position": keyword("relative"), "width": ul(ic_sz), "height": ul(ic_sz),
+                                                    "flex-shrink": number(0), **PASSIVE})
+            base_txt = {
+                "position": keyword("relative"), "display": keyword("block"), "flex-shrink": number(0),
+                "height": ul(th), "margin-top": ul(cap_lift),
+                "font-family": font(BODY), "font-size": length(em * U * FONT_FIT), "line-height": ul(th),
+                "white-space": keyword("nowrap"), **PASSIVE,
+            }
+            sh_txt = {"id": f"{ident}-opt{idx}-shadow", "type": "text",
+                      "properties": {"text": text(opt_key), **base_txt, "color": colour(SHADOW)}}
+            fg_txt = {"id": f"{ident}-opt{idx}", "type": "text",
+                      "properties": {"text": text(opt_key), **base_txt, "color": colour(TAB_TEXT)}}
+            flex_props = {"display": keyword("flex"), "flex-direction": keyword("row"),
+                          "align-items": keyword("center"), "justify-content": keyword("center"),
+                          "column-gap": ul(ic_gap), "overflow": keyword("hidden"), **PASSIVE}
+            sh_row = group(f"{ident}-seg{idx}-sh", {**absolute(sx + 3.0, 1.0, seg_w - 4.0, th), **flex_props}, [ic_spacer, sh_txt])
+            fg_row = group(f"{ident}-seg{idx}", {**absolute(sx + 2.0, 0.0, seg_w - 4.0, th), **flex_props}, [ic_holder, fg_txt])
+            doc.bind(fg_txt["id"], "color", [{"op": "select", "args": [chosen, bright, dim]}
+                                             for bright, dim in zip(TEXT_HOVER, TAB_TEXT)])
+            if row_enabled is not None:
+                sh_txt["properties"]["opacity"] = number(1)
+                doc.bind(sh_txt["id"], "opacity", {"op": "select", "args": [row_enabled, 1, 0]})
+            track_children += [sh_row, fg_row]
         else:
             opt_nodes = label(f"{ident}-opt{idx}", opt_key, (sx + 2.0, 0, seg_w - 4.0, th), BODY, scale, TAB_TEXT,
                               align="center", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS)
-        doc.bind(opt_nodes[-1]["id"], "color", [{"op": "select", "args": [chosen, bright, dim]}
-                                                for bright, dim in zip(TEXT_HOVER, TAB_TEXT)])
-        if row_enabled is not None:
-            opt_nodes[0]["properties"]["opacity"] = number(1)
-            doc.bind(opt_nodes[0]["id"], "opacity", {"op": "select", "args": [row_enabled, 1, 0]})
-        track_children += opt_nodes
+            doc.bind(opt_nodes[-1]["id"], "color", [{"op": "select", "args": [chosen, bright, dim]}
+                                                    for bright, dim in zip(TEXT_HOVER, TAB_TEXT)])
+            if row_enabled is not None:
+                opt_nodes[0]["properties"]["opacity"] = number(1)
+                doc.bind(opt_nodes[0]["id"], "opacity", {"op": "select", "args": [row_enabled, 1, 0]})
+            track_children += opt_nodes
     track_children.append(box_fill(f"{ident}-thot", (0, 0, tw, th), [0, 0, 0, 0], border=rgb("#FFFFFF", 0.78), opacity=number(0)))
     track_node = group(f"{ident}-track", absolute(tx, ty, tw, th), track_children)
     # Hidden value text required by SliderSpec (readout lives directly on the segments).
@@ -5183,7 +5296,7 @@ def model_pager(doc: Document, box, pages: int, state: str) -> list[dict]:
 
 
 def mp_list_row(doc: Document, ident: str, width: float, height: float, cells: list[tuple], selected, event: str,
-                shown) -> dict:
+                shown, *, extra: list[dict] | None = None) -> dict:
     """A modernized row of a MultiPrey list: hairline separator, subtle hover
     wash, luminous selected steel-blue band with 2 u leading rail, and focus rim."""
     rule, hot, sel_vec, rim = _list_row_chrome(ident, width, height)
@@ -5196,6 +5309,8 @@ def mp_list_row(doc: Document, ident: str, width: float, height: float, cells: l
                                 overflow=keyword("hidden"), **ELLIPSIS), state)
         nodes += made
         names.append(made[-1]["id"])
+    if extra:
+        nodes += extra
 
     def lit(tint: list[float], hot_on: float, rim_on: float) -> list:
         return [(name, "color", colour(tint)) for name in names] + [
@@ -5232,7 +5347,8 @@ def mp_cycle_modals(doc: Document) -> list[dict]:
     step_gt_node = mp_segmented_row(
         doc, "cycle_step_gametype", (26, 64, rw, 24), "#str_20149", "create.step.gametype",
         [("#str_122773", 0), ("#str_122777", 1), ("#str_122778", 2)],
-        track_rect=(120, 3, 222, 18), label_rect=(10, 0, 104, 24), scale=0.24, label_scale=0.27, check_enabled=False,
+        track_rect=(120, 3, 222, 18), label_rect=(10, 0, 104, 24), scale=0.24, label_scale=0.27,
+        icons=[None, "dm", "tdm"], icon_size=10.5, check_enabled=False,
     )
     step_fl_node = mp_slider_row(
         doc, "cycle_step_fraglimit", (26, 91, rw, 24), "#str_20153", "create.step.fraglimit", 0, 100,
@@ -5440,12 +5556,12 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
     normal += [
         mp_segmented_row(doc, "create_lan", (rx, cy, rw, 24), "#str_20147", "create.lan",
                          [("#str_20180", 0), ("#str_20181", 1)],
-                         track_rect=(90, 3, 136, 18), label_rect=(8, 0, 78, 24), scale=0.25, label_scale=0.28,
+                         track_rect=(82, 3, 146, 18), label_rect=(8, 0, 70, 24), scale=0.24, label_scale=0.28,
                          tooltip="#str_122812"),
         mp_segmented_row(doc, "create_gametype", (rx, cy + 27, rw, 24), "#str_20149", "create.gametype",
                          [("#str_107679", 0), ("#str_122778", 1)],
-                         track_rect=(90, 3, 136, 18), label_rect=(8, 0, 78, 24), scale=0.24, label_scale=0.28,
-                         tooltip="#str_122813"),
+                         track_rect=(82, 3, 146, 18), label_rect=(8, 0, 70, 24), scale=0.23, label_scale=0.28,
+                         icons=["dm", "tdm"], icon_size=10.5, tooltip="#str_122813"),
         mp_toggle_row(doc, "create_teamdamage", (rx, cy + 54, 115, 22), "#str_20151", "create.teamdamage",
                       scale=0.24, compact=True, tooltip="#str_122814"),
         mp_toggle_row(doc, "create_autobalance", (rx + 121, cy + 54, 115, 22), "#str_122311", "create.autobalance",
@@ -5528,18 +5644,22 @@ def mp_create_page(doc: Document) -> tuple[list[dict], str]:
         doc.state[f"create.cycle{index}.num"] = {"type": "string", "initial": ""}
         doc.state[f"create.cycle{index}.name"] = {"type": "string", "initial": ""}
         doc.state[f"create.cycle{index}.meta"] = {"type": "string", "initial": ""}
+        doc.state[f"create.cycle{index}.mode"] = {"type": "number", "initial": 0}
         doc.state[f"create.cycle{index}.disabled"] = {"type": "boolean", "initial": False}
         doc.events[f"cycleStep{index}Pick"] = [
             {"op": "action", "action": tick},
             {"op": "setState", "values": {"create.cycle.pick": index}},
             {"op": "action", "action": "createCycleSelect"},
         ]
+        step_ic = vector(f"cstep-{index}-mode", {**absolute(136.0, 3.0, 10.0, 10.0), "symbol": keyword("mp_ic_dm"), **PASSIVE})
+        doc.bind(step_ic["id"], "symbol", _mode_symbol_expr(f"create.cycle{index}.mode", fallback="mp_ic_dm"))
+        step_ic_shown = shown_when(doc, step_ic, {"op": ">", "args": [{"state": f"create.cycle{index}.mode"}, 0]})
         srow = mp_list_row(doc, f"cstep-{index}", 240, 16, [
             ("num", f"create.cycle{index}.num", 3, 20, "left"),
-            ("name", f"create.cycle{index}.name", 24, 118, "left"),
-            ("meta", f"create.cycle{index}.meta", 143, 94, "right")],
+            ("name", f"create.cycle{index}.name", 24, 109, "left"),
+            ("meta", f"create.cycle{index}.meta", 148, 89, "right")],
             {"op": "==", "args": [index, {"state": "create.cycle.selected"}]}, f"cycleStep{index}Pick",
-            {"op": "<", "args": [index, {"state": "create.cycle.count"}]})
+            {"op": "<", "args": [index, {"state": "create.cycle.count"}]}, extra=[step_ic_shown])
         # Dim disabled cycle steps visually so skipped steps read at a glance.
         srow["properties"]["opacity"] = number(1)
         doc.bind(f"cstep-{index}", "opacity", {"op": "select", "args": [{"state": f"create.cycle{index}.disabled"}, 0.45, 1]})
@@ -5694,7 +5814,7 @@ MP_FIND_COLUMNS = (   # header rect (relative to book), key, sort verb, row cell
     ((51, 8, 194, 20), "#str_20172", "joinSortName", ("name", 39, 176, "left")),
     ((245, 8, 56, 20), "#str_20173", "joinSortPlayers", ("players", 234, 52, "left")),
     ((301, 8, 58, 20), "#str_20174", "joinSortPing", ("ping", 310, 32, "left")),
-    ((359, 8, 86, 20), "#str_20175", "joinSortGameType", ("type", 348, 82, "left")),
+    ((359, 8, 86, 20), "#str_20175", "joinSortGameType", ("type", 361, 69, "left")),
     ((445, 8, 108, 20), "#str_20176", "joinSortMap", ("map", 434, 94, "left")),
 )
 MP_FIND_SORTS = (6, 7, 1, 2, 0, 3, 4)        # serverSort_t enum values for MP_FIND_COLUMNS
@@ -5959,7 +6079,7 @@ def _register_find_symbols(doc: Document) -> None:
         svg("rim", tile_out, stroke=stroke(solid(RAIL), 1.45 * U, minimum=1, join="round")),
     ]
     doc.symbols["mp_tile_mode_bg"] = [
-        svg("pill", capsule_d(0.4, 0.4, 65.2, 12.2), fill=solid([0.016, 0.028, 0.052, 0.80]),
+        svg("pill", capsule_d(0.4, 0.4, 75.2, 12.7), fill=solid([0.016, 0.028, 0.052, 0.80]),
             stroke=stroke(solid(rgb("#8CA8C8", 0.68)), 0.75 * U, minimum=1, join="round")),
     ]
     doc.symbols["mp_tile_badge_bg"] = [
@@ -6084,6 +6204,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
                 *[f"sel.player{index}" for index in range(2 * MP_PLAYER_ROWS)]):
         doc.state[f"join.{key}"] = {"type": "string", "initial": ""}
     doc.state["join.sel.rows"] = {"type": "number", "initial": 4}
+    doc.state["join.sel.mode"] = {"type": "number", "initial": 0}
     doc.state.setdefault("ui.numberDraftsPending", {"type": "boolean", "initial": False})
     _register_find_symbols(doc)
     tick, click = doc.session("soundTick"), doc.session("soundClick")
@@ -6231,6 +6352,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         doc.state[f"{rk}.quality"] = {"type": "number", "initial": 0}
         doc.state[f"{rk}.fill"] = {"type": "number", "initial": 0}
         doc.state[f"{rk}.occ"] = {"type": "number", "initial": 0}
+        doc.state[f"{rk}.mode"] = {"type": "number", "initial": 0}
         at = {"op": "+", "args": [{"state": "join.first"}, index]}
         selected = {"op": "==", "args": [at, {"state": "join.selected"}]}
         visible = {"op": "<", "args": [at, {"state": "join.count"}]}
@@ -6258,6 +6380,8 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             tbl_cells += made
         tbl_qm = vector(f"{ident}-t-qm", {**absolute(290.0, 2.5, 16.0, 11.0), "symbol": keyword("mp_qmeter_0"), **PASSIVE})
         doc.bind(tbl_qm["id"], "symbol", q_expr)
+        tbl_mode = vector(f"{ident}-t-mode", {**absolute(348.5, 3.0, 10.0, 10.0), "symbol": keyword("mp_ic_mode"), **PASSIVE})
+        doc.bind(tbl_mode["id"], "symbol", _mode_symbol_expr(f"{rk}.mode"))
         tbl_layer = shown_when(doc, group(f"{ident}-tbl", {**absolute(0, 0, 532.0, MP_SERVER_ROW_H), **PASSIVE}, [
             vector(f"{ident}-tbl-div", {**absolute(0, 0, 532.0, MP_SERVER_ROW_H), **PASSIVE}, symbol="mp_tbl_div"),
             vector(f"{ident}-tbl-hot", {**absolute(0, 0, 532.0, MP_SERVER_ROW_H), "opacity": number(0), **PASSIVE}, symbol="mp_tbl_hot"),
@@ -6267,6 +6391,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             shown_when(doc, vector(f"{ident}-t-lock", {**absolute(22.5, 3.2, 9.5, 9.5), **PASSIVE}, symbol="mp_ic_lock"), {"state": f"{rk}.lock"}),
             shown_when(doc, vector(f"{ident}-t-ded", {**absolute(218.0, 3.5, 9.0, 9.0), **PASSIVE}, symbol="mp_ic_ded"), {"state": f"{rk}.ded"}),
             tbl_qm,
+            tbl_mode,
             *tbl_cells,
         ]), is_table)
 
@@ -6311,6 +6436,8 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             cmp_cap_clip,
             vector(f"{ident}-c-cap-ticks", {**absolute(0, 0, 130.0, 8.0), **PASSIVE}, symbol="mp_cmp_cap_ticks"),
         ])
+        cmp_mode_ic = vector(f"{ident}-c-ic-type", {**absolute(207.5, 31.0, 10.0, 10.0), "symbol": keyword("mp_ic_mode"), **PASSIVE})
+        doc.bind(cmp_mode_ic["id"], "symbol", _mode_symbol_expr(f"{rk}.mode"))
         cmp_layer = shown_when(doc, group(f"{ident}-cmp", {**absolute(0, 0, MP_CMP_W, MP_CMP_H), **PASSIVE}, [
             vector(f"{ident}-cmp-bg", {**absolute(0, 0, MP_CMP_W, MP_CMP_H), **PASSIVE}, symbol="mp_cmp_bg"),
             vector(f"{ident}-cmp-hot", {**absolute(0, 0, MP_CMP_W, MP_CMP_H), "opacity": number(0), **PASSIVE}, symbol="mp_cmp_hot"),
@@ -6322,8 +6449,8 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             vector(f"{ident}-c-ic-map", {**absolute(106.0, 32.0, 8.5, 8.5), **PASSIVE}, symbol="mp_ic_map"),
             *bound(doc, label(f"{ident}-c-map", PLACEHOLDER, (117.0, 29.0, 88.0, 14.0), BODY, 0.23, rgb("#D2E2F6", 0.94),
                               align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), f"{rk}.map"),
-            vector(f"{ident}-c-ic-type", {**absolute(208.0, 32.0, 8.5, 8.5), **PASSIVE}, symbol="mp_ic_rules"),
-            *bound(doc, label(f"{ident}-c-type", PLACEHOLDER, (219.0, 29.0, 68.0, 14.0), BODY, 0.22, rgb("#A8C0DC", 0.92),
+            cmp_mode_ic,
+            *bound(doc, label(f"{ident}-c-type", PLACEHOLDER, (220.0, 29.0, 67.0, 14.0), BODY, 0.22, rgb("#A8C0DC", 0.92),
                               align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), f"{rk}.type"),
             vector(f"{ident}-c-ic-ip", {**absolute(290.0, 32.2, 8.0, 8.0), **PASSIVE}, symbol="mp_ic_globe"),
             *bound(doc, label(f"{ident}-c-ip", PLACEHOLDER, (300.0, 29.0, 74.0, 14.0), BODY, 0.20, rgb("#88A2C2", 0.84),
@@ -6367,13 +6494,16 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
             vector(f"{ident}-k-cap-well", {**absolute(0, 0, 145.0, 2.8), **PASSIVE}, symbol="mp_tile_cap_well"),
             tile_cap_clip,
         ])
+        tile_mode_ic = vector(f"{ident}-k-mode-ic", {**absolute(3.5, 2.25, 9.0, 9.0), "symbol": keyword("mp_ic_mode_sm"), **PASSIVE})
+        doc.bind(tile_mode_ic["id"], "symbol", _mode_symbol_expr(f"{rk}.mode", "_sm"))
         tile_masked = group(f"{ident}-k-clip", {**absolute(0, 0, MP_TILE_W, MP_TILE_H), **PASSIVE}, [
             tile_shot,
             vector(f"{ident}-k-scrim", {**absolute(0, 0, MP_TILE_W, MP_TILE_H), **PASSIVE}, symbol="mp_tile_scrim"),
-            group(f"{ident}-k-mode", {**absolute(11.0, 5.5, 66.0, 13.0), **PASSIVE}, [
-                vector(f"{ident}-k-mode-bg", {**absolute(0, 0, 66.0, 13.0), **PASSIVE}, symbol="mp_tile_mode_bg"),
-                *bound(doc, label(f"{ident}-k-mode-txt", PLACEHOLDER, (5.0, 0, 56.0, 13.0), BODY, 0.19, rgb("#D8EAFF", 0.96),
-                                  align="center", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), f"{rk}.type"),
+            group(f"{ident}-k-mode", {**absolute(11.0, 5.2, 76.0, 13.5), **PASSIVE}, [
+                vector(f"{ident}-k-mode-bg", {**absolute(0, 0, 76.0, 13.5), **PASSIVE}, symbol="mp_tile_mode_bg"),
+                tile_mode_ic,
+                *bound(doc, label(f"{ident}-k-mode-txt", PLACEHOLDER, (14.5, 0, 56.5, 13.5), BODY, 0.19, rgb("#D8EAFF", 0.96),
+                                  align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS), f"{rk}.type"),
             ]),
             tile_badge_pod,
             *bound(doc, label(f"{ident}-k-name", PLACEHOLDER, (10.0, 38.5, 152.0, 15.0), BODY, 0.25, TEXT_HOVER,
@@ -6525,12 +6655,14 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         prey_steel_panel("find-none-panel", (0, 0, 126, 92), lobe=10.0, sweep=6.5, fill_alpha=0.58, rivets=False),
         *label("find-none-text", "#str_20184", (8, 12, 110, 68), BODY, 0.28, TEXT_LABEL, align="center", wrap=True, shadow=True),
     ]), {"op": "!", "args": [chosen_server]})
+    sum_mode_ic = vector("find-sum-ic-type", {**absolute(ox + 142.5, oy + 63.0, 11.0, 11.0), "symbol": keyword("mp_ic_mode_md"), **PASSIVE})
+    doc.bind(sum_mode_ic["id"], "symbol", _mode_symbol_expr("join.sel.mode", "_md"))
     summary_meta = shown_when(doc, group("find-sum-meta", {**FULL, **PASSIVE}, [
         *info("find-sel-name", "join.sel.name", (142, 10, 174, 22), 0.30, TEXT_HOVER),
         prey_hook_hairline("find-sum-sep", (ox + 142, oy + 34, 170, 5), tint=rgb("#9AB1CA", 0.45), ring_r=1.3),
         mp_icon("find-sum-ic-map", "map", (ox + 143, oy + 44.5, 10, 10), rgb("#9AB4D2", 0.88)),
         *info("find-sel-map", "join.sel.map", (157, 41, 158, 17), 0.26),
-        mp_icon("find-sum-ic-type", "rules", (ox + 143, oy + 63.5, 10, 10), rgb("#9AB4D2", 0.88)),
+        sum_mode_ic,
         *info("find-sel-type", "join.sel.type", (157, 60, 158, 17), 0.26),
         mp_icon("find-sum-ic-plr", "users", (ox + 143, oy + 82.5, 10, 10), rgb("#9AB4D2", 0.88)),
         *info("find-sel-players", "join.sel.players", (157, 79, 158, 17), 0.26),
@@ -6545,11 +6677,16 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
     for at, (icon_k, key, state) in enumerate((
             ("globe", "#str_122862", "join.sel.address"),
             ("map", "#str_122861", "join.sel.map"),
-            ("rules", "#str_20149", "join.sel.type"),
+            ("mode", "#str_20149", "join.sel.type"),
             ("lock", "#str_122863", "join.sel.password"),
             ("users", "#str_20173", "join.sel.players"))):
         ry = oy + 33 + 14.5 * at
-        details.append(mp_icon(f"find-det{at}-ic", icon_k, (ox + 11, ry + 2.5, 9.5, 9.5), rgb("#9AB4D2", 0.82)))
+        if icon_k == "mode":
+            det_mode_ic = vector(f"find-det{at}-ic", {**absolute(ox + 10.5, ry + 2.0, 10.0, 10.0), "symbol": keyword("mp_ic_mode"), **PASSIVE})
+            doc.bind(det_mode_ic["id"], "symbol", _mode_symbol_expr("join.sel.mode"))
+            details.append(det_mode_ic)
+        else:
+            details.append(mp_icon(f"find-det{at}-ic", icon_k, (ox + 11, ry + 2.5, 9.5, 9.5), rgb("#9AB4D2", 0.82)))
         details += label(f"find-det{at}-title", key, (ox + 24, ry, 86, 14), BODY, 0.24, TEXT_LABEL, align="left", centre=True, shadow=True)
         details += info(f"find-det{at}", state, (112, ry - oy, 202, 14), 0.24)
     details += [spectate_button("find_spec1", (ox, oy)), join_button("find_join1", (ox, oy))]
@@ -6604,7 +6741,7 @@ def mp_find_page(doc: Document) -> tuple[list[dict], str]:
         mp_segmented_row(doc, "opt_gui_filter_gametype", (fx, fy + 8, 308, 22), "#str_20149", "gui_filter_gameType",
                          [("#str_122774", 0), ("#str_122777", 1), ("#str_122778", 2)],
                          track_rect=(84, 2.5, 213, 17), label_rect=(8, 0, 72, 22), scale=0.22, label_scale=0.25,
-                         tooltip="#str_122876", check_enabled=False),
+                         icons=[None, "dm", "tdm"], icon_size=10.0, tooltip="#str_122876", check_enabled=False),
         mp_segmented_row(doc, "opt_gui_filter_password", (fx, fy + 33, 308, 22), "#str_122863", "gui_filter_password",
                          [("#str_122774", 0), ("#str_122851", 1), ("#str_122803", 2)],
                          track_rect=(84, 2.5, 213, 17), label_rect=(8, 0, 72, 22), scale=0.22, label_scale=0.25,
@@ -6690,6 +6827,7 @@ def multiprey_document() -> dict:
     pages. The page opens on Find Servers, as the stock page does, which
     asks for a new list of servers; choosing Find Servers again asks again."""
     doc = Document("openpr06.multiplayer")
+    _register_mode_symbols(doc)
     for name in ("from_create", "from_join", "from_demos", "from_setup"):    # the session clears these on arrival
         doc.state[name] = {"type": "boolean", "initial": False}
     doc.state["tab.top"] = {"type": "number", "initial": MP_FIND_TAB}
@@ -6798,13 +6936,14 @@ for _name, _kind in (("gametype", "number"), ("kick", "number")):
 
 def card_document() -> dict:
     doc = Document("openpr06.mpmenu")
+    _register_mode_symbols(doc, sizes=(("", 10.0), ("_md", 11.0)))
     for name in ("mp.protocol", "mp.revision"):
         doc.state[name] = {"type": "number", "initial": 0}
     doc.state["mp.cover_allowed"] = {"type": "boolean", "initial": False}
     for name in ("readyon", "teamon", "team", "activevote", "registeredvote", "callvote", "si_spectators", "mp.chat.count",
                  "mp.map.count", "mp.kick.count", "mp.chat.mode", "card.tab", "card.vote", "card.models",
                  "mp.vote.yes", "mp.vote.no", "mp.vote.voters", "mp.vote.yes_frac", "mp.vote.no_frac",
-                 "mp.rot.queue_count", "mp.cur.timelimit", "mp.cur.fraglimit"):
+                 "mp.rot.queue_count", "mp.rot.next_mode", "mp.cur.mode", "mp.cur.timelimit", "mp.cur.fraglimit"):
         doc.state[name] = {"type": "number", "initial": 0}
     for name in ("mp.rot.queue_open", "mp.rot.has_my_queue", "mp.keys.vote_yes_bound", "mp.keys.vote_no_bound"):
         doc.state[name] = {"type": "boolean", "initial": False}
@@ -6970,6 +7109,37 @@ def card_document() -> dict:
     next_vp = prey_arena_viewport(doc, "vote-next-vp", book((18, 122, 132, 88)), "mp.rot.next_shot",
                                   lobe=11.0, sweep=7.0, rivets=False)
     has_queue = {"op": ">", "args": [{"state": "mp.rot.queue_count"}, 0]}
+    rot_mode_ic = vector("vote-rot-mode", {"position": keyword("relative"), "display": keyword("none"),
+                                           "width": ul(10.0), "height": ul(10.0), "flex-shrink": number(0),
+                                           "symbol": keyword("mp_ic_dm"), **PASSIVE})
+    doc.bind(rot_mode_ic["id"], "symbol", _mode_symbol_expr("mp.rot.next_mode", fallback="mp_ic_dm"))
+    doc.bind(rot_mode_ic["id"], "display", {"op": "select", "args": [{"op": ">", "args": [{"state": "mp.rot.next_mode"}, 0]}, "block", "none"]})
+    rot_info_txt = {"id": "vote-rot-info", "type": "text", "properties": {
+        "position": keyword("relative"), "flex-grow": number(1), "flex-shrink": number(1), "min-width": ul(20),
+        "height": ul(16), "margin-top": ul(-CAP_LINE[BODY] * EM * 0.24), "text": text(PLACEHOLDER),
+        "font-family": font(BODY), "font-size": length(EM * 0.24 * U * FONT_FIT), "line-height": ul(16),
+        "color": colour(rgb("#9BC2EC")), "white-space": keyword("nowrap"), "overflow": keyword("hidden"), **ELLIPSIS, **PASSIVE,
+    }}
+    next_info_expr = {
+        "op": "select",
+        "args": [
+            {"op": "!=", "args": [{"state": "mp.rot.next_info"}, ""]},
+            {"state": "mp.rot.next_info"},
+            {"op": "select", "args": [
+                {"op": "==", "args": [{"state": "mp.rot.next_mode"}, 2]},
+                "#str_122778",
+                {"op": "select", "args": [
+                    {"op": "==", "args": [{"state": "mp.rot.next_mode"}, 1]},
+                    "#str_107679",
+                    "",
+                ]},
+            ]},
+        ],
+    }
+    doc.bind(rot_info_txt["id"], "text", next_info_expr)
+    rot_info_row = group("vote-rot-info-row", {**absolute(*book((160, 161, 314, 16))), "display": keyword("flex"),
+                                               "flex-direction": keyword("row"), "align-items": keyword("center"),
+                                               "column-gap": ul(4.0), **PASSIVE}, [rot_mode_ic, rot_info_txt])
     rot_panel = [
         prey_steel_panel("vote-rot-panel", book((10, 114, 480, 106)), lobe=14.0, sweep=9.0, fill_alpha=0.58),
         next_vp,
@@ -6978,8 +7148,7 @@ def card_document() -> dict:
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.badge"),
         *bound(doc, label("vote-rot-name", PLACEHOLDER, book((160, 138, 314, 22)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
                           overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
-        *bound(doc, label("vote-rot-info", PLACEHOLDER, book((160, 161, 314, 16)), BODY, 0.24, rgb("#9BC2EC"), align="left", shadow=True,
-                          overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
+        rot_info_row,
         prey_hook_hairline("vote-rot-div", book((160, 178, 312, 6))),
         *label("vote-q-lbl", "#str_122756", book((160, 189, 76, 18)), BODY, 0.24, TEXT_LABEL, align="left", shadow=True),
         shown_when(doc, group("vote-q-empty", {**absolute(*book((238, 189, 144, 18))), **PASSIVE},
@@ -7031,14 +7200,28 @@ def card_document() -> dict:
             nshot_vp = prey_arena_viewport(doc, "call7-shot-vp", page_at((20, 22, 176, 122)), "mp.rot.next_shot",
                                            lobe=13.0, sweep=8.0, rivets=True)
             random_ok = {"op": "&&", "args": [{"op": "!=", "args": [{"state": "vote8"}, 0]}, {"op": "!", "args": [active]}]}
+            call7_mode_ic = vector("call7-next-mode", {"position": keyword("relative"), "display": keyword("none"),
+                                                       "width": ul(10.0), "height": ul(10.0), "flex-shrink": number(0),
+                                                       "symbol": keyword("mp_ic_dm"), **PASSIVE})
+            doc.bind(call7_mode_ic["id"], "symbol", _mode_symbol_expr("mp.rot.next_mode", fallback="mp_ic_dm"))
+            doc.bind(call7_mode_ic["id"], "display", {"op": "select", "args": [{"op": ">", "args": [{"state": "mp.rot.next_mode"}, 0]}, "block", "none"]})
+            call7_info_txt = {"id": "call7-next-info", "type": "text", "properties": {
+                "position": keyword("relative"), "flex-grow": number(1), "flex-shrink": number(1), "min-width": ul(20),
+                "height": ul(18), "margin-top": ul(-CAP_LINE[BODY] * EM * 0.25), "text": text(PLACEHOLDER),
+                "font-family": font(BODY), "font-size": length(EM * 0.25 * U * FONT_FIT), "line-height": ul(18),
+                "color": colour(rgb("#9BC2EC")), "white-space": keyword("nowrap"), "overflow": keyword("hidden"), **ELLIPSIS, **PASSIVE,
+            }}
+            doc.bind(call7_info_txt["id"], "text", next_info_expr)
+            call7_info_row = group("call7-next-info-row", {**absolute(*page_at((208, 78, 180, 18))), "display": keyword("flex"),
+                                                           "flex-direction": keyword("row"), "align-items": keyword("center"),
+                                                           "column-gap": ul(4.0), **PASSIVE}, [call7_mode_ic, call7_info_txt])
             content += [
                 nshot_vp,
                 *label("call7-next-lbl", "#str_122755", page_at((208, 24, 180, 18)), BODY, 0.25, rgb("#8EAAC9"), align="left", shadow=True),
                 *bound(doc, label("call7-next-name", PLACEHOLDER, page_at((208, 44, 180, 24)), BODY, 0.34, TEXT_HOVER, align="left", shadow=True,
                                   overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_name"),
                 prey_hook_hairline("call7-next-div", page_at((208, 69, 176, 6))),
-                *bound(doc, label("call7-next-info", PLACEHOLDER, page_at((208, 78, 180, 18)), BODY, 0.25, rgb("#9BC2EC"), align="left", shadow=True,
-                                  overflow=keyword("hidden"), **ELLIPSIS), "mp.rot.next_info"),
+                call7_info_row,
                 *bound(doc, label("call7-rot-badge", PLACEHOLDER, page_at((208, 100, 180, 36)), BODY, 0.23, rgb("#BFD1FF", 0.72), align="left",
                                   wrap=True, shadow=True), "mp.rot.badge"),
                 button(doc, "call7_random", "#str_122760", page_at((106, 188, 142, 26)),
@@ -7055,19 +7238,87 @@ def card_document() -> dict:
                 *bound(doc, label(f"call{index}-cur", PLACEHOLDER, page_at((224, 68, 160, 20)), BODY, 0.25, rgb("#8EAAC9"), align="left"),
                        cur_state),
             ]
-        elif index in (3, 4):
-            if index == 3:
-                row = mp_row((0, 0, 280, 20), "#str_20585", (0, 0, 110, 20), (120, 0, 150, 20), "mp.vote.gametype", choices="#str_20150",
-                             label_align="right", value_align="left", plain=True)
-                content += bound(doc, label("call3-cur", PLACEHOLDER, page_at((140, 100, 180, 18)), BODY, 0.25, rgb("#8EAAC9"), align="left"),
-                                 "mp.cur.gametype")
-            else:
-                row = mp_row((0, 0, 280, 20), "#str_20587", (0, 0, 110, 20), (120, 0, 150, 20), "mp.vote.kick", label_align="right",
-                             value_align="left", plain=True)
-                OPTION_VERBS["mp.vote.kick"]["entries"] = [({"state": f"mp.kick{slot}"}, slot) for slot in range(CARD_KICK)]
-                OPTION_VERBS["mp.vote.kick"]["count"] = {"state": "mp.kick.count"}
-                for slot in range(CARD_KICK):
-                    doc.state[f"mp.kick{slot}"] = {"type": "string", "initial": ""}
+        elif index == 3:
+            # Game Type: two sculpted Prey steel-glass mode cards showcasing large
+            # high-clarity DM & TDM emblems + live current-mode badge pill below.
+            doc.state["mp.vote.gametype"] = {"type": "number", "initial": 0}
+            content += label("call3-heading", "#str_20585", page_at((26, 10, 356, 18)), DISPLAY, 0.30, TEXT_NAV, align="left", shadow=True)
+            mw, mh = 170.0, 104.0
+            card_out = prey_row_hull_d(0.8, 0.8, mw - 1.6, mh - 1.6, lobe=12.0, sweep=7.5)
+            card_in = prey_row_hull_d(2.2, 2.2, mw - 4.4, mh - 4.4, lobe=10.5, sweep=6.7)
+            for m_idx, (cid, m_key, m_icon, other_cid) in enumerate((
+                    ("call3_dm", "#str_107679", "dm", "call3_tdm"),
+                    ("call3_tdm", "#str_122778", "tdm", "call3_dm"))):
+                mx = 26.0 + m_idx * (mw + 16.0)
+                chosen = {"op": "==", "args": [{"state": "mp.vote.gametype"}, m_idx]}
+                doc.events[f"{cid}Pick"] = [
+                    {"op": "action", "action": tick},
+                    {"op": "setState", "values": {"mp.vote.gametype": m_idx}},
+                ]
+                bg = vector(f"{cid}-bg", {**absolute(0, 0, mw, mh), **PASSIVE}, [
+                    svg("body", card_out, fill=linear([0, 0], [mw * U, 0], [
+                        (0.0, [0.068, 0.106, 0.160, 0.84]), (0.65, [0.026, 0.044, 0.072, 0.86]), (1.0, [0.014, 0.024, 0.044, 0.84]),
+                    ])),
+                    svg("sh", card_out, stroke=stroke(solid([0, 0, 0, 0.82]), 2.4 * U, minimum=2, join="round")),
+                    svg("st", card_out, stroke=stroke(solid(rgb("#5F748C", 0.92)), 1.5 * U, minimum=1, join="round")),
+                    svg("hi", card_out, stroke=stroke(solid(rgb("#A8C2DF", 0.78)), 0.75 * U, minimum=1, join="round")),
+                ])
+                sel_v = shown_when(doc, vector(f"{cid}-sel", {**absolute(0, 0, mw, mh), **PASSIVE}, [
+                    svg("wash", card_in, fill=linear([0, 0], [mw * U, 0], [
+                        (0.0, rgb("#88B8EA", 0.30)), (0.55, rgb("#6B95C4", 0.16)), (1.0, rgb("#5376A0", 0.06)),
+                    ])),
+                    svg("rim", card_out, stroke=stroke(solid(rgb("#E6F4FF", 0.98)), 1.55 * U, minimum=1, join="round")),
+                    svg("arc", "M2.0 34.0V13.0C2.0 6.4 6.6 2.0 13.5 2.0H36.0",
+                        stroke=stroke(solid(rgb("#ECF6FF", 0.98)), 2.0 * U, minimum=2, cap="round", join="round")),
+                ]), chosen)
+                hot_v = vector(f"{cid}-hot", {**absolute(0, 0, mw, mh), "opacity": number(0), **PASSIVE}, [
+                    svg("wash", card_in, fill=solid(rgb("#9AC2EC", 0.16))),
+                    svg("rim", card_out, stroke=stroke(solid(rgb("#CBE2FC", 0.90)), 1.3 * U, minimum=1, join="round")),
+                ])
+                rim_v = vector(f"{cid}-rim", {**absolute(0, 0, mw, mh), "opacity": number(0), **PASSIVE}, [
+                    svg("rim", card_out, stroke=stroke(solid(RAIL), 1.45 * U, minimum=1, join="round")),
+                ])
+                ic_box = ((mw - 36.0) / 2.0, 16.0, 36.0, 36.0)
+                ic_on = shown_when(doc, mp_icon(f"{cid}-ic-on", m_icon, ic_box, TEXT_HOVER), chosen)
+                ic_off = shown_when(doc, mp_icon(f"{cid}-ic-off", m_icon, ic_box, TAB_TEXT), {"op": "!", "args": [chosen]})
+                m_lbl = label(f"{cid}-lbl", m_key, (12.0, 68.0, mw - 24.0, 22.0), BODY, 0.34, TAB_TEXT,
+                              align="center", centre=True, shadow=True)
+                doc.bind(m_lbl[-1]["id"], "color", [{"op": "select", "args": [chosen, b, d]} for b, d in zip(TEXT_HOVER, TAB_TEXT)])
+                ids = doc.states(cid, {
+                    st_name: [(f"{cid}-hot", "opacity", number(h_on)), (f"{cid}-rim", "opacity", number(r_on))]
+                    for st_name, h_on, r_on in (("default", 0, 0), ("hover", 1, 0), ("focus", 0.85, 1), ("pressed", 1, 1), ("disabled", 0, 0))
+                }, enter=1, leave=1)
+                nav = {"left": other_cid, "right": other_cid, "down": "call3_go"}
+                content.append(group(cid, absolute(*page_at((mx, 34, mw, mh))), [
+                    bg, sel_v, hot_v, ic_on, ic_off,
+                    prey_hook_hairline(f"{cid}-div", (18.0, 59.0, mw - 36.0, 5.0), tint=rgb("#9AB1CA", 0.55), ring_r=1.5),
+                    *m_lbl, rim_v,
+                ], control=control(m_key, ids, event=f"{cid}Pick", navigation=nav)))
+            cur_mode_ic = vector("call3-cur-ic", {"position": keyword("relative"), "width": ul(11.0), "height": ul(11.0),
+                                                  "flex-shrink": number(0), "symbol": keyword("mp_ic_dm_md"), **PASSIVE})
+            doc.bind(cur_mode_ic["id"], "symbol", _mode_symbol_expr("mp.cur.mode", "_md", fallback="mp_ic_dm_md"))
+            cur_mode_txt = {"id": "call3-cur", "type": "text", "properties": {
+                "position": keyword("relative"), "height": ul(20), "margin-top": ul(-CAP_LINE[BODY] * EM * 0.25),
+                "text": text(PLACEHOLDER), "font-family": font(BODY), "font-size": length(EM * 0.25 * U * FONT_FIT),
+                "line-height": ul(20), "color": colour(rgb("#B8D2EE", 0.94)), "white-space": keyword("nowrap"), **PASSIVE,
+            }}
+            doc.bind(cur_mode_txt["id"], "text", {"state": "mp.cur.gametype"})
+            content.append(group("call3-cur-pill", {**absolute(*page_at((110, 150, 188, 22))), **PASSIVE}, [
+                vector("call3-cur-bg", {**absolute(0, 0, 188, 22), **PASSIVE}, [
+                    svg("pill", capsule_d(0.5, 0.5, 187.0, 21.0), fill=solid([0.016, 0.028, 0.052, 0.78]),
+                        stroke=stroke(solid(rgb("#7A94B2", 0.56)), 0.85 * U, minimum=1, join="round")),
+                ]),
+                group("call3-cur-row", {**absolute(6, 1, 176, 20), "display": keyword("flex"), "flex-direction": keyword("row"),
+                                        "align-items": keyword("center"), "justify-content": keyword("center"),
+                                        "column-gap": ul(5.0), **PASSIVE}, [cur_mode_ic, cur_mode_txt]),
+            ]))
+        elif index == 4:
+            row = mp_row((0, 0, 280, 20), "#str_20587", (0, 0, 110, 20), (120, 0, 150, 20), "mp.vote.kick", label_align="right",
+                         value_align="left", plain=True)
+            OPTION_VERBS["mp.vote.kick"]["entries"] = [({"state": f"mp.kick{slot}"}, slot) for slot in range(CARD_KICK)]
+            OPTION_VERBS["mp.vote.kick"]["count"] = {"state": "mp.kick.count"}
+            for slot in range(CARD_KICK):
+                doc.state[f"mp.kick{slot}"] = {"type": "string", "initial": ""}
             content.append(setting_row(doc, f"call{index}-choice", row, page_at((20, 70, 0, 0))[:2]))
         elif index == 5:
             content += label("call5-title", "#str_20590", page_at((18, 12, 144, 18)), BODY, 0.30, TEXT_LABEL, align="left", shadow=True)
@@ -7157,6 +7408,7 @@ def mappick_document() -> dict:
     frame, slanted lens title/foot bars, claw-ended riveted countdown gauge,
     section header standings, and asymmetric chamfered masked arena viewports."""
     doc = Document("openpr06.mappick")
+    _register_mode_symbols(doc, sizes=(("", 10.0), ("_md", 11.0)))
     doc.state["mp.pick.open"] = {"type": "boolean", "initial": False}
     doc.state["mp.pick.is_team"] = {"type": "boolean", "initial": False}
     for name in ("mp.pick.count", "mp.pick.seconds", "mp.pick.red_score", "mp.pick.blue_score", "mp.pick.row_count"):
@@ -7186,11 +7438,29 @@ def mappick_document() -> dict:
     # Compact Match Standings: authentic Prey slanted header_bar + open side-less dark well.
     sx, sy, sw = 32, 56, fw - 64
     well_x, well_y, well_w, well_h = sx + 6, sy + 21, sw - 12, 97
+    hdr_mode_ic = vector("mappick-hdr-mode", {"position": keyword("relative"), "width": ul(11.0), "height": ul(11.0),
+                                              "flex-shrink": number(0), "symbol": keyword("mp_ic_dm_md"), **PASSIVE})
+    doc.bind(hdr_mode_ic["id"], "symbol", {"op": "select", "args": [{"state": "mp.pick.is_team"}, "mp_ic_tdm_md", "mp_ic_dm_md"]})
+    hdr_ic_sp = group("mappick-hdr-mode-sp", {"position": keyword("relative"), "width": ul(11.0), "height": ul(11.0),
+                                              "flex-shrink": number(0), **PASSIVE})
+    hdr_txt_base = {
+        "position": keyword("relative"), "display": keyword("block"), "flex-shrink": number(0),
+        "height": ul(17), "margin-top": ul(-CAP_LINE[BODY] * EM * 0.24), "text": text(PLACEHOLDER),
+        "font-family": font(BODY), "font-size": length(EM * 0.24 * U * FONT_FIT), "line-height": ul(17),
+        "white-space": keyword("nowrap"), **PASSIVE,
+    }
+    hdr_map_sh = {"id": "mappick-map-mode-shadow", "type": "text", "properties": {**hdr_txt_base, "color": colour(SHADOW)}}
+    hdr_map_fg = {"id": "mappick-map-mode", "type": "text", "properties": {**hdr_txt_base, "color": colour(TEXT_NAV_HOVER)}}
+    doc.bind(hdr_map_sh["id"], "text", {"state": "mp.pick.map_name"})
+    doc.bind(hdr_map_fg["id"], "text", {"state": "mp.pick.map_name"})
+    hdr_flex = {"display": keyword("flex"), "flex-direction": keyword("row"),
+                "align-items": keyword("center"), "justify-content": keyword("center"),
+                "column-gap": ul(4.5), "overflow": keyword("hidden"), **PASSIVE}
     contents += [
         *header_bar("mappick-scores-hdr", (sx, sy, sw, 21), None),
         *label("mappick-col-player", "#str_122767", (sx + 48, sy + 2, 130, 17), BODY, 0.23, rgb("#9BC0E2"), align="left", shadow=True),
-        *bound(doc, label("mappick-map-mode", PLACEHOLDER, (sx + 186, sy + 2, 164, 17), BODY, 0.24, TEXT_NAV_HOVER, align="center",
-                          shadow=True, overflow=keyword("hidden"), **ELLIPSIS), "mp.pick.map_name"),
+        group("mappick-map-row-sh", {**absolute(sx + 179, sy + 3, 176, 17), **hdr_flex}, [hdr_ic_sp, hdr_map_sh]),
+        group("mappick-map-row", {**absolute(sx + 178, sy + 2, 176, 17), **hdr_flex}, [hdr_mode_ic, hdr_map_fg]),
         *label("mappick-col-frags", "#str_122768", (sx + 354, sy + 2, 58, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
         *label("mappick-col-wins", "#str_122769", (sx + 420, sy + 2, 54, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
         *label("mappick-col-ping", "#str_122770", (sx + 482, sy + 2, 52, 17), BODY, 0.23, rgb("#9BC0E2"), align="right", shadow=True),
@@ -7252,6 +7522,7 @@ def mappick_document() -> dict:
         doc.state[f"mp.pick{idx}.path"] = {"type": "string", "initial": ""}
         doc.state[f"mp.pick{idx}.name"] = {"type": "string", "initial": ""}
         doc.state[f"mp.pick{idx}.meta"] = {"type": "string", "initial": ""}
+        doc.state[f"mp.pick{idx}.mode"] = {"type": "number", "initial": 0}
         doc.state[f"mp.pick{idx}.shot"] = {"type": "string", "initial": ""}
         doc.state[f"mp.pick{idx}.key"] = {"type": "string", "initial": ""}
         doc.state[f"mp.pick{idx}.votes_text"] = {"type": "string", "initial": ""}
@@ -7340,14 +7611,22 @@ def mappick_document() -> dict:
             svg("focus-rim", card_frame_d, stroke=stroke(solid(TEXT_HOVER), 1.65 * U, minimum=2, join="round")),
         ])
 
-        meta_wide = shown_when(doc, group(f"{ident}-meta-w", {**absolute(12, 118, cw - 24, 18), **PASSIVE},
-                                          bound(doc, label(f"{ident}-meta", PLACEHOLDER, (0, 0, cw - 24, 18), BODY, 0.22, rgb("#A4C6EA"),
+        has_pick_mode = {"op": ">", "args": [{"state": f"mp.pick{idx}.mode"}, 0]}
+        pick_mode_ic = vector(f"{ident}-mode-ic", {**absolute(12, 121.5, 10.0, 10.0), "symbol": keyword("mp_ic_dm"), **PASSIVE})
+        doc.bind(pick_mode_ic["id"], "symbol", _mode_symbol_expr(f"mp.pick{idx}.mode", fallback="mp_ic_dm"))
+        pick_mode_shown = shown_when(doc, pick_mode_ic, has_pick_mode)
+        meta_text_expr = {"op": "select", "args": [
+            {"op": "!=", "args": [{"state": f"mp.pick{idx}.meta"}, ""]}, {"state": f"mp.pick{idx}.meta"},
+            {"op": "select", "args": [{"op": "==", "args": [{"state": f"mp.pick{idx}.mode"}, 2]}, "#str_122778", "#str_107679"]},
+        ]}
+        meta_wide = shown_when(doc, group(f"{ident}-meta-w", {**absolute(26, 118, cw - 38, 18), **PASSIVE},
+                                          bound(doc, label(f"{ident}-meta", PLACEHOLDER, (0, 0, cw - 38, 18), BODY, 0.22, rgb("#A4C6EA"),
                                                            align="left", shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
-                                                f"mp.pick{idx}.meta")), {"op": "!", "args": [mine]})
-        meta_narrow = shown_when(doc, group(f"{ident}-meta-n", {**absolute(12, 118, 96, 18), **PASSIVE},
-                                            bound(doc, label(f"{ident}-meta2", PLACEHOLDER, (0, 0, 96, 18), BODY, 0.22, rgb("#A4C6EA"),
+                                                meta_text_expr)), {"op": "!", "args": [mine]})
+        meta_narrow = shown_when(doc, group(f"{ident}-meta-n", {**absolute(26, 118, 82, 18), **PASSIVE},
+                                            bound(doc, label(f"{ident}-meta2", PLACEHOLDER, (0, 0, 82, 18), BODY, 0.22, rgb("#A4C6EA"),
                                                              align="left", shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
-                                                  f"mp.pick{idx}.meta")), mine)
+                                                  meta_text_expr)), mine)
 
         card_parts = [
             clipped_body,
@@ -7359,10 +7638,11 @@ def mappick_document() -> dict:
             # Vote tally seated cleanly inside the smooth top-right crest.
             *bound(doc, label(f"{ident}-votes", PLACEHOLDER, (cw - 82, 2, 70, 18), BODY, 0.22, TEXT_HOVER, align="center", centre=True, shadow=True),
                    f"mp.pick{idx}.votes_text"),
-            # Arena name, Prey bar.tga-inspired ringed hairline, and optional rule summary.
+            # Arena name, Prey bar.tga-inspired ringed hairline, mode emblem and rule summary.
             *bound(doc, label(f"{ident}-name", PLACEHOLDER, (12, 88, cw - 24, 22), BODY, 0.32, TEXT_HOVER, align="left", shadow=True,
                               overflow=keyword("hidden"), **ELLIPSIS), f"mp.pick{idx}.name"),
             prey_hook_hairline(f"{ident}-div", (12, 110, cw - 28, 5), tint=rgb("#9AB1CA", 0.65), ring_r=1.7),
+            pick_mode_shown,
             meta_wide,
             meta_narrow,
             voted_tag,

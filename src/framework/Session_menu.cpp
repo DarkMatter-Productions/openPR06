@@ -13210,14 +13210,20 @@ void idSessionLocal::PublishRetainedCreateCycle( idUserInterface *gui, bool resc
 		if ( step != NULL ) {
 			const idStr name = Session_MapDisplayName( step->map );
 			const idStr meta = Session_FormatCycleStepMeta( *step );
+			int stepMode = 0;
+			if ( step->gameType[0] != '\0' ) {
+				stepMode = !idStr::Icmp( step->gameType, "Team DM" ) ? 2 : 1;
+			}
 			gui->SetStateString( va( "create.cycle%d.num", i ), va( "%02d", i + 1 ) );
 			gui->SetStateString( va( "create.cycle%d.name", i ), name.c_str() );
 			gui->SetStateString( va( "create.cycle%d.meta", i ), meta.c_str() );
+			gui->SetStateInt( va( "create.cycle%d.mode", i ), stepMode );
 			gui->SetStateBool( va( "create.cycle%d.disabled", i ), !step->enabled );
 		} else {
 			gui->SetStateString( va( "create.cycle%d.num", i ), "" );
 			gui->SetStateString( va( "create.cycle%d.name", i ), "" );
 			gui->SetStateString( va( "create.cycle%d.meta", i ), "" );
+			gui->SetStateInt( va( "create.cycle%d.mode", i ), 0 );
 			gui->SetStateBool( va( "create.cycle%d.disabled", i ), false );
 		}
 	}
@@ -13777,6 +13783,22 @@ static int Session_NetworkQualityBars( int ping, float lossPercent ) {
 	}
 	return Max( 1, bars );
 }
+
+// Game-mode icon selector for retained menus: 1 = Deathmatch, 2 = Team DM, 0 = other/unknown.
+static int Session_RetainedGameModeIcon( const char *gameType ) {
+	if ( gameType == NULL || gameType[0] == '\0' ) {
+		return 0;
+	}
+	if ( !idStr::Icmp( gameType, "Team DM" ) || !idStr::Icmp( gameType, "TDM" ) ||
+		!idStr::Icmp( gameType, "Team Deathmatch" ) ) {
+		return 2;
+	}
+	if ( !idStr::Icmp( gameType, "deathmatch" ) || !idStr::Icmp( gameType, "DM" ) ||
+		!idStr::Icmp( gameType, "Deathmatch" ) ) {
+		return 1;
+	}
+	return 0;
+}
 #endif
 
 void idSessionLocal::PublishRetainedJoinGame( idUserInterface *gui ) {
@@ -13873,6 +13895,8 @@ void idSessionLocal::PublishRetainedJoinGame( idUserInterface *gui ) {
 		gui->SetStateInt( va( "join.row%d.quality", row ), server != NULL ? Session_NetworkQualityBars( Max( 0, server->ping ), 0.0f ) : 0 );
 		gui->SetStateString( va( "join.row%d.players", row ), players.c_str() );
 		gui->SetStateString( va( "join.row%d.type", row ), type.c_str() );
+		gui->SetStateInt( va( "join.row%d.mode", row ), server != NULL ?
+			Session_RetainedGameModeIcon( server->serverInfo.GetString( "si_gameType" ) ) : 0 );
 		gui->SetStateString( va( "join.row%d.map", row ), map.c_str() );
 	}
 	// The chosen server's levelshot, looked up again only when its map
@@ -13902,6 +13926,8 @@ void idSessionLocal::PublishRetainedJoinGame( idUserInterface *gui ) {
 		gui->SetStateString( "join.sel.map", info != NULL ? Session_RetainedPlayerText( info->GetString( "si_mapName" ), 64, 1 ).c_str() : "" );
 		gui->SetStateString( "join.sel.type", info != NULL ?
 			Session_RetainedPlayerText( idServerScan::MatchTypeName( *info ).c_str(), 64, 1 ).c_str() : "" );
+		gui->SetStateInt( "join.sel.mode", info != NULL ?
+			Session_RetainedGameModeIcon( info->GetString( "si_gameType" ) ) : 0 );
 		gui->SetStateString( "join.sel.players", server != NULL ? va( "%d/%d", idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, server->clients ),
 			idMath::ClampInt( 0, MAX_ASYNC_CLIENTS, info->GetInt( "si_maxPlayers" ) ) ) : "" );
 		gui->SetStateString( "join.sel.address", server != NULL ? Sys_NetAdrToString( server->adr ) : "" );
@@ -16576,14 +16602,18 @@ void idSessionLocal::UpdateRetainedMultiplayer() {
 		EndRetainedSummaryChat( false );
 	}
 	const idStr prevRotNext = guiRetainedMultiplayer->State().GetString( "mp.rot.next_path" );
+	const int prevRotNextMode = guiRetainedMultiplayer->State().GetInt( "mp.rot.next_mode" );
 	const idStr prevRotQueue = guiRetainedMultiplayer->State().GetString( "mp.rot.queue_text" );
 	const idStr prevRotBadge = guiRetainedMultiplayer->State().GetString( "mp.rot.badge" );
+	const int prevCurMode = guiRetainedMultiplayer->State().GetInt( "mp.cur.mode" );
 	const int prevVoteYes = guiRetainedMultiplayer->State().GetInt( "mp.vote.yes" );
 	const int prevVoteNo = guiRetainedMultiplayer->State().GetInt( "mp.vote.no" );
 	PreyGame_HandleMainMenuCommands( "retainedMultiplayerState", guiRetainedMultiplayer );
 	bool stateChanged = prevRotNext.Cmp( guiRetainedMultiplayer->State().GetString( "mp.rot.next_path" ) ) != 0 ||
+		prevRotNextMode != guiRetainedMultiplayer->State().GetInt( "mp.rot.next_mode" ) ||
 		prevRotQueue.Cmp( guiRetainedMultiplayer->State().GetString( "mp.rot.queue_text" ) ) != 0 ||
 		prevRotBadge.Cmp( guiRetainedMultiplayer->State().GetString( "mp.rot.badge" ) ) != 0 ||
+		prevCurMode != guiRetainedMultiplayer->State().GetInt( "mp.cur.mode" ) ||
 		prevVoteYes != guiRetainedMultiplayer->State().GetInt( "mp.vote.yes" ) ||
 		prevVoteNo != guiRetainedMultiplayer->State().GetInt( "mp.vote.no" );
 	if ( !retainedMultiplayerSummary && !retainedMultiplayerBuy && Session_IsGameMenu( guiActive ) &&
