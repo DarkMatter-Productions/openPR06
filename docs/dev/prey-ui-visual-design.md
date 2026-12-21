@@ -916,24 +916,28 @@ The HUD plays no sound for weapon switches or pickups; the player entity plays
 ### 10.6 Multiplayer HUD and scoreboard
 
 - The multiplayer HUD keeps the health, spirit, ammo and pickup groups and
-  adds a top-right standings box (110x64 u in deathmatch, 110x31 u in team
-  games; black 0.5 with a `#66738C` rim),
-  frag and timer icons with `#B3CCE6` counts (the box and the counts pinned
-  to the top-right corner under aspect expansion, `hud_mpmisc.guifragment`'s
-  `screenalignx right`, `screenaligny top`), a vote line, a game-state line,
-  the player's name under the figure and the aimed player's name above the
-  crosshair. Its weapon bar uses 60x50 u tiles without enlargement.
-- In deathmatch the standings box holds four lines and marks the player's
-  own with the scoreboard's bar tint (`#B3CCE6` at 0.2). openPR06 servers
-  take 32 players, so past the top four its last line is the player's own
-  (the followed player's while spectating), under the three leaders.
-  Human Head's place counter, written but commented out of the retail HUD
-  (`SelfRank`, `gui::self_rankstring`, "12/24" in `#B3CCE6` at 0.7, the body
-  face at 0.53), stands left of the frag icon at 490,66 (60x25 u, raised
-  from the stock 72 so the scoreboard's top edge clears it), pinned to the
-  top-right corner with the box; Team DM hides it.
-- Team colours: red `#FF0000`, blue `#3380CC`, deathmatch yellow `#FFCC1A`
-  for names; `#CC3333` and `#3333CC` in the standings.
+  adds a top-right curved Prey steel-glass standings card (`tools/ui/mp_hud_plates.py`,
+  `guis/assets/hud/mp/standings_*`, 152 u wide pinned to `480,8` with
+  `screenalignx right`, `screenaligny top`), a docked inverted-arch meta pod
+  3 u beneath it (`standings_meta`, 152x22 u) carrying the place counter
+  (`SelfRank`, DM only), fraglimit skull and count, and timelimit stopwatch and
+  clock, a top-centre curved button-arch vote banner (`VoteBanner`, 364x42 u at
+  `138,58`, with live tally bar, countdown and bound Yes/No key hints), a
+  dynamic-width 3-slice curved game-state banner (`GameStateLead/Mid/Trail` at
+  `y = 14`), the player's name under the figure and the aimed player's name
+  above the crosshair. Its weapon bar uses 60x50 u tiles without enlargement.
+- In deathmatch the standings card adapts its height to 1–4 active players
+  (`standings_dm_1..4`, 26/43/60/77 u tall, zero hollow empty rows), mounts
+  13x13 player portraits inside recessed curved steel sockets inside the card,
+  and marks the local player's row with the curved rollover sheen
+  (`standings_self`) and deathmatch yellow `#FFCC1A`. openPR06 servers take 32
+  players, so past the top four its last line is the player's own (the followed
+  player's while spectating), under the three leaders. In Team DM the 2-row
+  card (`standings_tdm`, 152x44 u) places curved team-colour pips beside the
+  Red and Blue labels, highlights the local player's team row, hides `SelfRank`
+  and centres the fraglimit and timelimit readouts inside the docked meta pod.
+- Team colours: red `#FF4545` / `#FF5757`, blue `#57A8FF` / `#61B2FF`,
+  deathmatch yellow `#FFCC1A` for names over dark steel glass.
 - The scoreboard is a 477x355 u slate panel (`#334D66` at 0.6, 1 u `#B3CCE6`
   border) at 75,90: Name (186 u), Frags, Wins and Ping (91 u each) over
   black 0.35 column wells. Deathmatch lists 8 rows on a 30 u pitch with
@@ -968,11 +972,16 @@ The HUD plays no sound for weapon switches or pickups; the player entity plays
     as tall as the pitch allows, up to 17 u.
 - Deaths are an icon feed at the top left by default (section 12.1,
   Obituary feed); the stock printed them as chat lines.
-- Chat shows ten lines (600x15 u from 0,220) at 0.25 with shadow, pinned to
-  the screen's left edge under aspect expansion as the health figure is
-  (`chat.gui`'s `History`, `screenalignx left`); the message
-  field is a tabbed panel (Global, Team) in `#4A5263` with a `#B3CCE6`
-  bordered field.
+- Chat shows up to ten lines (`chat.gui`'s `History`, `8,198`, 312 u text width
+  with ellipsis on a 16 u pitch, pinned with `screenalignx left`,
+  `screenaligny bottom` above Tommy's silhouette) at 0.25 with shadow; each
+  active line rests on a dynamic-width 3-slice curved Prey steel-glass ribbon
+  (`chat_lead`, `chat_mid`, `chat_trail`) that measures the line's text width,
+  fades smoothly out on its trailing edge, and fades in/out with line age. The
+  quick-chat prompt (`guis/menu/mp_chat.rui` under `ui_retained 1`, matching
+  `guis/mpmsgmode.gui` fallback) uses a curved Prey steel-glass panel (`Global`
+  and `Team` top tabs) with a curved inset input well and bottom 3-rivet
+  cluster.
 
 ### 10.7 Vehicles and weapon displays
 
@@ -1483,23 +1492,24 @@ vocabulary rather than replace it:
   lines at the HUD's top left instead of chat lines (`hud_graphicalObits 1`,
   the default; 0 restores the chat lines). The console and the in-game
   menu's chat history keep the text either way.
-  - *Construction.* Each line is built as the top-right standings box is
-    (section 10.6): a black 0.5 well in a 1 u `#66738C` rim, 15 u high and as
-    wide as its content, with 4 u of padding, names in the body face at 0.25
-    with the drop shadow, and the icon 12 u high in HUD ink (`#A0B2CA`). Lines
-    stack on a 14 u pitch, so neighbours share a rim and the feed reads as one
-    table, stepped where widths differ. A line naming the local player takes
-    the scoreboard's own-row bar (`#B3CCE6` at 0.2). Names are white, the local
-    player's deathmatch yellow; team games colour every name by team (`#FF0000`,
-    `#3380CC`). Names are cut at 100 u. No shear, accent or tint: the feed is
-    standings furniture, not new chrome.
+  - *Construction.* Each line uses Prey's curved `textbar`-inspired steel-glass
+    silhouette (matching the top-right standings card, section 10.6): a 3-slice
+    curved strip (`guis/assets/hud/mp/strip_lead`, `strip_mid`, `strip_trail`,
+    written by `tools/ui/mp_hud_plates.py`), 17 u high with 10 u curved end
+    caps, 9 u leading and 10 u trailing padding, names in the body face at 0.25
+    with drop shadow, and the icon 12 u high in bright HUD ink (`#AFC3DC`).
+    Lines stack on a 19 u pitch (2 u breathing room between curved strips). A
+    line naming the local player swaps to the brighter rollover steel-glass
+    strip (`strip_self_*`). Names are white, the local player's deathmatch
+    yellow (`#FFCC1A`); team games colour every name by team. Names are cut at
+    96 u.
   - *Life.* At most five lines, three seconds each; a sixth hurries the oldest
-    out over 200 ms. A line fades in over 200 ms and out over its last 320 ms,
-    and the lines below glide up into its place, as the pickup column slides.
-  - *Place.* Pinned to the top-left corner (`screenalignx left`). On a screen
-    16:9 or wider its top meets the standings box's at 21 u, the two mirroring
-    each other across the top; on a narrower one it starts at 66 u, under the
-    band the weapon bar takes while switching.
+    out over 200 ms. A line slides gently in (6 u) and fades in over 200 ms,
+    fades out over its last 320 ms, and the lines below glide up into its place.
+  - *Place.* Pinned to the top-left corner (`screenalignx left`, `screenaligny
+    top`). On a screen 16:9 or wider its top meets the standings card's at 8 u,
+    mirroring the top-right corner; on a narrower one it starts at 66 u, under
+    the band the weapon bar takes while switching.
   - *Icons.* openPR06's own silhouettes, not retail art: the eight weapons
     (wrench, spirit bow, Hunter rifle, crawler, auto cannon, acid sprayer,
     rocket launcher, leech gun) as solid side views on one 2:1 frame, muzzle

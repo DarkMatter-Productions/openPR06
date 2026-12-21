@@ -5,50 +5,90 @@ windowDef Desktop {
 	nocursor	1
 	noevents	1
 
+	// Spectating status pill tucked cleanly at top-right under the standings area.
 	windowDef Spectate0 {
-		text		"gui::spectatetext0"
-		rect		100, 115, 530, 25
-		backcolor	0, 0, 0, 0
-		forecolor	1, 1, 1, 0.8
-		textscale	0.35
-		textalign	2
-		
+		text			"gui::spectatetext0"
+		rect			340, 118, 292, 20
+		screenalignx	right
+		screenaligny	top
+		backcolor		0, 0, 0, 0
+		forecolor		0.86, 0.93, 1, 0.90
+		textscale		0.30
+		textalign		2
+		shadow			1
+		visible			"gui::spectate0_vis"
+
 		onTime 0 {
-			transition "forecolor" "1 1 1 0.8" "1 1 1 0.2" "800" ;
+			transition "forecolor" "0.86 0.93 1 0.92" "0.86 0.93 1 0.50" "800" ;
 		}
-		onTime 500 {
-			transition "forecolor" "1 1 1 0.2" "1 1 1 0.8" "100" ;
+		onTime 800 {
+			transition "forecolor" "0.86 0.93 1 0.50" "0.86 0.93 1 0.92" "400" ;
 		}
-		onTime 900 {
+		onTime 1200 {
 			resetTime "0" ;
 		}
 	}
 
 	windowDef Spectate1 {
-		text		"gui::spectatetext1"
-		rect		100, 120, 530, 25
-		backcolor	0, 0, 0, 0
-		forecolor	1, 1, 1, 0.8
-		textscale	0.35
-		textalign	2
-		
-		onTime 0 {
-			transition "forecolor" "1 1 1 0.8" "1 1 1 0.2" "800" ;
-		}
-		onTime 500 {
-			transition "forecolor" "1 1 1 0.2" "1 1 1 0.8" "100" ;
-		}
-		onTime 900 {
-			resetTime "0" ;
-		}
+		text			"gui::spectatetext1"
+		rect			340, 136, 292, 20
+		screenalignx	right
+		screenaligny	top
+		backcolor		0, 0, 0, 0
+		forecolor		0.76, 0.86, 0.98, 0.85
+		textscale		0.27
+		textalign		2
+		shadow			1
+		visible			"gui::spectate1_vis"
 	}
 
-	windowDef VoteWin {
-		rect		10, 235, 640, 30
-		text		"gui::vote"
-		forecolor	1, 1, 1, 0.8
-		textscale	0.33
-		shadow		1
-		textalign	0
+	// Curved Prey active vote banner matching hud_mpmisc.guifragment.
+	windowDef VoteBanner {
+		rect			138, 58, 364, 42
+		screenaligny	top
+		noclip			1
+		background		"guis/assets/hud/mp/banner_vote"
+		matcolor		1, 1, 1, 1
+		visible			"gui::vote_active"
+
+		windowDef VoteWin {
+			rect		22, 3, 286, 17
+			text		"gui::vote"
+			forecolor	1, 1, 1, 0.96
+			textscale	0.26
+			textalign	0
+			textaligny	-1
+			shadow		1
+			nowrap		1
+			ellipsis	1
+		}
+
+		windowDef VoteTime {
+			rect		308, 3, 34, 17
+			text		"gui::vote_time_str"
+			forecolor	0.74, 0.85, 0.98, 0.95
+			textscale	0.25
+			textalign	2
+			textaligny	-1
+			shadow		1
+			nowrap		1
+		}
+
+		windowDef VoteYesFill {
+			rect		23, 22.2, 318 * "gui::vote_yes_frac", 2.6
+			backcolor	0.56, 0.74, 0.98, 0.94
+			visible		( "gui::vote_yes_frac" > 0 )
+		}
+
+		windowDef VoteHint {
+			rect		22, 26, 320, 14
+			text		"gui::vote_hint"
+			forecolor	0.75, 0.85, 0.97, 0.92
+			textscale	0.21
+			textalign	1
+			textaligny	-1
+			shadow		1
+			nowrap		1
+		}
 	}
 }

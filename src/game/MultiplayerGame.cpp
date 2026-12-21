@@ -2832,6 +2832,10 @@ const char* idMultiplayerGame::HandleGuiCommands( const char *_menuCommand ) {
 	return "continue";
 }
 
+static void PopulateVoteHudState( idUserInterface *gui, idMultiplayerGame::vote_flags_t vote,
+		const idStr &voteString, int yesVotes, int noVotes, int voteEligibleCount,
+		int voteTimeOut, bool voted );
+
 /*
 ================
 idMultiplayerGame::Draw
@@ -2966,11 +2970,9 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			}
 			spectateGui->SetStateString( "spectatetext0", spectatetext[0].c_str() );
 			spectateGui->SetStateString( "spectatetext1", spectatetext[1].c_str() );
-			if ( vote != VOTE_NONE ) {
-				spectateGui->SetStateString( "vote", va( common->GetLanguageDict()->GetString( "#str_00627" ), voteString.c_str(), yesVotes, noVotes ) );
-			} else {
-				spectateGui->SetStateString( "vote", "" );
-			}
+			spectateGui->SetStateBool( "spectate0_vis", spectatetext[0].Length() > 0 );
+			spectateGui->SetStateBool( "spectate1_vis", spectatetext[1].Length() > 0 );
+			PopulateVoteHudState( spectateGui, vote, voteString, yesVotes, noVotes, voteEligibleCount, voteTimeOut, voted );
 			spectateGui->Redraw( gameLocal.time );
 		}
 		DrawChat();
@@ -2996,6 +2998,60 @@ int idMultiplayerGame::GetTeamScore(int team) {
 	}
 
 	return count;
+}
+
+/*
+================
+PopulateVoteHudState
+	openPR06: feeds the curved Prey vote banner in mphud.gui and spectate.gui.
+================
+*/
+static void PopulateVoteHudState( idUserInterface *gui, idMultiplayerGame::vote_flags_t vote,
+		const idStr &voteString, int yesVotes, int noVotes, int voteEligibleCount,
+		int voteTimeOut, bool voted ) {
+	if ( !gui ) {
+		return;
+	}
+	if ( vote != idMultiplayerGame::VOTE_NONE ) {
+		const char *voteFormat = common->GetLanguageDict()->GetString( "#str_00627" );
+		gui->SetStateBool( "vote_active", true );
+		gui->SetStateBool( "vote_voted", voted );
+		gui->SetStateString( "vote", va( voteFormat, voteString.c_str(), yesVotes, noVotes ) );
+		const int secs = Max( 0, ( voteTimeOut - gameLocal.time + 999 ) / 1000 );
+		gui->SetStateString( "vote_time_str", va( "%is", secs ) );
+		float yesFrac = 0.0f;
+		if ( voteEligibleCount > 0 ) {
+			yesFrac = idMath::ClampFloat( 0.0f, 1.0f,
+				static_cast<float>( yesVotes ) / static_cast<float>( voteEligibleCount ) );
+		} else if ( yesVotes + noVotes > 0 ) {
+			yesFrac = idMath::ClampFloat( 0.0f, 1.0f,
+				static_cast<float>( yesVotes ) / static_cast<float>( yesVotes + noVotes ) );
+		}
+		gui->SetStateFloat( "vote_yes_frac", yesFrac );
+		if ( !voted ) {
+			char yesMat[ 256 ], yesKey[ 256 ], noMat[ 256 ], noKey[ 256 ];
+			yesMat[ 0 ] = yesKey[ 0 ] = noMat[ 0 ] = noKey[ 0 ] = '\0';
+			bool yesWide = false, noWide = false;
+			common->MaterialKeyForBinding( "_impulse28", yesMat, yesKey, yesWide );
+			common->MaterialKeyForBinding( "_impulse29", noMat, noKey, noWide );
+			const char *yesLabel = common->GetLanguageDict()->GetString( "#str_20254" );
+			const char *noLabel = common->GetLanguageDict()->GetString( "#str_20255" );
+			if ( yesKey[ 0 ] && noKey[ 0 ] ) {
+				gui->SetStateString( "vote_hint", va( "[%s] %s    [%s] %s", yesKey, yesLabel, noKey, noLabel ) );
+			} else {
+				gui->SetStateString( "vote_hint", va( "%s  /  %s", yesLabel, noLabel ) );
+			}
+		} else {
+			gui->SetStateString( "vote_hint", common->GetLanguageDict()->GetString( "#str_20578" ) );
+		}
+	} else {
+		gui->SetStateBool( "vote_active", false );
+		gui->SetStateBool( "vote_voted", false );
+		gui->SetStateString( "vote", "" );
+		gui->SetStateString( "vote_time_str", "" );
+		gui->SetStateFloat( "vote_yes_frac", 0.0f );
+		gui->SetStateString( "vote_hint", "" );
+	}
 }
 
 /*
@@ -3058,38 +3114,27 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 	else {
 		hud->SetStateString( "gamestateText", "" );
 	}
+	hud->SetStateBool( "gamestate_active", gameState == WARMUP || gameState == COUNTDOWN );
 	//HUMANHEAD END
 
 	// HUMANHEAD pdm: removed sudden death clause, and added frags, fraglimit, timelimit
-	hud->SetStateBool( "fraglimit", gameLocal.serverInfo.GetInt("si_fragLimit") != 0 );
+	const bool hasFragLimit = gameLocal.serverInfo.GetInt("si_fragLimit") != 0;
+	const bool hasTimeLimit = gameLocal.serverInfo.GetInt("si_timeLimit") != 0;
+	hud->SetStateBool( "fraglimit", hasFragLimit );
 	hud->SetStateString( "frags", (Warmup() || gameState == COUNTDOWN) ? "" : GameFrags(player) );
-	hud->SetStateBool( "timelimit", gameLocal.serverInfo.GetInt("si_timeLimit") != 0 );
+	hud->SetStateBool( "timelimit", hasTimeLimit );
 	hud->SetStateString( "timer", (Warmup() || gameState == COUNTDOWN) ? "" : GameTime() );
-	if ( vote != VOTE_NONE ) {
-		const char *voteFormat = common->GetLanguageDict()->GetString( "#str_00627" );
-		hud->SetStateString( "vote", va( voteFormat, voteString.c_str(), yesVotes, noVotes ) );
-	} else {
-		hud->SetStateString( "vote", "" );
-	}
+	PopulateVoteHudState( hud, vote, voteString, yesVotes, noVotes, voteEligibleCount, voteTimeOut, voted );
 
-	// HUMANHEAD PCF pdm 05-06-06: Display vote key tips
-	if ( vote != VOTE_NONE  && !voted ) {
-		if (g_tips.GetBool() && !hud->GetStateBool("voteTipIsUp")) {
-			gameLocal.SetTip(hud, "_impulse28", "#str_20254", NULL, NULL, "votetip1");	// Vote Yes
-			gameLocal.SetTip(hud, "_impulse29", "#str_20255", NULL, NULL, "votetip2");	// Vote No
-			hud->HandleNamedEvent( "voteTipWindowUp" );
-			hud->SetStateBool("voteTipIsUp", true);
-		}
+	// openPR06: VoteBanner integrates the bound Yes/No key hints cleanly inside
+	// the curved top-center banner, so keep the legacy oversized VoteTipWindow down.
+	if ( hud->GetStateBool( "voteTipIsUp" ) ) {
+		hud->HandleNamedEvent( "voteTipWindowDown" );
+		hud->SetStateBool( "voteTipIsUp", false );
 	}
-	else {
-		if (hud->GetStateBool("voteTipIsUp")) {
-			hud->HandleNamedEvent( "voteTipWindowDown" );
-			hud->SetStateBool("voteTipIsUp", false);
-		}
-	}
-	// HUMANHEAD END
 
 	hud->SetStateInt( "rank_self", 0 );
+	hud->SetStateInt( "topfour_count", 0 );
 	//HUMANHEAD rww - reworked logic here a little (was all terrible and hardcoded around 4 players)
 	i = 0;
 	if ( gameState == GAMEON ) {
@@ -3119,6 +3164,11 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 			hud->SetStateString("player2", rank2_team ? redStr : blueStr );	// HUMANHEAD PCF pdm 05/29/06: Made use of localized strings
 			hud->SetStateInt("player2_team", rank2_team );
 			hud->SetStateInt("player2_score", rank2_score );
+			hud->SetStateInt( "topfour_count", 2 );
+			if ( player && !player->wantSpectate ) {
+				const int localTeam = ( idStr::Icmp( player->GetUserInfo()->GetString( "ui_team" ), "Red" ) == 0 ) ? 1 : 0;
+				hud->SetStateInt( "rank_self", ( rank1_team == localTeam ) ? 1 : 2 );
+			}
 			i = 2;	// Zero out the rest
 		}
 		else {
@@ -3134,6 +3184,7 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 				}
 			}
 			const int shown = Min( numRankedPlayers, HUD_STANDINGS );
+			hud->SetStateInt( "topfour_count", shown );
 			while (i < shown) {
 				const int place = ( i == HUD_STANDINGS - 1 && selfPlace >= HUD_STANDINGS ) ? selfPlace : i;
 				hud->SetStateString( va( "player%i", i+1 ), rankedPlayers[ place ]->GetUserInfo()->GetString( "ui_name" ) );
@@ -3159,8 +3210,8 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 	// openPR06: the place of the player in view (hud_mpmisc.guifragment's
 	// SelfRank), the followed player's while spectating; it was the local
 	// client's alone and went stale while following someone
+	const char *selfRankStr = "";
 	if (player) {
-		char *selfRankStr;
 		if (gameState == GAMEON) {
 			int myPlaceRank = -1;
 			for (i = 0; i < numRankedPlayers; i++) {
@@ -3169,18 +3220,15 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 					break;
 				}
 			}
-			if (myPlaceRank == -1) {
-				selfRankStr = "";
-			}
-			else {
+			if (myPlaceRank != -1) {
 				selfRankStr = va("%i/%i", myPlaceRank, numRankedPlayers);
 			}
 		}
-		else {
-			selfRankStr = "";
-		}
 		hud->SetStateString("self_rankstring", selfRankStr);
 	}
+	hud->SetStateBool( "meta_visible",
+		( gameState == GAMEON ) &&
+		( ( gameLocal.gameType != GAME_TDM && selfRankStr[ 0 ] != '\0' ) || hasFragLimit || hasTimeLimit ) );
 	//HUMANHEAD END
 }
 
@@ -3282,16 +3330,24 @@ idMultiplayerGame::DrawChat
 void idMultiplayerGame::DrawChat() {
 //	HUMANHEAD pdm: Reworked for our chat system
 	if ( guiChat ) {
-		// draw any text that was started within CHAT_MAX_LIFE_TIME from currenttime
+		// draw any text that was started within CHAT_MAX_LIFE_TIME from currenttime,
+		// with smooth fade-in and fade-out alpha for the curved Prey HUD chat ribbons.
 		for (int ix=0; ix<NUM_CHAT_DISPLAY_LINES; ix++) {
 			int index = (chatHistoryIndex - 1) - ix;
 			int safeIndex = index % NUM_CHAT_HISTORY_LINES;
+			const int age = ( index >= 0 ) ? Max( 0, gameLocal.time - chatHistory[ safeIndex ].startTime ) : ( CHAT_MAX_LIFE_TIME + 1 );
 
-			if ((index < 0) || (gameLocal.time - chatHistory[ safeIndex ].startTime > CHAT_MAX_LIFE_TIME)) {
+			if ( ( index < 0 ) || ( age > CHAT_MAX_LIFE_TIME ) || chatHistory[ safeIndex ].line.IsEmpty() ) {
 				guiChat->SetStateString( va( "chat%i", ix ), "" );
+				guiChat->SetStateBool( va( "chat%i_vis", ix ), false );
+				guiChat->SetStateFloat( va( "chat%i_alpha", ix ), 0.0f );
 			}
 			else {
+				const float enter = idMath::ClampFloat( 0.0f, 1.0f, static_cast<float>( age ) / 180.0f );
+				const float leave = idMath::ClampFloat( 0.0f, 1.0f, static_cast<float>( CHAT_MAX_LIFE_TIME - age ) / 600.0f );
 				guiChat->SetStateString( va( "chat%i", ix ), chatHistory[ safeIndex ].line );
+				guiChat->SetStateBool( va( "chat%i_vis", ix ), true );
+				guiChat->SetStateFloat( va( "chat%i_alpha", ix ), enter * leave );
 			}
 		}
 

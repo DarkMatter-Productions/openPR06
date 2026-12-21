@@ -366,6 +366,9 @@ if get_option('build_native_tests')
   # The multiplayer obituary feed's icons and their materials, from their construction.
   test('openpr06-obituary-icons', py,
     args: [files('tools/ui/obituary_icons.py'), '--check'], timeout: 120)
+  # Curved Prey steel-glass HUD plates for MultiPrey (obituaries, standings, chat, banners).
+  test('openpr06-mp-hud-plates', py,
+    args: [files('tools/ui/mp_hud_plates.py'), '--check'], timeout: 120)
   # Repaints the initializing screen's textures from their seeds: about a minute.
   test('openpr06-retained-initialization', py,
     args: [files('tools/ui/build_retained_initialization.py'), '--check'], timeout: 300)

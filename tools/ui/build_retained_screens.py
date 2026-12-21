@@ -1933,7 +1933,8 @@ def load_game_document() -> dict:
 
 def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "save.name", action: str = "rename",
                key: str = "#str_20128", max_bytes: int = 32, masked: bool = False, color_escapes: bool = False,
-               wash: bool = True, tint: list[float] = TEXT_HOVER, scale: float = 0.33) -> dict:
+               wash: bool = True, tint: list[float] = TEXT_HOVER, scale: float = 0.33,
+               curved_rim: bool = False, pad_x: float = 4.0) -> dict:
     """The save's name (SG_Description), or a profile's: a text field on
     prey.list.wash, white throughout as the stock field is. Accept or typing
     opens it and Enter writes `state` through `action`; focus draws its
@@ -1947,14 +1948,21 @@ def name_field(doc: Document, box, *, ident: str = "save-name", state: str = "sa
         return group(parts[part], {"position": keyword("absolute"), "left": length(0), "top": length(0), "width": length(wide),
                                    "height": length(tall), "background-color": colour(tint), "display": keyword("block"),
                                    "opacity": number(1), **PASSIVE})
-    viewport = group(parts["viewport"], {**absolute(4, 0, w - 8, h), "overflow": keyword("hidden")}, [
+    viewport = group(parts["viewport"], {**absolute(pad_x, 0, w - pad_x * 2, h), "overflow": keyword("hidden")}, [
         paint("selection", 0, h * U, LIST_SELECTION),
         {"id": parts["text"], "type": "text", "properties": {"text": text(PLACEHOLDER), **line}},
         paint("caret", 1.5, h * U, TEXT_HOVER),
         paint("composition", 0, 1, RAIL)])
     validation = label(parts["validation"], "#str_231108", (0, -14, w, 12), BODY, 0.25, TEXT_LABEL, align="left", centre=True,
                        display=keyword("none"))[0]
-    rim = box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0))
+    if curved_rim:
+        rim_d = prey_row_hull_d(0.9, 0.9, w - 1.8, h - 1.8, lobe=6.0, sweep=4.4)
+        rim = vector(f"{ident}-rim", {**absolute(0, 0, w, h), "opacity": number(0), **PASSIVE}, [
+            svg("rim-hi", rim_d, stroke=stroke(solid(rgb("#9BBCE0", 0.95)), 1.05 * U, minimum=1, join="round")),
+            svg("crest", rim_d, stroke=stroke(solid(rgb("#E2F0FF", 0.94)), 0.52 * U, minimum=1, join="round")),
+        ])
+    else:
+        rim = box_fill(f"{ident}-rim", (0, 0, w, h), [0, 0, 0, 0], border=RAIL, opacity=number(0))
     ids = doc.states(ident, {state: [(f"{ident}-rim", "opacity", number(on))] for state, on in
                              (("default", 0), ("hover", 0.5), ("focus", 1), ("pressed", 1), ("disabled", 0))}, enter=1, leave=1)
     return group(ident, absolute(x, y, w, h), [box_fill(f"{ident}-wash", (0, 0, w, h), LIST_WASH if wash else [0, 0, 0, 0]), rim,
@@ -4016,25 +4024,28 @@ def mp_side_tabs(doc: Document, prefix: str, column, sides: list[tuple], state: 
 
 
 def mp_top_tabs(doc: Document, prefix: str, book, tabs_box, keys: list[str], state: str, events: list[list],
-                scale: float = MP_TAB_SCALE) -> tuple[list, list]:
+                scale: float = MP_TAB_SCALE, *, outline: bool = True) -> tuple[list, list]:
     """Tabs along the top of a page (section 6), the page's outline running
     whole under every inactive one, as the Options page's."""
     bx, by, bw, bh = book
     tx, ty, tw_all, th = tabs_box
     tw = tw_all / len(keys)
-    furniture = [line(f"{prefix}-right", (bx + bw - 1, by, 1, bh)), line(f"{prefix}-foot", (bx, by + bh - 1, bw, 1)),
-                 line(f"{prefix}-left", (bx, by, 1, bh))]
-    if tx > bx:
-        furniture.append(line(f"{prefix}-top-lead", (bx, by, tx - bx, 1)))
-    if tx + tw_all < bx + bw:
-        furniture.append(line(f"{prefix}-top-trail", (tx + tw_all, by, bx + bw - tx - tw_all, 1)))
+    furniture = []
+    if outline:
+        furniture = [line(f"{prefix}-right", (bx + bw - 1, by, 1, bh)), line(f"{prefix}-foot", (bx, by + bh - 1, bw, 1)),
+                     line(f"{prefix}-left", (bx, by, 1, bh))]
+        if tx > bx:
+            furniture.append(line(f"{prefix}-top-lead", (bx, by, tx - bx, 1)))
+        if tx + tw_all < bx + bw:
+            furniture.append(line(f"{prefix}-top-trail", (tx + tw_all, by, bx + bw - tx - tw_all, 1)))
     tabs = []
     for index, key in enumerate(keys):
         ident, box = f"{prefix}_tab{index}", (tx + index * tw, ty, tw, th + 1)
         chosen = {"op": "==", "args": [{"state": state}, index]}
         faces = (tab_face(f"{ident}-idle", box, TAB_TEXT, key, scale),
                  tab_face(f"{ident}-active", box, TEXT_HOVER, key, scale, active=True))
-        furniture.append(shown_when(doc, line(f"{prefix}-top{index}", (tx + index * tw, by, tw, 1)), {"op": "!", "args": [chosen]}))
+        if outline:
+            furniture.append(shown_when(doc, line(f"{prefix}-top{index}", (tx + index * tw, by, tw, 1)), {"op": "!", "args": [chosen]}))
         doc.events[f"{ident}Pick"] = [{"op": "action", "action": doc.session("soundTabFlip")},
                                      {"op": "setState", "values": {state: index}}, *events[index]]
         tabs.append(tab_button(doc, ident, box, key, faces, f"{ident}Pick", chosen))
@@ -6200,9 +6211,24 @@ def message_box_document() -> dict:
 # "messagemode" and sends the line as the stock field's chatmessage
 # (idSessionLocal::HandleRetainedMultiplayerRequest).
 
-CHAT_BOOK = (90, 435, 400, 40)
-CHAT_TABS = (230, 420, 260, 15)
-CHAT_FIELD = (100, 445, 380, 20)
+CHAT_BOOK = (120, 431, 400, 44)
+CHAT_TABS = (248, 416, 254, 15)
+CHAT_FIELD_WELL = (130, 442, 380, 22)
+CHAT_FIELD = (140, 443, 360, 20)
+
+
+def _prey_input_well(ident: str, box) -> dict:
+    """Curved Prey textbar-inspired inset input well (zero sharp box corners)."""
+    x, y, w, h = box
+    d = prey_row_hull_d(0.9, 0.9, w - 1.8, h - 1.8, lobe=6.0, sweep=4.4)
+    return vector(ident, {**absolute(x, y, w, h), **PASSIVE}, [
+        svg("well", d, fill=linear([0, 0], [0, h * U], [
+            (0.0, [0.02, 0.035, 0.06, 0.94]),
+            (1.0, [0.04, 0.07, 0.11, 0.92]),
+        ])),
+        svg("shadow", d, stroke=stroke(solid([0, 0, 0, 0.80]), 1.6 * U, minimum=1, join="round")),
+        svg("rim", d, stroke=stroke(solid(rgb("#657E9A", 0.92)), 1.0 * U, minimum=1, join="round")),
+    ])
 
 
 def chat_document() -> dict:
@@ -6213,19 +6239,23 @@ def chat_document() -> dict:
     doc.state["mp.chat.text"] = {"type": "string", "initial": ""}
     for verb in ("mpClose", "mpPreyChat"):
         doc.session(verb)
-    field_box = CHAT_FIELD
-    furniture, tabs = mp_top_tabs(doc, "chat", CHAT_BOOK, CHAT_TABS, ["#str_20600", "#str_20601"], "mp.chat.mode",
-                                  [[{"op": "focus", "control": "chat-field"}]] * 2, scale=0.25)
+    field_box = CHAT_FIELD_WELL
+    _, tabs = mp_top_tabs(doc, "chat", CHAT_BOOK, CHAT_TABS, ["#str_20600", "#str_20601"], "mp.chat.mode",
+                          [[{"op": "focus", "control": "chat-field"}]] * 2, scale=0.25, outline=False)
     doc.actions["enter.mp.chat.text"] = {"input": "string", "operation": "ui.state.set",
                                          "arguments": {"key": "mp.chat.text", "value": {"input": "value"}, "event": "chatEntered"}}
     doc.events["chatEntered"] = [{"op": "action", "action": "mpPreyChat"}]
     field = name_field(doc, field_box, ident="chat-field", state="mp.chat.text", action="enter.mp.chat.text", key="#str_20249",
-                       max_bytes=80, wash=False, tint=TEXT_HOVER, scale=0.25)
+                       max_bytes=80, wash=False, tint=TEXT_HOVER, scale=0.25, curved_rim=True, pad_x=11.0)
     navigate([field], "chat-field", up="chat_tab0")
-    # The stock page is opaque (0.29,0.32,0.39), so it hides the Ready tip it
-    # may draw over.
-    nodes = [box_fill("chat-book-back", CHAT_BOOK, [0.29, 0.32, 0.39, 1]), *mp_page_shade("chat-book", CHAT_BOOK), *furniture,
-             box_fill("chat-field-box", field_box, [0, 0, 0, 1], border=rgb("#B3CCE6")), field, *tabs]
+    # High-opacity curved Prey steel-glass panel covers the Ready tip cleanly while
+    # preserving Prey's organic textbar curvature and bottom 3-rivet detailing.
+    nodes = [
+        prey_steel_panel("chat-book-panel", CHAT_BOOK, lobe=11.0, sweep=7.5, fill_alpha=0.90, rivets=True),
+        _prey_input_well("chat-field-box", CHAT_FIELD_WELL),
+        field,
+        *tabs,
+    ]
     # Each opening starts on the channel the game asked for, typing.
     doc.events["open"] = [{"op": "focus", "control": "chat-field"}]
     doc.events["release"] = []
@@ -6354,10 +6384,45 @@ def _notice_battery_symbol(ident: str) -> dict:
     ])
 
 
+def _prey_notice_plate(ident: str, w: float, h: float, *, fill_alpha: float = 0.88) -> dict:
+    """Organic curved Prey textbar-style notification strip (zero sharp box corners)."""
+    d = prey_row_hull_d(0.8, 0.8, w - 1.6, h - 1.6, lobe=7.0, sweep=5.0)
+    d_in = prey_row_hull_d(2.0, 2.0, w - 4.0, h - 4.0, lobe=5.4, sweep=3.8)
+    return vector(ident, {**absolute(0, 0, w, h), **PASSIVE}, [
+        svg("body", d, fill=linear([0, 0], [w * U, 0], [
+            (0.0, [0.075, 0.112, 0.160, fill_alpha]),
+            (0.45, [0.036, 0.056, 0.084, fill_alpha * 0.94]),
+            (1.0, [0.016, 0.026, 0.042, fill_alpha * 0.84]),
+        ])),
+        svg("sheen", d_in, fill=linear([0, 0], [w * U * 0.45, 0], [
+            (0.0, rgb("#7B9AC0", 0.24)),
+            (1.0, rgb("#6F86A1", 0.0)),
+        ])),
+        svg("shadow", d, stroke=stroke(solid([0, 0, 0, 0.80]), 2.0 * U, minimum=1, join="round")),
+        svg("steel", d, stroke=stroke(solid(rgb("#5F748C", 0.94)), 1.25 * U, minimum=1, join="round")),
+        svg("crest", d, stroke=stroke(solid(rgb("#B8CBE6", 0.90)), 0.60 * U, minimum=1, join="round")),
+        svg("inner", d_in, stroke=stroke(solid(rgb("#6F86A1", 0.30)), 0.55 * U, minimum=1, join="round")),
+    ])
+
+
+def _prey_notice_action_plate(ident: str, w: float, h: float, *, hot: bool = False, opacity: float = 1.0) -> dict:
+    """Compact curved Prey button-style action pill inside a notification strip."""
+    d = prey_button_hull_d(0.7, 0.7, w - 1.4, h - 1.4, crown_inset=3.6, bot_lobe=4.6, top_r=2.4)
+    fill = linear([0, 0], [w * U, 0], [
+        (0.0, rgb("#7E9EC4", 0.86 if hot else 0.48)),
+        (1.0, rgb("#526884", 0.52 if hot else 0.22)),
+    ])
+    rim = rgb("#E0EEFF", 0.96) if hot else rgb("#9BB4D2", 0.84)
+    return vector(ident, {**absolute(0, 0, w, h), "opacity": number(opacity), **PASSIVE}, [
+        svg("fill", d, fill=fill),
+        svg("rim", d, stroke=stroke(solid(rim), 0.9 * U, minimum=1, join="round")),
+    ])
+
+
 def notice_slots(doc: Document) -> list[dict]:
-    """Prey-styled steel-glass notice stack (3 top-right slots) driven by
+    """Prey-styled curved steel-glass notice stack (3 top-right slots) driven by
     idSessionLocal::PushRetainedNotice / PublishRetainedNotices."""
-    w, h, gap = 272.0, 21.0, 4.0
+    w, h, gap = 278.0, 22.0, 4.0
     act_w = 72.0
     symbols = ((1, _notice_star_symbol), (2, _notice_controller_symbol), (3, _notice_new_controller_symbol),
                (4, _notice_battery_symbol), (5, _notice_headset_symbol), (6, _notice_camera_symbol))
@@ -6370,26 +6435,22 @@ def notice_slots(doc: Document) -> list[dict]:
             f"{key}.kind": {"type": "number", "initial": 0},
             f"{key}.action": {"type": "string", "initial": ""},
         })
-        plate = group(f"{ident}-plate", {**absolute(0, 0, w, h), "background-color": colour([0.02, 0.03, 0.045, 0.90]),
-                                         "border-width": ul(0.75), "border-color": colour(RAIL),
-                                         "box-sizing": keyword("border-box"), **PASSIVE}, [
-            box_fill(f"{ident}-accent", (0, 0, 2.5, h), RAIL),
-        ])
+        plate = _prey_notice_plate(f"{ident}-plate", w, h, fill_alpha=0.90)
         marks = []
         for kind, builder in symbols:
             node = builder(f"{ident}-symbol-{kind}")
             marks.append(shown_when(doc, node, {"op": "==", "args": [{"state": f"{key}.kind"}, kind]}))
-        msg_nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (24, 0, w - 30, h), BODY, 0.25, TEXT_LABEL,
+        msg_nodes = bound(doc, label(f"{ident}-text", PLACEHOLDER, (25, 0, w - 34, h), BODY, 0.25, TEXT_LABEL,
                                      align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
                           f"{key}.text")
         has_action = {"op": "!=", "args": [{"state": f"{key}.action"}, ""]}
         for node in msg_nodes:
-            doc.bind(node["id"], "width", {"op": "select", "args": [has_action, round((w - 30 - act_w) * U, 3), round((w - 30) * U, 3)]})
+            doc.bind(node["id"], "width", {"op": "select", "args": [has_action, round((w - 36 - act_w) * U, 3), round((w - 34) * U, 3)]})
         action_id = f"{ident}-action"
         verb = doc.session(f"noticeAction{slot}")
-        act_fill = box_fill(f"{action_id}-fill", (0, 0, act_w, h - 4), rgb(PLATE_BUTTON, 0.45), border=RAIL, opacity=number(0.85))
-        act_hot = box_fill(f"{action_id}-hot", (0, 0, act_w, h - 4), rgb(PLATE_BUTTON, 0.85), border=TEXT_HOVER, opacity=number(0))
-        act_lbl = bound(doc, label(f"{action_id}-label", PLACEHOLDER, (3, 0, act_w - 6, h - 4), BODY, 0.23, TEXT_BUTTON,
+        act_fill = _prey_notice_action_plate(f"{action_id}-fill", act_w, h - 5, hot=False, opacity=0.90)
+        act_hot = _prey_notice_action_plate(f"{action_id}-hot", act_w, h - 5, hot=True, opacity=0.0)
+        act_lbl = bound(doc, label(f"{action_id}-label", PLACEHOLDER, (4, 0, act_w - 8, h - 5), BODY, 0.23, TEXT_BUTTON,
                                    centre=True, overflow=keyword("hidden"), **ELLIPSIS), f"{key}.action")
         ids = doc.states(action_id, {
             "default": [(f"{action_id}-hot", "opacity", number(0)), (f"{action_id}-label", "color", colour(TEXT_BUTTON))],
@@ -6398,7 +6459,7 @@ def notice_slots(doc: Document) -> list[dict]:
             "pressed": [(f"{action_id}-hot", "opacity", number(1)), (f"{action_id}-label", "color", colour(TEXT_HOVER))],
             "disabled": [(f"{action_id}-hot", "opacity", number(0)), (f"{action_id}-label", "color", colour(TEXT_BUTTON_OFF))],
         }, enter=1, leave=1)
-        act_btn = shown_when(doc, group(action_id, absolute(w - act_w - 3, 2, act_w, h - 4), [act_fill, act_hot, *act_lbl],
+        act_btn = shown_when(doc, group(action_id, absolute(w - act_w - 6, 2.5, act_w, h - 5), [act_fill, act_hot, *act_lbl],
                                         control={"role": "button", "label": PLACEHOLDER, "action": verb, "states": ids}),
                              {"op": "!=", "args": [{"state": f"{key}.action"}, ""]})
         node = shown_when(doc, group(ident, {**absolute(right=14, top=10 + slot * (h + gap), width=w, height=h),
@@ -6424,20 +6485,16 @@ def notice_slots(doc: Document) -> list[dict]:
 
 def capture_notice_document() -> dict:
     """Non-interactive top-right gameplay toast shown briefly after saving a
-    screenshot or video (guis/hud/capture_notice.rui), styled in Prey steel glass."""
+    screenshot or video (guis/hud/capture_notice.rui), styled in curved Prey steel glass."""
     doc = Document("openpr06.capture_notice")
     doc.state.update({
         "capture.shown": {"type": "boolean", "initial": False},
         "capture.text": {"type": "string", "initial": ""},
     })
-    w, h = 304.0, 21.0
-    plate = group("capture-plate", {**absolute(0, 0, w, h), "background-color": colour([0.02, 0.03, 0.045, 0.88]),
-                                    "border-width": ul(0.75), "border-color": colour(RAIL),
-                                    "box-sizing": keyword("border-box"), **PASSIVE}, [
-        box_fill("capture-accent", (0, 0, 2.5, h), RAIL),
-    ])
+    w, h = 308.0, 22.0
+    plate = _prey_notice_plate("capture-plate", w, h, fill_alpha=0.88)
     mark = _notice_camera_symbol("capture-symbol")
-    msg = bound(doc, label("capture-text", PLACEHOLDER, (24, 0, w - 30, h), BODY, 0.25, TEXT_LABEL,
+    msg = bound(doc, label("capture-text", PLACEHOLDER, (25, 0, w - 34, h), BODY, 0.25, TEXT_LABEL,
                            align="left", centre=True, shadow=True, overflow=keyword("hidden"), **ELLIPSIS),
                 "capture.text")
     toast = shown_when(doc, group("capture-toast", {**absolute(right=14, top=10, width=w, height=h),
