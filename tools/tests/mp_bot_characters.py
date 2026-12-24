@@ -1548,6 +1548,8 @@ def validate_cvars_and_commands() -> None:
     cvar_table = cvar_table[: cvar_table.index("\n## ", 1)]
     documented = re.findall(r"^\|\s*`(bot_\w+)`\s*\|\s*`([^`]*)`\s*\|", cvar_table, re.MULTILINE)
     expected_defaults = {
+        "bot_minPlayers": "0",
+        "bot_withHumans": "0",
         "bot_skill": "3",
         "bot_characters": "1",
         "bot_forceCharacter": "",
@@ -1559,7 +1561,7 @@ def validate_cvars_and_commands() -> None:
     documented_defaults = {name: default.strip('"') for name, default in documented}
     if len(documented) != len(expected_defaults) or documented_defaults != expected_defaults:
         raise AssertionError(
-            "docs/dev/mp-bots.md bot cvars/defaults differ from the seven-cvar contract; "
+            "docs/dev/mp-bots.md bot cvars/defaults differ from the nine-cvar contract; "
             f"expected {expected_defaults}, found {documented_defaults}"
         )
 
@@ -2146,6 +2148,29 @@ def validate_bot_runtime_regressions() -> None:
         game_local,
         "if ( clientConnectionPending[i] )",
         "bot reconciler counts pending async-client slots",
+    )
+    reconcile_at = game_local.index("void idGameLocal::ReconcileArtificialPlayers")
+    reconcile = braced_body(
+        game_local, reconcile_at, "idGameLocal::ReconcileArtificialPlayers"
+    )
+    for needle in (
+        "bot_withHumans.GetBool()",
+        "numPeople > 0",
+        "bot_minPlayers.GetInteger()",
+        "g_artificialPlayerCount.GetInteger()",
+    ):
+        require(reconcile, needle, "Minimum Players fill gated by bot_withHumans")
+    require_order(
+        reconcile,
+        "bot_withHumans.GetBool()",
+        "fillBots = minPlayers - numPeople",
+        "bot_withHumans must decide whether Minimum Players requests bots",
+    )
+    require_order(
+        reconcile,
+        "numPeople > 0",
+        "fillBots = minPlayers - numPeople",
+        "pending or live humans must keep Minimum Players fill active",
     )
     pending_slot = game_local.index("if ( clientConnectionPending[i] )")
     pending_body = braced_body(

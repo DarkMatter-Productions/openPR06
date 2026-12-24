@@ -332,6 +332,7 @@ static void resetEnv( idAsyncServer &srv ) {
     simClockMs = 0;
     cvarStore = TestCVarSystem{};
     cvarStore.SetInt( "bot_minPlayers", 0 );
+    cvarStore.SetInt( "bot_withHumans", 0 );
     cvarStore.SetInt( "g_artificialPlayerCount", 0 );
     cvarStore.SetInt( "g_artificialPlayersActive", 0 );
     idAsyncNetwork::serverDedicated.intVal = 1;
@@ -478,6 +479,85 @@ int main() {
         check( addBotAtMs >= 596 && addBotAtMs <= 600 && gameStore.runFrameCalls == 1,
                "enabling bot_minPlayers via RCON did not run a single clean frame" );
 
+        // 5b. bot_withHumans 1: Minimum Players must not keep an empty dedicated
+        // server ticking. RCON can still set bot_minPlayers, but with no humans
+        // the fill target stays zero and the idle pause continues.
+        resetEnv( srv );
+        cvarStore.SetInt( "bot_withHumans", 1 );
+        for ( int pass = 0; pass < 5; ++pass ) {
+            srv.RunFrame( true );
+        }
+        check( simClockMs == 500 && gameStore.runFrameCalls == 0, "pre-rcon idle wait with bot_withHumans ran frames" );
+        srv.serverPort.packets.push_back( { 580, 'R' } );
+        srv.onPacket = [&]( byte kind ) -> bool {
+            if ( kind == 'R' ) {
+                srv.rconSeenResidual = srv.gameTimeResidual;
+                cvarStore.SetInt( "bot_minPlayers", 2 );
+                return true;
+            }
+            return false;
+        };
+        srv.RunFrame( true );
+        check( simClockMs == 580 && srv.rconSeenResidual == 0 && srv.gameTimeResidual == 0 && gameStore.runFrameCalls == 0,
+               "RCON waking an empty wait with bot_withHumans leaked idle residual" );
+        check( srv.ShouldPauseEmptyDedicated(), "bot_withHumans left Minimum Players ticking an empty server" );
+        srv.serverPort.blockingTimeouts.clear();
+        for ( int pass = 0; pass < 5; ++pass ) {
+            srv.RunFrame( true );
+        }
+        check( gameStore.runFrameCalls == 0 && srv.serverPort.blockingTimeouts.size() == 5,
+               "bot_withHumans did not keep the empty dedicated server paused after Minimum Players was set" );
+
+        // 5c. Last human leaves with bot_withHumans 1 and Minimum Players 2:
+        // remaining bots keep the server ticking until they are reconciled out,
+        // then the empty dedicated server returns to 100 ms idle waits.
+        resetEnv( srv );
+        cvarStore.SetInt( "bot_withHumans", 1 );
+        cvarStore.SetInt( "bot_minPlayers", 2 );
+        srv.clients[ 0 ].clientState = SCS_INGAME;
+        activeBots = 1;
+        cvarStore.SetInt( "g_artificialPlayersActive", 1 );
+        gameStore.onRunFrame = [&]() {
+            const int humans = srv.GetNumClients();
+            const int desired = ( humans > 0 )
+                ? Max( 0, cvarStore.GetCVarInteger( "bot_minPlayers" ) - humans )
+                : 0;
+            if ( activeBots < desired ) {
+                ++activeBots;
+                cvarStore.SetInt( "g_artificialPlayersActive", activeBots );
+            } else if ( activeBots > desired ) {
+                --activeBots;
+                cvarStore.SetInt( "g_artificialPlayersActive", activeBots );
+            }
+        };
+        srv.serverPort.packets.push_back( { 5, 'D' } );
+        srv.onPacket = [&]( byte kind ) -> bool {
+            if ( kind == 'D' ) {
+                srv.clients[ 0 ].clientState = SCS_ZOMBIE;
+            }
+            return false;
+        };
+        srv.RunFrame( true );
+        if ( activeBots > 0 ) {
+            check( !srv.ShouldPauseEmptyDedicated(), "server paused before remaining bots were reconciled out" );
+        }
+        while ( simClockMs < 80 && activeBots > 0 ) {
+            srv.RunFrame( true );
+            if ( srv.gameTimeResidual < AsyncServer_NextGameFrameMsec( srv.gameFrame ) ) {
+                ++simClockMs;
+            }
+        }
+        check( activeBots == 0 && cvarStore.GetCVarInteger( "g_artificialPlayersActive" ) == 0,
+               "bot_withHumans did not despawn Minimum Players bots after the last human left" );
+        check( srv.ShouldPauseEmptyDedicated(), "server did not resume idle pause after bot_withHumans cleared the empty roster" );
+        const int framesAfterHumansLeft = gameStore.runFrameCalls;
+        srv.serverPort.blockingTimeouts.clear();
+        for ( int pass = 0; pass < 5; ++pass ) {
+            srv.RunFrame( true );
+        }
+        check( gameStore.runFrameCalls == framesAfterHumansLeft && srv.serverPort.blockingTimeouts.size() == 5,
+               "server did not stay paused after bot_withHumans removed the last bots" );
+
         // 6. 40 OOB queries spaced 50 ms apart followed by a client join at 2050 ms:
         // housekeeping must keep running every <= 100 ms throughout the query stream,
         // 0 game frames during queries, and the join pass runs 1 frame (not 123).
@@ -594,6 +674,15 @@ int main() {
         srv.clients[ 0 ].clientState = SCS_FREE;
         cvarStore.SetInt( "bot_minPlayers", 1 );
         check( !srv.ShouldPauseEmptyDedicated(), "bot_minPlayers > 0 must not pause server" );
+        cvarStore.SetInt( "bot_withHumans", 1 );
+        check( srv.ShouldPauseEmptyDedicated(), "bot_withHumans must allow pause when Minimum Players has no humans or bots" );
+        cvarStore.SetInt( "g_artificialPlayersActive", 1 );
+        check( !srv.ShouldPauseEmptyDedicated(), "active artificial players must not pause server" );
+        cvarStore.SetInt( "g_artificialPlayersActive", 0 );
+        cvarStore.SetInt( "g_artificialPlayerCount", 1 );
+        check( !srv.ShouldPauseEmptyDedicated(), "g_artificialPlayerCount > 0 must not pause server" );
+        cvarStore.SetInt( "g_artificialPlayerCount", 0 );
+        cvarStore.SetInt( "bot_withHumans", 0 );
         cvarStore.SetInt( "bot_minPlayers", 0 );
         cvarStore.SetInt( "g_artificialPlayerCount", 1 );
         check( !srv.ShouldPauseEmptyDedicated(), "g_artificialPlayerCount > 0 must not pause server" );
@@ -768,6 +857,13 @@ def verify_static_wiring() -> None:
         body = function_body(strip_comments((ROOT / rel).read_text(encoding="utf-8")), "void Sys_AsyncThread(")
         require("usleep( openQ4_GetAsyncThreadSleepMsec() * 1000 );" in body, f"{rel} Sys_AsyncThread must use openQ4_GetAsyncThreadSleepMsec()")
 
+    should_pause = function_body(
+        strip_comments((ROOT / "src/framework/async/AsyncServer.cpp").read_text(encoding="utf-8")),
+        "bool idAsyncServer::ShouldPauseEmptyDedicated(",
+    )
+    require("bot_withHumans" in should_pause, "ShouldPauseEmptyDedicated must honour bot_withHumans")
+    require("bot_minPlayers" in should_pause, "ShouldPauseEmptyDedicated must still honour bot_minPlayers")
+
     game_local = strip_comments((ROOT / "src/game/Game_local.cpp").read_text(encoding="utf-8"))
     require('idCVar g_artificialPlayersActive( "g_artificialPlayersActive", "0", CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT | CVAR_ROM,' in game_local,
             "Game_local.cpp must declare internal g_artificialPlayersActive")
@@ -780,6 +876,9 @@ def verify_static_wiring() -> None:
     ):
         require("SyncActiveArtificialPlayers();" in function_body(game_local, sig),
                 f"{sig} must keep g_artificialPlayersActive in sync")
+    reconcile = function_body(game_local, "void idGameLocal::ReconcileArtificialPlayers(")
+    require("bot_withHumans.GetBool()" in reconcile, "ReconcileArtificialPlayers must honour bot_withHumans")
+    require("numPeople > 0" in reconcile, "ReconcileArtificialPlayers must keep Minimum Players fill while a human is present")
 
     game_network = strip_comments((ROOT / "src/game/Game_network.cpp").read_text(encoding="utf-8"))
     for sig in (

@@ -156,6 +156,8 @@ them does not route multiplayer traffic through a SOCKS proxy.
 | `si_timeLimit` | Time limit |
 | `si_warmup` | Whether warmup is used |
 | `g_mapCycle` | Map cycle script |
+| `bot_minPlayers` | Fill the server with bots until it holds this many players, leaving as people join |
+| `bot_withHumans` | When set, `bot_minPlayers` fills only while a human is in or connecting, so an empty dedicated server can drop its bots and idle |
 | `bot_skill` | Bot difficulty, 1 (easiest) to 5 (hardest) |
 | `bot_skillVariance` | Spread bot skill this many levels either side of `bot_skill`, so a match is not all one difficulty |
 | `bot_characters` | Give bots named characters with their own play style and voice (`0` for plain skill-curve bots) |
@@ -179,6 +181,10 @@ them does not route multiplayer traffic through a SOCKS proxy.
 openPR06 multiplayer servers can add PREY's artificial players, so a server can
 stay populated while it is quiet. Use `addbot [character] [skill]` to add one,
 and `removebot [character]` or `removebots` to release the slots again.
+`bot_minPlayers` keeps that many players in the match by filling empty slots
+with bots. Set `bot_withHumans 1` on a dedicated server if those bots should
+leave when the last person disconnects, so the empty server can idle instead
+of simulating a bot-only match.
 
 Bots are entirely server-side; clients need nothing installed and see them as
 ordinary players. Each one gets a name, a play style and its own chat lines.

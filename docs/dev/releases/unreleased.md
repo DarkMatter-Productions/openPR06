@@ -6,6 +6,8 @@ Engine changes merged from openQ4 are listed in openQ4's own release notes. They
 
 ## Since 0.16.1
 
+- **Dedicated servers can keep Minimum Players bots only while people are present.** `bot_withHumans` (archived, default 0) leaves existing `bot_minPlayers` behaviour unchanged. Set it to 1 and Minimum Players fills only while a human player or pending human connection is present; when the last person leaves, the fill target drops to zero, the bots are removed, and an empty dedicated server can enter the idle pause from #109. A fixed `g_artificialPlayerCount` or `addbot` still keeps bots on an empty server. Checked by `tools/tests/mp_bot_characters.py` and `tools/tests/async_dedicated_idle_contract.py`.
+
 ## 0.16.1
 
 See the [release notes](v0.16.1.md) for the security fixes, MultiPrey changes and upgrade instructions.
