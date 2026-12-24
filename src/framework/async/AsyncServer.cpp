@@ -4242,9 +4242,16 @@ bool idAsyncServer::ShouldPauseEmptyDedicated( void ) const {
 		// Prey's hhArtificialPlayer bots are game-side entities that do not
 		// claim idAsyncServer::clients slots, so keep ticking whenever automatic
 		// bot filling, fixed artificial player counts, or live bots are active.
-		if ( cvarSystem->GetCVarInteger( "bot_minPlayers" ) > 0 ||
-			 cvarSystem->GetCVarInteger( "g_artificialPlayerCount" ) > 0 ||
+		// bot_withHumans leaves Minimum Players idle on an empty server: once
+		// the last person is gone the fill target is zero, remaining bots keep
+		// the server ticking through g_artificialPlayersActive, and the pause
+		// starts after they are reconciled out.
+		if ( cvarSystem->GetCVarInteger( "g_artificialPlayerCount" ) > 0 ||
 			 cvarSystem->GetCVarInteger( "g_artificialPlayersActive" ) > 0 ) {
+			return false;
+		}
+		if ( cvarSystem->GetCVarInteger( "bot_minPlayers" ) > 0 &&
+			 cvarSystem->GetCVarInteger( "bot_withHumans" ) == 0 ) {
 			return false;
 		}
 	}

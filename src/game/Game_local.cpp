@@ -3681,7 +3681,9 @@ idGameLocal::ReconcileArtificialPlayers
 openPR06: a multiplayer server's artificial players, one added or removed
 each frame until they number g_artificialPlayerCount, or more where
 bot_minPlayers asks for more players than people are in (at most the free
-player slots), once a listen server's own player is in. It ran inside
+player slots), once a listen server's own player is in. bot_withHumans
+holds that Minimum Players fill until a person is in or still connecting,
+so an empty dedicated server can drop its bots and idle-pause. It ran inside
 RunDebugInfo, which a GOLD build leaves at once without developer 1, so the
 count (Create Server's Bots) did nothing in ordinary play; it runs every
 frame now.
@@ -3723,8 +3725,16 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 
 		// Minimum Players counts people, a connection still being made among
 		// them, so a bot leaves as a person arrives and returns once they go.
+		// bot_withHumans keeps that fill off an empty server: with nobody in
+		// and nobody connecting, the Minimum Players target is zero so the
+		// bots leave and a dedicated server can idle-pause. A fixed
+		// g_artificialPlayerCount (addbot) still stands on its own.
 		const int numPeople = numPlayerSlots - numExistingAP;
-		const int fillBots = idMath::ClampInt( 0, maxClients, bot_minPlayers.GetInteger() ) - numPeople;
+		int fillBots = 0;
+		const int minPlayers = idMath::ClampInt( 0, maxClients, bot_minPlayers.GetInteger() );
+		if ( minPlayers > 0 && ( !bot_withHumans.GetBool() || numPeople > 0 ) ) {
+			fillBots = minPlayers - numPeople;
+		}
 		const int desiredBots = idMath::ClampInt( 0, maxClients,
 			Max( g_artificialPlayerCount.GetInteger(), fillBots ) );
 
