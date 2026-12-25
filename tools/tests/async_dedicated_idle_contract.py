@@ -845,6 +845,462 @@ int main() {
 '''
 
 
+GAME_RECONCILE_SUPPORT = r'''
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+
+using byte = unsigned char;
+
+constexpr int MAX_CLIENTS = 32;
+constexpr int MAX_GENTITIES = 64;
+constexpr int MAX_GAME_MESSAGE_SIZE = 256;
+constexpr int GENTITYNUM_BITS_PLUSCENT = 13;
+constexpr int GAME_RELIABLE_MESSAGE_DELETE_ENT = 1;
+constexpr int GAME_RELIABLE_MESSAGE_INIT_DECL_REMAP = 2;
+constexpr int GAME_RELIABLE_MESSAGE_SPAWN_PLAYER = 3;
+
+template <typename T>
+T Min( T a, T b ) { return a < b ? a : b; }
+template <typename T>
+T Max( T a, T b ) { return a > b ? a : b; }
+
+namespace idMath {
+inline int ClampInt( int min, int max, int value ) {
+    if ( value < min ) return min;
+    if ( value > max ) return max;
+    return value;
+}
+}
+
+struct idStr {
+    std::string value;
+    idStr() = default;
+    idStr( const char *s ) : value( s ? s : "" ) {}
+    const char *c_str() const { return value.c_str(); }
+    static int Icmp( const char *a, const char *b ) {
+        if ( !a ) a = "";
+        if ( !b ) b = "";
+        while ( *a && *b ) {
+            const int ca = std::tolower( static_cast<unsigned char>( *a ) );
+            const int cb = std::tolower( static_cast<unsigned char>( *b ) );
+            if ( ca != cb ) return ca - cb;
+            ++a;
+            ++b;
+        }
+        return std::tolower( static_cast<unsigned char>( *a ) ) -
+               std::tolower( static_cast<unsigned char>( *b ) );
+    }
+};
+
+struct idDict {
+    std::unordered_map<std::string, std::string> kv;
+    void Clear() { kv.clear(); }
+    void Set( const char *k, const char *v ) { kv[ k ] = v ? v : ""; }
+    void SetInt( const char *k, int v ) { kv[ k ] = std::to_string( v ); }
+    int GetInt( const char *k, const char *def = "0" ) const {
+        auto it = kv.find( k );
+        return std::atoi( it == kv.end() ? def : it->second.c_str() );
+    }
+    const char *GetString( const char *k, const char *def = "" ) const {
+        auto it = kv.find( k );
+        return it == kv.end() ? def : it->second.c_str();
+    }
+};
+
+struct idBitMsg {
+    void Init( byte *, int ) {}
+    void BeginWriting() {}
+    void WriteByte( int ) {}
+    void WriteLong( int ) {}
+    void WriteBits( int, int ) {}
+};
+
+struct idMsgQueue {
+    void Init( int ) {}
+};
+
+struct TestCVar {
+    int intVal = 0;
+    int GetInteger() const { return intVal; }
+    bool GetBool() const { return intVal != 0; }
+    void SetInteger( int v ) { intVal = v; }
+};
+
+struct TestCVarSystem {
+    std::unordered_map<std::string, int> ints;
+    void SetInt( const char *name, int v ) { ints[ name ] = v; }
+    int GetCVarInteger( const char *name ) const {
+        auto it = ints.find( name );
+        return it == ints.end() ? 0 : it->second;
+    }
+};
+
+static TestCVarSystem cvarStore, *cvarSystem = &cvarStore;
+
+struct TestCommon {
+    void DPrintf( const char *, ... ) {}
+};
+static TestCommon commonStore, *common = &commonStore;
+
+struct TestNetworkSystem {
+    std::string clientAddresses[ MAX_CLIENTS ];
+    const char *GetClientAddress( int clientNum ) {
+        if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+            return "";
+        }
+        return clientAddresses[ clientNum ].c_str();
+    }
+    void ServerSendReliableMessage( int, const idBitMsg & ) {}
+    void ServerSendReliableMessageExcluding( int, const idBitMsg & ) {}
+};
+static TestNetworkSystem networkStore, *networkSystem = &networkStore;
+
+struct TestMpGame {
+    void ServerClientConnect( int ) {}
+    void EnterGame( int ) {}
+    void DisconnectClient( int ) {}
+};
+
+struct TestEntityStateAllocator {
+    void Free( void * ) {}
+};
+
+struct idTypeInfo { int id; };
+struct idEntity;
+struct idGameLocal;
+extern idGameLocal gameLocal;
+
+struct idEntity {
+    int entityNumber = -1;
+    virtual ~idEntity();
+    virtual bool IsType( const idTypeInfo &t ) const = 0;
+};
+
+struct hhPlayer : idEntity {
+    static const idTypeInfo Type;
+    bool IsType( const idTypeInfo &t ) const override { return t.id == Type.id; }
+};
+const idTypeInfo hhPlayer::Type{ 1 };
+
+struct hhArtificialPlayer : hhPlayer {
+    static const idTypeInfo Type;
+    std::string botName;
+    bool IsType( const idTypeInfo &t ) const override {
+        return t.id == Type.id || t.id == hhPlayer::Type.id;
+    }
+    const char *GetBotCharacterName() const { return botName.c_str(); }
+    void SayBotFarewell() {}
+};
+const idTypeInfo hhArtificialPlayer::Type{ 2 };
+
+static TestCVar g_artificialPlayerCount{ 0 };
+static TestCVar g_artificialPlayersActive{ 0 };
+static TestCVar bot_minPlayers{ 0 };
+static TestCVar bot_withHumans{ 0 };
+
+/* @GAME_HELPERS@ */
+
+struct idGameLocal {
+    idDict serverInfo;
+    int numClients = 0;
+    idDict userInfo[ MAX_CLIENTS ];
+    bool clientConnectionPending[ MAX_CLIENTS ]{};
+    int lastServerRunId = -1;
+    idEntity *entities[ MAX_GENTITIES ]{};
+    int spawnIds[ MAX_GENTITIES ]{};
+    void *clientEntityStates[ MAX_CLIENTS ][ MAX_GENTITIES ]{};
+    int clientPVS[ MAX_CLIENTS ][ 4 ]{};
+    idMsgQueue unreliableSnapMsg[ MAX_CLIENTS ];
+    TestEntityStateAllocator entityStateAllocator;
+    TestMpGame mpGame;
+    bool isMultiplayer = true;
+    bool isServer = true;
+    int localClientNum = -1;
+    int nextBotSeq = 1;
+
+    void ClearState() {
+        for ( int i = 0; i < MAX_GENTITIES; ++i ) {
+            delete entities[ i ];
+            entities[ i ] = nullptr;
+            spawnIds[ i ] = i + 1;
+        }
+        serverInfo.Clear();
+        serverInfo.SetInt( "si_maxPlayers", 8 );
+        numClients = 0;
+        for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+            userInfo[ i ].Clear();
+            clientConnectionPending[ i ] = false;
+            networkStore.clientAddresses[ i ].clear();
+        }
+        lastServerRunId = -1;
+        isMultiplayer = true;
+        isServer = true;
+        localClientNum = -1;
+        nextBotSeq = 1;
+        g_artificialPlayerCount.SetInteger( 0 );
+        g_artificialPlayersActive.SetInteger( 0 );
+        bot_minPlayers.SetInteger( 0 );
+        bot_withHumans.SetInteger( 0 );
+    }
+
+    void SimulateMapClear() {
+        for ( int i = 0; i < MAX_GENTITIES; ++i ) {
+            delete entities[ i ];
+            entities[ i ] = nullptr;
+        }
+        numClients = 0;
+        SyncActiveArtificialPlayers();
+    }
+
+    void Printf( const char *, ... ) {}
+    int GetSpawnId( const idEntity *ent ) const { return ent ? ent->entityNumber + 1 : 0; }
+    void InitClientDeclRemap( int ) {}
+    void FreeSnapshotsOlderThanSequence( int, int ) {}
+    const idDict *GetUserInfo( int clientNum ) const { return &userInfo[ clientNum ]; }
+
+    void SpawnPlayer( int clientNum ) {
+        delete entities[ clientNum ];
+        hhPlayer *p = new hhPlayer();
+        p->entityNumber = clientNum;
+        entities[ clientNum ] = p;
+        if ( clientNum >= numClients ) {
+            numClients = clientNum + 1;
+        }
+    }
+
+    int NumArtificialPlayers() const {
+        int count = 0;
+        const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
+        for ( int i = 0; i < maxClients; ++i ) {
+            if ( entities[ i ] && entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    void SyncActiveArtificialPlayers() const {
+        int count = 0;
+        if ( isMultiplayer && isServer ) {
+            for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+                if ( entities[ i ] && entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+                    ++count;
+                }
+            }
+        }
+        g_artificialPlayersActive.SetInteger( count );
+    }
+
+    bool SpawnArtificialPlayer( const char *characterName = nullptr, int = -1 ) {
+        SyncServerRunId();
+        const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
+        int clientNum = 0;
+        for ( ; clientNum < maxClients; ++clientNum ) {
+            if ( !entities[ clientNum ] && !clientConnectionPending[ clientNum ] ) {
+                break;
+            }
+        }
+        if ( clientNum == maxClients ) {
+            return false;
+        }
+        hhArtificialPlayer *bot = new hhArtificialPlayer();
+        bot->entityNumber = clientNum;
+        bot->botName = ( characterName && characterName[ 0 ] )
+            ? characterName
+            : ( "Bot" + std::to_string( nextBotSeq++ ) );
+        entities[ clientNum ] = bot;
+        userInfo[ clientNum ].Set( "ui_name", bot->botName.c_str() );
+        if ( clientNum >= numClients ) {
+            numClients = clientNum + 1;
+        }
+        SyncActiveArtificialPlayers();
+        return true;
+    }
+
+    bool RemoveArtificialPlayer( const char *name = nullptr ) {
+        const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
+        for ( int i = maxClients - 1; i >= 0; --i ) {
+            if ( !entities[ i ] || !entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+                continue;
+            }
+            hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( entities[ i ] );
+            const idDict *info = GetUserInfo( i );
+            const char *displayName = info ? info->GetString( "ui_name" ) : bot->GetBotCharacterName();
+            if ( name && name[ 0 ] && idStr::Icmp( name, displayName ) &&
+                 idStr::Icmp( name, bot->GetBotCharacterName() ) ) {
+                continue;
+            }
+            ServerClientDisconnect( i );
+            while ( numClients > 0 && !entities[ numClients - 1 ] ) {
+                --numClients;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void SyncServerRunId( void );
+    void ReconcileArtificialPlayers( void );
+    void ServerClientConnect( int clientNum );
+    void ServerClientBegin( int clientNum );
+    void ServerClientDisconnect( int clientNum );
+};
+
+idGameLocal gameLocal;
+
+idEntity::~idEntity() {
+    if ( entityNumber >= 0 && entityNumber < MAX_GENTITIES && gameLocal.entities[ entityNumber ] == this ) {
+        gameLocal.entities[ entityNumber ] = nullptr;
+    }
+}
+
+/* @GAME_METHODS@ */
+'''
+
+GAME_RECONCILE_MAIN = r'''
+static void check( bool ok, const char *message ) {
+    if ( !ok ) {
+        throw std::runtime_error( message );
+    }
+}
+
+static void tickReconcile( int frames ) {
+    for ( int i = 0; i < frames; ++i ) {
+        gameLocal.ReconcileArtificialPlayers();
+    }
+}
+
+int main() {
+    try {
+        // 1. Stale clientConnectionPending across killServer / spawnServer on dedicated server:
+        // Kill() clears async clients and skips ServerClientDisconnect, then Spawn()
+        // increments net_serverRunId. The new empty server must drop stale pending flags
+        // so bot_withHumans does not spawn bots on an empty server.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 1 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "203.0.113.10:27005";
+        gameLocal.ServerClientConnect( 0 );
+        check( gameLocal.clientConnectionPending[ 0 ], "connect did not mark slot 0 pending" );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3 && g_artificialPlayersActive.GetInteger() == 3,
+               "pending remote human did not keep bot_minPlayers filled while loading" );
+
+        // Simulate Kill() -> MapShutdown() (no ServerClientDisconnect) -> Spawn() (runId 2).
+        gameLocal.SimulateMapClear();
+        networkStore.clientAddresses[ 0 ].clear();
+        cvarStore.SetInt( "net_serverRunId", 2 );
+        check( gameLocal.clientConnectionPending[ 0 ], "test setup expects stale pending flag before runId sync" );
+        tickReconcile( 5 );
+        check( !gameLocal.clientConnectionPending[ 0 ], "stale pending flag survived new net_serverRunId" );
+        check( gameLocal.NumArtificialPlayers() == 0 && g_artificialPlayersActive.GetInteger() == 0,
+               "stale pending flag across server restart spawned bots on an empty server" );
+
+        // 2. Belt-and-suspenders live address re-validation within the same server run:
+        // pending slots with "", "bot", "bad", or an existing bot entity must be cleared.
+        for ( const char *badAddr : { "", "bot", "bad" } ) {
+            gameLocal.clientConnectionPending[ 1 ] = true;
+            networkStore.clientAddresses[ 1 ] = badAddr;
+            tickReconcile( 2 );
+            check( !gameLocal.clientConnectionPending[ 1 ],
+                   "ReconcileArtificialPlayers did not clear pending slot with non-remote-human address" );
+            check( gameLocal.NumArtificialPlayers() == 0,
+                   "non-remote-human pending slot kept bot_withHumans active" );
+        }
+        check( gameLocal.SpawnArtificialPlayer( "Phantom" ), "could not spawn test bot in slot 0" );
+        gameLocal.clientConnectionPending[ 0 ] = true;
+        networkStore.clientAddresses[ 0 ] = "203.0.113.11:27005";
+        tickReconcile( 2 );
+        check( !gameLocal.clientConnectionPending[ 0 ], "pending flag on bot-occupied slot was not cleared" );
+        check( gameLocal.NumArtificialPlayers() == 0, "bot-occupied pending slot was miscounted as human" );
+        networkStore.clientAddresses[ 0 ].clear();
+
+        // 3. Map change within the SAME server run must preserve pending remote humans:
+        // InitClient() -> ServerClientConnect() runs before InitFromNewMap(), and
+        // net_serverRunId does not change.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 3 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.7:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.SimulateMapClear();
+        gameLocal.SyncServerRunId(); // same net_serverRunId during InitFromNewMap
+        check( gameLocal.clientConnectionPending[ 0 ], "map change on same server cleared pending remote human" );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3, "pending human across map change did not keep 3 fill bots" );
+        gameLocal.ServerClientBegin( 0 );
+        check( !gameLocal.clientConnectionPending[ 0 ], "ServerClientBegin did not clear pending flag" );
+        tickReconcile( 3 );
+        check( gameLocal.NumArtificialPlayers() == 3, "human begin changed expected fill bot count" );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 0 && g_artificialPlayersActive.GetInteger() == 0,
+               "bots did not drain after last human disconnected" );
+
+        // 4. Listen server start & map change: stale remote pending slot from a prior server
+        // is cleared, while the local host (whose GetClientAddress is "") is counted properly.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 4 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        gameLocal.SyncServerRunId();
+        // Leave stale pending slot 1 from run 4, then kill -> new listen server run 5.
+        gameLocal.clientConnectionPending[ 1 ] = true;
+        cvarStore.SetInt( "net_serverRunId", 5 );
+        gameLocal.localClientNum = 0;
+        networkStore.clientAddresses[ 0 ].clear(); // CopyClientAddress returns "" for localClientNum
+        networkStore.clientAddresses[ 1 ].clear();
+        gameLocal.ServerClientConnect( 0 ); // InitLocalClient(0)
+        check( !gameLocal.clientConnectionPending[ 1 ], "new listen server kept stale remote pending slot" );
+        check( gameLocal.clientConnectionPending[ 0 ], "new listen server did not reserve host slot" );
+        gameLocal.SyncServerRunId(); // InitFromNewMap sees runId already synced to 5
+        check( gameLocal.clientConnectionPending[ 0 ], "InitFromNewMap wiped new listen server host slot" );
+        tickReconcile( 2 );
+        check( gameLocal.NumArtificialPlayers() == 0, "listen server spawned bots before host entity existed" );
+        gameLocal.ServerClientBegin( 0 ); // BeginLocalClient()
+        check( !gameLocal.clientConnectionPending[ 0 ], "host begin did not clear host pending flag" );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3, "listen server host was miscounted with bot_withHumans" );
+        // Even if slot 0 were spuriously marked pending while host exists, host must still count once.
+        gameLocal.clientConnectionPending[ 0 ] = true;
+        tickReconcile( 2 );
+        check( !gameLocal.clientConnectionPending[ 0 ] && gameLocal.NumArtificialPlayers() == 3,
+               "stale pending flag on listen server host miscounted host" );
+
+        // Listen server map change (same runId 5) with host (slot 0) + remote human loading (slot 1).
+        networkStore.clientAddresses[ 1 ] = "198.51.100.8:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientConnect( 1 );
+        gameLocal.SimulateMapClear();
+        gameLocal.SyncServerRunId();
+        gameLocal.ServerClientBegin( 0 );
+        check( !gameLocal.clientConnectionPending[ 0 ] && gameLocal.clientConnectionPending[ 1 ],
+               "listen server map change lost remote pending slot" );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 2,
+               "listen server map change did not count host + pending remote human as 2 people" );
+
+        gameLocal.ClearState();
+        std::puts( "game bot reconcile pending lifecycle: PASS" );
+        return 0;
+    } catch ( const std::exception &e ) {
+        std::fprintf( stderr, "FAIL: %s\n", e.what() );
+        return 1;
+    }
+}
+'''
+
+
 def strip_comments(text: str) -> str:
     return re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
 
@@ -877,10 +1333,16 @@ def verify_static_wiring() -> None:
         require("SyncActiveArtificialPlayers();" in function_body(game_local, sig),
                 f"{sig} must keep g_artificialPlayersActive in sync")
     reconcile = function_body(game_local, "void idGameLocal::ReconcileArtificialPlayers(")
+    require("SyncServerRunId();" in reconcile, "ReconcileArtificialPlayers must sync net_serverRunId")
+    require("IsRemoteHumanClientAddress(" in reconcile, "ReconcileArtificialPlayers must re-validate pending client addresses")
     require("bot_withHumans.GetBool()" in reconcile, "ReconcileArtificialPlayers must honour bot_withHumans")
     require("numPeople > 0" in reconcile, "ReconcileArtificialPlayers must keep Minimum Players fill while a human is present")
+    require("SyncServerRunId();" in function_body(game_local, "void idGameLocal::InitFromNewMap("),
+            "InitFromNewMap must sync net_serverRunId on server map start")
 
     game_network = strip_comments((ROOT / "src/game/Game_network.cpp").read_text(encoding="utf-8"))
+    require("SyncServerRunId();" in function_body(game_network, "void idGameLocal::ServerClientConnect("),
+            "ServerClientConnect must sync net_serverRunId before marking a slot pending")
     for sig in (
         "void idGameLocal::ServerClientConnect(",
         "void idGameLocal::ServerClientDisconnect(",
@@ -919,6 +1381,25 @@ def build_timer_source() -> str:
         .replace("/* @USERCMD_INTERVAL@ */", interval)
         .replace("/* @TIMER_FUNCTIONS@ */", funcs)
         + TIMER_MAIN
+    )
+
+
+def build_game_reconcile_source() -> str:
+    game_local = (ROOT / "src/game/Game_local.cpp").read_text(encoding="utf-8")
+    game_network = (ROOT / "src/game/Game_network.cpp").read_text(encoding="utf-8")
+    helpers = function_body(game_local, "static bool IsRemoteHumanClientAddress(")
+    methods = "\n\n".join((
+        function_body(game_local, "void idGameLocal::SyncServerRunId("),
+        function_body(game_local, "void idGameLocal::ReconcileArtificialPlayers("),
+        function_body(game_network, "void idGameLocal::ServerClientConnect("),
+        function_body(game_network, "void idGameLocal::ServerClientBegin("),
+        function_body(game_network, "void idGameLocal::ServerClientDisconnect("),
+    ))
+    return (
+        GAME_RECONCILE_SUPPORT
+        .replace("/* @GAME_HELPERS@ */", helpers)
+        .replace("/* @GAME_METHODS@ */", methods)
+        + GAME_RECONCILE_MAIN
     )
 
 
@@ -962,6 +1443,7 @@ def main() -> int:
         path = Path(directory)
         run_cpp(compiler, path, "server_idle", build_server_source())
         run_cpp(compiler, path, "async_timer", build_timer_source())
+        run_cpp(compiler, path, "game_bot_reconcile", build_game_reconcile_source())
     print("async_dedicated_idle_contract: ok")
     return 0
 

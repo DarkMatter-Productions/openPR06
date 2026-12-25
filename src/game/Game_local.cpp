@@ -199,6 +199,7 @@ void idGameLocal::Clear( void ) {
 		persistentPlayerInfo[i].Clear();
 	}
 	memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+	lastServerRunId = -1;
 	memset( usercmds, 0, sizeof( usercmds ) );
 	memset( entities, 0, sizeof( entities ) );
 	memset( spawnIds, -1, sizeof( spawnIds ) );
@@ -1586,6 +1587,12 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	this->isServer = isServer;
 	this->isClient = isClient;
 	this->isMultiplayer = nextMultiplayer;
+	if ( isServer ) {
+		SyncServerRunId();
+	} else {
+		memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+		lastServerRunId = -1;
+	}
 
 	Printf( "----------- Game Map Init ------------\n" );
 
@@ -1676,6 +1683,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	isMultiplayer = false;
 	isCoop = false;
 	gameType = GAME_SP;
+	memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+	lastServerRunId = -1;
 
 	Printf( "------- Game Map Init SaveGame -------\n" );
 
@@ -3532,6 +3541,7 @@ bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLev
 		}
 	}
 
+	SyncServerRunId();
 	for (clientNum = 0; clientNum < maxClients; clientNum++) {
 		if (!entities[clientNum] && !clientConnectionPending[clientNum]) {
 			break;
@@ -3674,6 +3684,37 @@ void idGameLocal::RebindArtificialPlayers( void ) {
 }
 //HUMANHEAD END
 
+static bool IsRemoteHumanClientAddress( int clientNum ) {
+	if ( networkSystem == NULL ) {
+		return false;
+	}
+	const char *addr = networkSystem->GetClientAddress( clientNum );
+	return addr != NULL && addr[0] != '\0' &&
+		idStr::Icmp( addr, "bot" ) != 0 &&
+		idStr::Icmp( addr, "bad" ) != 0;
+}
+
+/*
+================
+idGameLocal::SyncServerRunId
+
+openPR06: idAsyncServer::Kill() skips ServerClientDisconnect on a shut-down
+map and does not unload the game module. Clear pending client reservations
+whenever net_serverRunId advances for a new server, while preserving them
+across map changes within the same server run.
+================
+*/
+void idGameLocal::SyncServerRunId( void ) {
+	if ( cvarSystem == NULL ) {
+		return;
+	}
+	const int currentRunId = cvarSystem->GetCVarInteger( "net_serverRunId" );
+	if ( currentRunId != lastServerRunId ) {
+		memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+		lastServerRunId = currentRunId;
+	}
+}
+
 /*
 ================
 idGameLocal::ReconcileArtificialPlayers
@@ -3692,6 +3733,7 @@ frame now.
 void idGameLocal::ReconcileArtificialPlayers( void ) {
 	//HUMANHEAD rww
 	if (isMultiplayer && isServer) {
+		SyncServerRunId();
 		// openPR06: a listen server's own player begins after the map change's
 		// settling frames, in the first free slot. A bot reconciled in before it
 		// took that slot, and the host's arrival then removed the bot and
@@ -3710,8 +3752,12 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 
 		for (int i = 0; i < maxClients; i++) {
 			if ( clientConnectionPending[i] ) {
-				++numPlayerSlots;
-				continue;
+				const bool hasBotEntity = entities[i] != NULL && entities[i]->IsType( hhArtificialPlayer::Type );
+				if ( !hasBotEntity && IsRemoteHumanClientAddress( i ) ) {
+					++numPlayerSlots;
+					continue;
+				}
+				clientConnectionPending[i] = false;
 			}
 			if (entities[i]) {
 				if (entities[i]->IsType(hhPlayer::Type)) {

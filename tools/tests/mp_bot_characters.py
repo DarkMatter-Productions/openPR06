@@ -2134,6 +2134,11 @@ def validate_bot_runtime_regressions() -> None:
         r"\bbool\s+clientConnectionPending\s*\[\s*MAX_CLIENTS\s*\]",
         "pending async-client slot state",
     )
+    require_regex(
+        game_header,
+        r"\bint\s+lastServerRunId\s*;",
+        "server run-id tracking for pending async-client slots",
+    )
     require(
         game_local,
         "memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) )",
@@ -2149,11 +2154,43 @@ def validate_bot_runtime_regressions() -> None:
         "if ( clientConnectionPending[i] )",
         "bot reconciler counts pending async-client slots",
     )
+    sync_run_at = game_local.index("void idGameLocal::SyncServerRunId")
+    sync_run = braced_body(game_local, sync_run_at, "idGameLocal::SyncServerRunId")
+    require(sync_run, '"net_serverRunId"', "pending-slot reset reads net_serverRunId")
+    require(
+        sync_run,
+        "memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) )",
+        "pending-slot reset clears clientConnectionPending on new server",
+    )
+    addr_at = game_local.index("static bool IsRemoteHumanClientAddress")
+    addr_helper = braced_body(game_local, addr_at, "IsRemoteHumanClientAddress")
+    for needle in ('networkSystem->GetClientAddress(', '"bot"', '"bad"'):
+        require(addr_helper, needle, "live remote human client address check")
+    network_header = strip_comments(read(ROOT / "src" / "framework" / "async" / "NetworkSystem.h"))
+    require_regex(
+        network_header,
+        r"\bvirtual\s+const\s+char\s*\*\s*GetClientAddress\s*\(\s*int\s+clientNum\s*\)",
+        "virtual GetClientAddress exposed across game boundary",
+    )
+    require_order(
+        network_header,
+        "ServerSendVoice(",
+        "GetClientAddress(",
+        "GetClientAddress appended after v7 prefix and voice virtuals",
+    )
+    require_order(
+        connect,
+        "SyncServerRunId()",
+        "clientConnectionPending[ clientNum ] = true",
+        "ServerClientConnect syncs net_serverRunId before marking a slot pending",
+    )
     reconcile_at = game_local.index("void idGameLocal::ReconcileArtificialPlayers")
     reconcile = braced_body(
         game_local, reconcile_at, "idGameLocal::ReconcileArtificialPlayers"
     )
     for needle in (
+        "SyncServerRunId()",
+        "IsRemoteHumanClientAddress(",
         "bot_withHumans.GetBool()",
         "numPeople > 0",
         "bot_minPlayers.GetInteger()",

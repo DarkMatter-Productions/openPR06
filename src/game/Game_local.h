@@ -432,6 +432,7 @@ public:
 	int						numClients;				// pulled from serverInfo and verified
 	idDict					userInfo[MAX_CLIENTS];	// client specific settings
 	bool					clientConnectionPending[MAX_CLIENTS]; // async slot reserved between connect and begin
+	int						lastServerRunId;		// net_serverRunId last synced against clientConnectionPending
 	usercmd_t				usercmds[MAX_CLIENTS];	// client input commands
 	idDict					persistentPlayerInfo[MAX_CLIENTS];
 	//HUMANHEAD rww - introducing client entities.
@@ -881,6 +882,7 @@ protected:	// HUMANHEAD
 	void					RegisterLocationsWithSoundWorld();
 	//HUMANHEAD END
 	void					ShowTargets( void );
+	void					SyncServerRunId( void );			// openPR06
 	void					ReconcileArtificialPlayers( void );	// openPR06
 	void					RunDebugInfo( void );
 

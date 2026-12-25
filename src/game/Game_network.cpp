@@ -275,6 +275,8 @@ idGameLocal::ServerClientConnect
 ================
 */
 void idGameLocal::ServerClientConnect( int clientNum ) {
+	SyncServerRunId();
+
 	// The async layer has claimed this slot, but its player entity is not born
 	// until ServerClientBegin.  Keep game-side bot spawning out of that gap.
 	clientConnectionPending[ clientNum ] = true;
