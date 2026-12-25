@@ -4230,6 +4230,12 @@ bool idAsyncServer::ShouldPauseEmptyDedicated( void ) const {
 	if ( idAsyncNetwork::serverDedicated.GetInteger() == 0 ) {
 		return false;
 	}
+	if ( gameFrame == 0 ) {
+		// Run at least one post-map-load game frame before pausing an empty
+		// dedicated server so idMultiplayerGame::Run() can leave INACTIVE and
+		// set pureReady after ExecuteMapChange() has locked pure checksums.
+		return false;
+	}
 	for ( int i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		if ( clients[ i ].clientState >= SCS_PUREWAIT ) {
 			return false;
@@ -4445,6 +4451,11 @@ void idAsyncServer::RunFrame( bool allowBlocking ) {
 		// (nextGameFrameMsec below); only the label the game sees changes.
 		gameTime = gameFrame * common->GetUserCmdMSec();
 		gameTimeResidual -= nextGameFrameMsec;
+
+		if ( ShouldPauseEmptyDedicated() ) {
+			gameTimeResidual = 0;
+			break;
+		}
 	}
 
 	// duplicate usercmds so there is always at least one available to send with snapshots

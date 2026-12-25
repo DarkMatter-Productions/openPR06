@@ -64,6 +64,7 @@ inline int ClampInt( int min, int max, int value ) {
 enum netadrtype_t { NA_BAD = 0, NA_IP, NA_BOT };
 struct netadr_t { netadrtype_t type = NA_IP; int port = 0; };
 enum serverClientState_t { SCS_FREE = 0, SCS_ZOMBIE, SCS_PUREWAIT, SCS_CONNECTED, SCS_INGAME };
+enum allowReply_t { ALLOW_YES = 0, ALLOW_BADPASS, ALLOW_NOTYET, ALLOW_NO };
 
 struct idStr {
     std::string value;
@@ -224,10 +225,28 @@ struct TestPort {
 struct TestGame {
     std::function<void()> onRunFrame;
     int runFrameCalls = 0;
+    bool pureReady = false;
     void SetServerInfo( const idDict & ) {}
     void ThrottleUserInfo() {}
+    allowReply_t ServerAllowClient( int numClients, int maxPlayers, bool siPure, std::string &reason ) const {
+        reason.clear();
+        if ( siPure && !pureReady ) {
+            reason = "#str_07139";
+            return ALLOW_NOTYET;
+        }
+        if ( maxPlayers <= 0 ) {
+            reason = "#str_07140";
+            return ALLOW_NOTYET;
+        }
+        if ( numClients >= maxPlayers ) {
+            reason = "#str_07141";
+            return ALLOW_NOTYET;
+        }
+        return ALLOW_YES;
+    }
     gameReturn_t RunFrame( const usercmd_t * ) {
         ++runFrameCalls;
+        pureReady = true;
         if ( onRunFrame ) {
             onRunFrame();
         }
@@ -294,7 +313,12 @@ struct idAsyncServer {
     void MasterHeartbeat() { heartbeatTimes.push_back( serverTime ); }
     void DropClient( int slot, const char * ) { clients[ slot ].clientState = SCS_ZOMBIE; }
     void CheckClientTimeouts() { timeoutCheckTimes.push_back( serverTime ); }
-    void ExecuteMapChange() {}
+    void ExecuteMapChange() {
+        gameFrame = 0;
+        gameTime = 0;
+        gameTimeResidual = 0;
+        gameStore.pureReady = false;
+    }
     void SendSyncedCvarsBroadcast( const idDict & ) {}
     void SendUserInfoBroadcast( int, const idDict & ) {}
     void LocalClientInput() {}
@@ -332,6 +356,7 @@ static void check( bool ok, const char *message ) {
 static void resetEnv( idAsyncServer &srv ) {
     simClockMs = 0;
     cvarStore = TestCVarSystem{};
+    cvarStore.SetInt( "si_pure", 1 );
     cvarStore.SetInt( "bot_minPlayers", 0 );
     cvarStore.SetInt( "bot_withHumans", 0 );
     cvarStore.SetInt( "g_artificialPlayerCount", 0 );
@@ -343,18 +368,27 @@ static void resetEnv( idAsyncServer &srv ) {
     srv = idAsyncServer{};
 }
 
+static void resetInitializedEmpty( idAsyncServer &srv ) {
+    resetEnv( srv );
+    // Represent a map that has already completed its post-load frame (mpGame.Run()
+    // set pureReady = true and transitioned out of INACTIVE).
+    srv.gameFrame = 1;
+    srv.gameTime = 16;
+    gameStore.pureReady = true;
+}
+
 int main() {
     try {
         idAsyncServer srv;
 
-        // 1. Empty dedicated server with bots off: pauses on 100 ms waits,
-        // advances serverTime and runs housekeeping, runs 0 game frames.
-        resetEnv( srv );
+        // 1. Empty dedicated server with bots off (past initial post-load frame):
+        // pauses on 100 ms waits, advances serverTime and runs housekeeping, runs 0 game frames.
+        resetInitializedEmpty( srv );
         for ( int pass = 0; pass < 50; ++pass ) {
             srv.RunFrame( true );
         }
         check( simClockMs == 5000 && srv.serverTime == 5000, "empty dedicated server clock did not advance 5000 ms" );
-        check( gameStore.runFrameCalls == 0 && srv.gameFrame == 0 && srv.gameTime == 0 && srv.gameTimeResidual == 0,
+        check( gameStore.runFrameCalls == 0 && srv.gameFrame == 1 && srv.gameTime == 16 && srv.gameTimeResidual == 0,
                "empty dedicated server simulated game frames while idle" );
         check( srv.heartbeatTimes.size() == 50 && srv.timeoutCheckTimes.size() == 50,
                "empty dedicated server skipped housekeeping" );
@@ -419,7 +453,7 @@ int main() {
         // 4. Fresh dedicated map with g_artificialPlayerCount 2 (bot_minPlayers 0):
         // must tick and spawn bots, then enabling g_artificialPlayerCount on an already-empty
         // server must also wake and spawn bots.
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         for ( int pass = 0; pass < 10; ++pass ) {
             srv.RunFrame( true );
         }
@@ -447,7 +481,7 @@ int main() {
 
         // 5. RCON enables bot_minPlayers 2 at +80 ms into an idle wait:
         // idle wait is discarded (no 5-frame burst), then the next pass runs 1 frame and spawns a bot.
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         for ( int pass = 0; pass < 5; ++pass ) {
             srv.RunFrame( true );
         }
@@ -481,9 +515,10 @@ int main() {
                "enabling bot_minPlayers via RCON did not run a single clean frame" );
 
         // 5b. bot_withHumans 1: Minimum Players must not keep an empty dedicated
-        // server ticking. RCON can still set bot_minPlayers, but with no humans
-        // the fill target stays zero and the idle pause continues.
-        resetEnv( srv );
+        // server ticking once past its post-load frame. RCON can still set
+        // bot_minPlayers, but with no humans the fill target stays zero and the
+        // idle pause continues.
+        resetInitializedEmpty( srv );
         cvarStore.SetInt( "bot_withHumans", 1 );
         for ( int pass = 0; pass < 5; ++pass ) {
             srv.RunFrame( true );
@@ -512,7 +547,7 @@ int main() {
         // 5c. Last human leaves with bot_withHumans 1 and Minimum Players 2:
         // remaining bots keep the server ticking until they are reconciled out,
         // then the empty dedicated server returns to 100 ms idle waits.
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         cvarStore.SetInt( "bot_withHumans", 1 );
         cvarStore.SetInt( "bot_minPlayers", 2 );
         srv.clients[ 0 ].clientState = SCS_INGAME;
@@ -562,7 +597,7 @@ int main() {
         // 6. 40 OOB queries spaced 50 ms apart followed by a client join at 2050 ms:
         // housekeeping must keep running every <= 100 ms throughout the query stream,
         // 0 game frames during queries, and the join pass runs 1 frame (not 123).
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         for ( int q = 1; q <= 40; ++q ) {
             srv.serverPort.packets.push_back( { q * 50, 'Q' } );
         }
@@ -625,7 +660,7 @@ int main() {
         // 7. Join 90 ms into a 100 ms empty wait:
         // idle wait must be discarded before ProcessMessage moves client to SCS_CONNECTED,
         // running 1 game frame (not 5).
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         srv.serverPort.packets.push_back( { 90, 'J' } );
         srv.onPacket = [&]( byte kind ) -> bool {
             if ( kind == 'J' ) {
@@ -643,7 +678,7 @@ int main() {
         // 8. Last client disconnects mid-pass:
         // exits immediately for housekeeping and final sends without sleeping 100 ms,
         // runs 0 empty game frames, then idles on 100 ms waits while SCS_ZOMBIE expires.
-        resetEnv( srv );
+        resetInitializedEmpty( srv );
         srv.clients[ 0 ].clientState = SCS_INGAME;
         srv.serverPort.packets.push_back( { 5, 'D' } );
         srv.onPacket = [&]( byte kind ) -> bool {
@@ -666,10 +701,12 @@ int main() {
                "post-disconnect pass with zombie client did not enter idle wait" );
 
         // 9. Guardrails that keep an empty server ticking:
-        // SCS_PUREWAIT, bot_minPlayers, g_artificialPlayerCount, g_artificialPlayersActive,
-        // MVD recording, and listen server.
+        // gameFrame == 0 (post-load pureReady init), SCS_PUREWAIT, bot_minPlayers,
+        // g_artificialPlayerCount, g_artificialPlayersActive, MVD recording, and listen server.
         resetEnv( srv );
-        check( srv.ShouldPauseEmptyDedicated(), "baseline empty dedicated server should pause" );
+        check( !srv.ShouldPauseEmptyDedicated(), "fresh map (gameFrame == 0) must run an initial frame before pausing" );
+        srv.gameFrame = 1;
+        check( srv.ShouldPauseEmptyDedicated(), "baseline empty dedicated server should pause once initialized" );
         srv.clients[ 0 ].clientState = SCS_PUREWAIT;
         check( !srv.ShouldPauseEmptyDedicated(), "SCS_PUREWAIT client must not pause server" );
         srv.clients[ 0 ].clientState = SCS_FREE;
@@ -696,6 +733,154 @@ int main() {
         idAsyncNetwork::multiViewDemo.recording = false;
         idAsyncNetwork::serverDedicated.intVal = 0;
         check( !srv.ShouldPauseEmptyDedicated(), "listen server must never use empty dedicated pause" );
+
+        // 10. Pure empty dedicated server with bot_minPlayers 4 and bot_withHumans 1:
+        // must run its initial post-map-load game frame so mpGame.Run() sets pureReady,
+        // then enter idle pause, and allow a client to connect instead of deadlocking
+        // forever on ALLOW_NOTYET (#str_07139).
+        resetEnv( srv );
+        cvarStore.SetInt( "si_pure", 1 );
+        cvarStore.SetInt( "bot_minPlayers", 4 );
+        cvarStore.SetInt( "bot_withHumans", 1 );
+        check( !gameStore.pureReady && !srv.ShouldPauseEmptyDedicated(),
+               "fresh pure dedicated server with bot_withHumans paused before initial frame" );
+        int earlyDenies = 0;
+        int allowedConnects = 0;
+        std::string denyReason;
+        srv.serverPort.packets.push_back( { 5, 'C' } );
+        srv.onPacket = [&]( byte kind ) -> bool {
+            if ( kind == 'C' ) {
+                std::string reason;
+                const allowReply_t reply = gameStore.ServerAllowClient(
+                    srv.GetNumClients(), 8, cvarStore.GetCVarBool( "si_pure" ), reason );
+                if ( reply != ALLOW_YES ) {
+                    ++earlyDenies;
+                    denyReason = reason;
+                    return false;
+                }
+                ++allowedConnects;
+                srv.joinSeenServerTime = srv.serverTime;
+                srv.joinSeenResidual = srv.gameTimeResidual;
+                srv.clients[ 0 ].clientState = SCS_CONNECTED;
+            }
+            return false;
+        };
+        srv.RunFrame( true );
+        check( earlyDenies == 1 && denyReason == "#str_07139",
+               "premature connect before frame 0 should still enforce pureReady check" );
+        check( gameStore.pureReady && srv.gameFrame == 1 && gameStore.runFrameCalls == 1 && srv.gameTimeResidual == 0,
+               "pure empty dedicated server with bot_withHumans did not reach pureReady on frame 0" );
+        check( cvarStore.GetCVarInteger( "g_artificialPlayersActive" ) == 0 && srv.ShouldPauseEmptyDedicated(),
+               "pure empty dedicated server with bot_withHumans did not pause after reaching pureReady" );
+        srv.serverPort.blockingTimeouts.clear();
+        for ( int pass = 0; pass < 10; ++pass ) {
+            srv.RunFrame( true );
+        }
+        check( gameStore.runFrameCalls == 1 && srv.gameFrame == 1 && srv.serverPort.blockingTimeouts.size() == 10,
+               "pure empty dedicated server with bot_withHumans failed to stay paused once pure-ready" );
+        for ( int t : srv.serverPort.blockingTimeouts ) {
+            check( t == DEDICATED_IDLE_PACKET_MSEC,
+                   "pure-ready idle wait with bot_withHumans did not block for DEDICATED_IDLE_PACKET_MSEC" );
+        }
+        const int retryConnectAt = simClockMs + 50;
+        srv.serverPort.packets.push_back( { retryConnectAt, 'C' } );
+        srv.RunFrame( true );
+        check( allowedConnects == 1 && srv.clients[ 0 ].clientState == SCS_CONNECTED,
+               "client connecting to paused pure-ready server (bot_withHumans 1) was refused" );
+        check( srv.joinSeenServerTime == retryConnectAt && srv.joinSeenResidual == 0 && gameStore.runFrameCalls == 2,
+               "connecting to paused pure-ready server (bot_withHumans 1) did not wake cleanly with 1 frame" );
+
+        // 11. Pure empty dedicated server with bot_minPlayers 0 (default):
+        // must reach pureReady on exactly 1 post-load frame even if map-load teardown
+        // leaves a large initial clock delta, then pause and accept connects cleanly.
+        resetEnv( srv );
+        cvarStore.SetInt( "si_pure", 1 );
+        cvarStore.SetInt( "bot_minPlayers", 0 );
+        cvarStore.SetInt( "bot_withHumans", 0 );
+        simClockMs = 80; // simulate 80 ms elapsed between map load end and first RunFrame
+        srv.RunFrame( true );
+        check( gameStore.pureReady && srv.gameFrame == 1 && gameStore.runFrameCalls == 1 && srv.gameTimeResidual == 0,
+               "pure empty dedicated server (bot_minPlayers 0) did not run exactly 1 init frame to reach pureReady" );
+        check( srv.ShouldPauseEmptyDedicated(),
+               "pure empty dedicated server (bot_minPlayers 0) did not pause once pure-ready" );
+        srv.serverPort.blockingTimeouts.clear();
+        for ( int pass = 0; pass < 10; ++pass ) {
+            srv.RunFrame( true );
+        }
+        check( gameStore.runFrameCalls == 1 && srv.gameFrame == 1 && srv.serverPort.blockingTimeouts.size() == 10,
+               "pure empty dedicated server (bot_minPlayers 0) did not stay paused while empty" );
+        for ( int t : srv.serverPort.blockingTimeouts ) {
+            check( t == DEDICATED_IDLE_PACKET_MSEC,
+                   "pure-ready idle wait (bot_minPlayers 0) did not block for DEDICATED_IDLE_PACKET_MSEC" );
+        }
+        allowedConnects = 0;
+        const int stockConnectAt = simClockMs + 40;
+        srv.serverPort.packets.push_back( { stockConnectAt, 'C' } );
+        srv.onPacket = [&]( byte kind ) -> bool {
+            if ( kind == 'C' ) {
+                std::string reason;
+                const allowReply_t reply = gameStore.ServerAllowClient(
+                    srv.GetNumClients(), 8, cvarStore.GetCVarBool( "si_pure" ), reason );
+                check( reply == ALLOW_YES, "pure-ready server (bot_minPlayers 0) rejected client with ALLOW_NOTYET" );
+                ++allowedConnects;
+                srv.clients[ 0 ].clientState = SCS_CONNECTED;
+            }
+            return false;
+        };
+        srv.RunFrame( true );
+        check( allowedConnects == 1 && srv.clients[ 0 ].clientState == SCS_CONNECTED && gameStore.runFrameCalls == 2,
+               "client could not join paused pure-ready server (bot_minPlayers 0)" );
+
+        // 12. Pure empty dedicated map change (both bot_withHumans 1 and bot_minPlayers 0):
+        // ExecuteMapChange resets gameFrame = 0 and mpGame.Reset() resets pureReady = false;
+        // the server must run 1 frame on the new map to restore pureReady, pause again,
+        // and accept connecting clients on the new map.
+        for ( int mode = 0; mode < 2; ++mode ) {
+            resetInitializedEmpty( srv );
+            cvarStore.SetInt( "si_pure", 1 );
+            if ( mode == 0 ) {
+                cvarStore.SetInt( "bot_minPlayers", 4 );
+                cvarStore.SetInt( "bot_withHumans", 1 );
+            } else {
+                cvarStore.SetInt( "bot_minPlayers", 0 );
+                cvarStore.SetInt( "bot_withHumans", 0 );
+            }
+            srv.gameFrame = 500;
+            srv.gameTime = 500 * 16;
+            check( srv.ShouldPauseEmptyDedicated() && gameStore.pureReady,
+                   "pre-map-change server should be pure-ready and paused" );
+
+            srv.ExecuteMapChange();
+            check( !gameStore.pureReady && srv.gameFrame == 0 && !srv.ShouldPauseEmptyDedicated(),
+                   "map change did not unpause empty dedicated server until pureReady is restored" );
+            srv.RunFrame( true );
+            check( gameStore.pureReady && srv.gameFrame == 1 && gameStore.runFrameCalls == 1 && srv.gameTimeResidual == 0,
+                   "post-map-change empty server did not restore pureReady in 1 game frame" );
+            check( srv.ShouldPauseEmptyDedicated(),
+                   "post-map-change empty server did not resume pause after pureReady" );
+            srv.serverPort.blockingTimeouts.clear();
+            for ( int pass = 0; pass < 5; ++pass ) {
+                srv.RunFrame( true );
+            }
+            check( gameStore.runFrameCalls == 1 && srv.serverPort.blockingTimeouts.size() == 5,
+                   "post-map-change empty server did not stay paused" );
+            allowedConnects = 0;
+            srv.serverPort.packets.push_back( { simClockMs + 30, 'C' } );
+            srv.onPacket = [&]( byte kind ) -> bool {
+                if ( kind == 'C' ) {
+                    std::string reason;
+                    const allowReply_t reply = gameStore.ServerAllowClient(
+                        srv.GetNumClients(), 8, cvarStore.GetCVarBool( "si_pure" ), reason );
+                    check( reply == ALLOW_YES, "post-map-change pure server rejected client" );
+                    ++allowedConnects;
+                    srv.clients[ 0 ].clientState = SCS_CONNECTED;
+                }
+                return false;
+            };
+            srv.RunFrame( true );
+            check( allowedConnects == 1 && srv.clients[ 0 ].clientState == SCS_CONNECTED && gameStore.runFrameCalls == 2,
+                   "client could not join pure server after empty map change" );
+        }
 
         std::puts( "dedicated empty idle server loop: PASS" );
         return 0;
@@ -1535,12 +1720,19 @@ def verify_static_wiring() -> None:
         body = function_body(strip_comments((ROOT / rel).read_text(encoding="utf-8")), "void Sys_AsyncThread(")
         require("usleep( openQ4_GetAsyncThreadSleepMsec() * 1000 );" in body, f"{rel} Sys_AsyncThread must use openQ4_GetAsyncThreadSleepMsec()")
 
-    should_pause = function_body(
-        strip_comments((ROOT / "src/framework/async/AsyncServer.cpp").read_text(encoding="utf-8")),
-        "bool idAsyncServer::ShouldPauseEmptyDedicated(",
-    )
+    async_server = strip_comments((ROOT / "src/framework/async/AsyncServer.cpp").read_text(encoding="utf-8"))
+    should_pause = function_body(async_server, "bool idAsyncServer::ShouldPauseEmptyDedicated(")
+    require("gameFrame == 0" in should_pause, "ShouldPauseEmptyDedicated must wait until the initial post-load game frame runs")
     require("bot_withHumans" in should_pause, "ShouldPauseEmptyDedicated must honour bot_withHumans")
     require("bot_minPlayers" in should_pause, "ShouldPauseEmptyDedicated must still honour bot_minPlayers")
+
+    exec_map_change = function_body(async_server, "void idAsyncServer::ExecuteMapChange(")
+    require("gameFrame = 0;" in exec_map_change, "ExecuteMapChange must reset gameFrame to 0 on every map load")
+    require("fileSystem->UpdatePureServerChecksums(" in exec_map_change, "ExecuteMapChange must lock pure checksums")
+
+    mp_game = strip_comments((ROOT / "src/game/MultiplayerGame.cpp").read_text(encoding="utf-8"))
+    mp_run = function_body(mp_game, "void idMultiplayerGame::Run(")
+    require("pureReady = true;" in mp_run, "idMultiplayerGame::Run must set pureReady on the first server frame")
 
     game_local = strip_comments((ROOT / "src/game/Game_local.cpp").read_text(encoding="utf-8"))
     require('idCVar g_artificialPlayersActive( "g_artificialPlayersActive", "0", CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT | CVAR_ROM,' in game_local,
@@ -1563,6 +1755,11 @@ def verify_static_wiring() -> None:
             "InitFromNewMap must sync net_serverRunId on server map start")
 
     game_network = strip_comments((ROOT / "src/game/Game_network.cpp").read_text(encoding="utf-8"))
+    allow_client = function_body(game_network, "allowReply_t idGameLocal::ServerAllowClient(")
+    require('serverInfo.GetInt( "si_pure" ) && !mpGame.IsPureReady()' in allow_client,
+            "ServerAllowClient must keep the pureReady guard intact")
+    require('"#str_07139"' in allow_client and "ALLOW_NOTYET" in allow_client,
+            "ServerAllowClient must still return ALLOW_NOTYET (#str_07139) while pureReady is false")
     require("SyncServerRunId();" in function_body(game_network, "void idGameLocal::ServerClientConnect("),
             "ServerClientConnect must sync net_serverRunId before marking a slot pending")
     for sig in (
