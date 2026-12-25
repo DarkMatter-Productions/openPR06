@@ -35,6 +35,7 @@ SERVER_SUPPORT = r'''
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <vector>
 
 #define ID_INLINE inline
 using byte = unsigned char;
@@ -855,6 +856,7 @@ GAME_RECONCILE_SUPPORT = r'''
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using byte = unsigned char;
 
@@ -862,9 +864,16 @@ constexpr int MAX_CLIENTS = 32;
 constexpr int MAX_GENTITIES = 64;
 constexpr int MAX_GAME_MESSAGE_SIZE = 256;
 constexpr int GENTITYNUM_BITS_PLUSCENT = 13;
+constexpr int BOT_SKILL_LEVELS = 5;
 constexpr int GAME_RELIABLE_MESSAGE_DELETE_ENT = 1;
 constexpr int GAME_RELIABLE_MESSAGE_INIT_DECL_REMAP = 2;
 constexpr int GAME_RELIABLE_MESSAGE_SPAWN_PLAYER = 3;
+
+enum botRemovePreference_t {
+    BOT_REMOVE_ANY = 0,
+    BOT_REMOVE_PREFER_AUTOFILL,
+    BOT_REMOVE_PREFER_MANUAL
+};
 
 template <typename T>
 T Min( T a, T b ) { return a < b ? a : b; }
@@ -989,13 +998,29 @@ struct hhPlayer : idEntity {
 };
 const idTypeInfo hhPlayer::Type{ 1 };
 
+struct idCmdArgs {
+    std::vector<std::string> args;
+    idCmdArgs( std::initializer_list<const char *> init ) {
+        for ( const char *s : init ) {
+            args.emplace_back( s ? s : "" );
+        }
+    }
+    int Argc() const { return static_cast<int>( args.size() ); }
+    const char *Argv( int i ) const {
+        return ( i >= 0 && i < Argc() ) ? args[ i ].c_str() : "";
+    }
+};
+
 struct hhArtificialPlayer : hhPlayer {
     static const idTypeInfo Type;
     std::string botName;
+    bool botAutoFilled = false;
     bool IsType( const idTypeInfo &t ) const override {
         return t.id == Type.id || t.id == hhPlayer::Type.id;
     }
     const char *GetBotCharacterName() const { return botName.c_str(); }
+    bool IsBotAutoFilled() const { return botAutoFilled; }
+    void SetBotAutoFilled( bool autoFilled ) { botAutoFilled = autoFilled; }
     void SayBotFarewell() {}
 };
 const idTypeInfo hhArtificialPlayer::Type{ 2 };
@@ -1004,6 +1029,7 @@ static TestCVar g_artificialPlayerCount{ 0 };
 static TestCVar g_artificialPlayersActive{ 0 };
 static TestCVar bot_minPlayers{ 0 };
 static TestCVar bot_withHumans{ 0 };
+static TestCVar bot_skill{ 3 };
 
 /* @GAME_HELPERS@ */
 
@@ -1060,6 +1086,7 @@ struct idGameLocal {
     }
 
     void Printf( const char *, ... ) {}
+    bool CheatsOk( bool = true ) const { return true; }
     int GetSpawnId( const idEntity *ent ) const { return ent ? ent->entityNumber + 1 : 0; }
     void InitClientDeclRemap( int ) {}
     void FreeSnapshotsOlderThanSequence( int, int ) {}
@@ -1098,7 +1125,7 @@ struct idGameLocal {
         g_artificialPlayersActive.SetInteger( count );
     }
 
-    bool SpawnArtificialPlayer( const char *characterName = nullptr, int = -1 ) {
+    bool SpawnArtificialPlayer( const char *characterName = nullptr, int = -1, bool autoFilled = false ) {
         SyncServerRunId();
         const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
         int clientNum = 0;
@@ -1112,6 +1139,7 @@ struct idGameLocal {
         }
         hhArtificialPlayer *bot = new hhArtificialPlayer();
         bot->entityNumber = clientNum;
+        bot->SetBotAutoFilled( autoFilled );
         bot->botName = ( characterName && characterName[ 0 ] )
             ? characterName
             : ( "Bot" + std::to_string( nextBotSeq++ ) );
@@ -1124,29 +1152,18 @@ struct idGameLocal {
         return true;
     }
 
-    bool RemoveArtificialPlayer( const char *name = nullptr ) {
-        const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
-        for ( int i = maxClients - 1; i >= 0; --i ) {
-            if ( !entities[ i ] || !entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
-                continue;
-            }
-            hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( entities[ i ] );
-            const idDict *info = GetUserInfo( i );
-            const char *displayName = info ? info->GetString( "ui_name" ) : bot->GetBotCharacterName();
-            if ( name && name[ 0 ] && idStr::Icmp( name, displayName ) &&
-                 idStr::Icmp( name, bot->GetBotCharacterName() ) ) {
-                continue;
-            }
-            ServerClientDisconnect( i );
-            while ( numClients > 0 && !entities[ numClients - 1 ] ) {
-                --numClients;
-            }
-            return true;
+    int RemoveArtificialPlayers( void ) {
+        int removed = 0;
+        while ( RemoveArtificialPlayer() ) {
+            ++removed;
         }
-        return false;
+        return removed;
     }
 
     void SyncServerRunId( void );
+    bool RemoveArtificialPlayer( const char *name = nullptr,
+        botRemovePreference_t preference = BOT_REMOVE_ANY,
+        bool *removedAutoFilled = nullptr );
     void ReconcileArtificialPlayers( void );
     void ServerClientConnect( int clientNum );
     void ServerClientBegin( int clientNum );
@@ -1161,7 +1178,21 @@ idEntity::~idEntity() {
     }
 }
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4100)
+#elif defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#endif
+
 /* @GAME_METHODS@ */
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 '''
 
 GAME_RECONCILE_MAIN = r'''
@@ -1169,6 +1200,32 @@ static void check( bool ok, const char *message ) {
     if ( !ok ) {
         throw std::runtime_error( message );
     }
+}
+
+static bool hasBotNamed( const char *name ) {
+    const int maxClients = gameLocal.serverInfo.GetInt( "si_maxPlayers" );
+    for ( int i = 0; i < maxClients; ++i ) {
+        if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+            const hhArtificialPlayer *bot = static_cast<const hhArtificialPlayer *>( gameLocal.entities[ i ] );
+            if ( idStr::Icmp( bot->GetBotCharacterName(), name ) == 0 ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static int findBotSlot( bool autoFilled ) {
+    const int maxClients = gameLocal.serverInfo.GetInt( "si_maxPlayers" );
+    for ( int i = 0; i < maxClients; ++i ) {
+        if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( hhArtificialPlayer::Type ) ) {
+            const hhArtificialPlayer *bot = static_cast<const hhArtificialPlayer *>( gameLocal.entities[ i ] );
+            if ( bot->IsBotAutoFilled() == autoFilled ) {
+                return i;
+            }
+        }
+    }
+    return -1;
 }
 
 static void tickReconcile( int frames ) {
@@ -1290,6 +1347,171 @@ int main() {
         check( gameLocal.NumArtificialPlayers() == 2,
                "listen server map change did not count host + pending remote human as 2 people" );
 
+        // 5. addbot while bot_minPlayers autofill bots are active must NOT convert
+        // autofill bots into permanent bots; when the last human leaves, only the
+        // manual bot stays.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 6 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.20:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3 && g_artificialPlayerCount.GetInteger() == 0,
+               "baseline autofill with 1 human did not leave g_artificialPlayerCount at 0" );
+        Cmd_AddBot_f( idCmdArgs{ "addbot", "Tommy", "5" } );
+        check( g_artificialPlayerCount.GetInteger() == 1,
+               "addbot converted autofill bots into permanent g_artificialPlayerCount" );
+        check( hasBotNamed( "Tommy" ), "addbot did not spawn Tommy" );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3 && hasBotNamed( "Tommy" ),
+               "reconciler evicted manual Tommy instead of an autofill bot" );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 1 && g_artificialPlayerCount.GetInteger() == 1 &&
+               hasBotNamed( "Tommy" ),
+               "autofill bots did not drain after last human left while preserving manual Tommy" );
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( gameLocal.NumArtificialPlayers() == 0 && g_artificialPlayerCount.GetInteger() == 0 &&
+               g_artificialPlayersActive.GetInteger() == 0,
+               "removebot did not remove last manual bot and drop count to 0" );
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( g_artificialPlayerCount.GetInteger() == 0,
+               "removebot on empty server dropped g_artificialPlayerCount below 0" );
+
+        // 6. removebot on autofill bots must NOT lock in the remaining autofill bots.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 7 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.21:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 3 && g_artificialPlayerCount.GetInteger() == 0,
+               "autofill setup failed before removebot check" );
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( g_artificialPlayerCount.GetInteger() == 0,
+               "removebot locked in remaining autofill bots into g_artificialPlayerCount" );
+        tickReconcile( 3 );
+        check( gameLocal.NumArtificialPlayers() == 3, "bot_minPlayers did not refill after removing autofill bot" );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 0 && g_artificialPlayersActive.GetInteger() == 0,
+               "autofill bots did not drain after removebot + human disconnect" );
+
+        // 7. Mixed manual + autofill: removing a named autofill bot preserves the manual bot,
+        // while an unnamed removebot undoes the manual bot even if an autofill bot sits in a higher slot.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 8 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.22:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        Cmd_AddBot_f( idCmdArgs{ "addbot", "Tommy" } );
+        tickReconcile( 3 );
+        check( g_artificialPlayerCount.GetInteger() == 1 && hasBotNamed( "Tommy" ),
+               "mixed roster setup failed" );
+        const int autoSlot = findBotSlot( true );
+        check( autoSlot >= 0, "expected at least one autofill bot in mixed roster" );
+        const std::string autoName = static_cast<hhArtificialPlayer *>( gameLocal.entities[ autoSlot ] )->GetBotCharacterName();
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot", autoName.c_str() } );
+        check( g_artificialPlayerCount.GetInteger() == 1 && hasBotNamed( "Tommy" ),
+               "removing named autofill bot unexpectedly dropped manual count or manual bot" );
+        tickReconcile( 3 ); // spawns replacement autofill bot in highest free slot
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( g_artificialPlayerCount.GetInteger() == 0 && !hasBotNamed( "Tommy" ),
+               "unnamed removebot did not undo the manual bot in a mixed roster" );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 0, "mixed roster did not drain after manual bot was removed" );
+
+        // 8. spawnArtificialPlayer matches addbot (does not promote autofill bots).
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 9 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.23:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        Cmd_SpawnArtificialPlayer_f( idCmdArgs{ "spawnArtificialPlayer" } );
+        check( g_artificialPlayerCount.GetInteger() == 1,
+               "spawnArtificialPlayer promoted autofill bots into g_artificialPlayerCount" );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 1 && g_artificialPlayerCount.GetInteger() == 1,
+               "spawnArtificialPlayer did not leave exactly 1 manual bot after human left" );
+
+        // 9. ServerClientConnect displacing an autofill vs manual bot.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 10 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.24:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        Cmd_AddBot_f( idCmdArgs{ "addbot", "Tommy" } );
+        tickReconcile( 3 );
+        const int displacedAutoSlot = findBotSlot( true );
+        const int displacedManualSlot = findBotSlot( false );
+        check( displacedAutoSlot >= 0 && displacedManualSlot >= 0, "expected both autofill and manual slots" );
+        networkStore.clientAddresses[ displacedAutoSlot ] = "198.51.100.25:27005";
+        gameLocal.ServerClientConnect( displacedAutoSlot );
+        check( g_artificialPlayerCount.GetInteger() == 1,
+               "displacing an autofill bot unexpectedly lowered g_artificialPlayerCount" );
+        networkStore.clientAddresses[ displacedManualSlot ] = "198.51.100.26:27005";
+        gameLocal.ServerClientConnect( displacedManualSlot );
+        check( g_artificialPlayerCount.GetInteger() == 0,
+               "displacing a manual bot did not lower g_artificialPlayerCount" );
+
+        // 10. Plain g_artificialPlayerCount / bot_withHumans 0 compatibility & direct cvar override.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 11 );
+        bot_minPlayers.SetInteger( 0 );
+        bot_withHumans.SetInteger( 0 );
+        Cmd_AddBot_f( idCmdArgs{ "addbot", "Jen" } );
+        Cmd_AddBot_f( idCmdArgs{ "addbot", "Becky" } );
+        check( g_artificialPlayerCount.GetInteger() == 2 && gameLocal.NumArtificialPlayers() == 2,
+               "plain addbot with bot_minPlayers 0 broke" );
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( g_artificialPlayerCount.GetInteger() == 1 && gameLocal.NumArtificialPlayers() == 1,
+               "plain removebot with bot_minPlayers 0 broke" );
+        Cmd_RemoveBots_f( idCmdArgs{ "removebots" } );
+        check( g_artificialPlayerCount.GetInteger() == 0 && gameLocal.NumArtificialPlayers() == 0,
+               "removebots did not zero g_artificialPlayerCount" );
+
+        // Direct cvar raise over autofill bots followed by human leave + removebot:
+        // removebot must cap g_artificialPlayerCount to remaining bots so the removed bot stays gone.
+        gameLocal.ClearState();
+        cvarStore.SetInt( "net_serverRunId", 12 );
+        bot_minPlayers.SetInteger( 4 );
+        bot_withHumans.SetInteger( 1 );
+        networkStore.clientAddresses[ 0 ] = "198.51.100.27:27005";
+        gameLocal.ServerClientConnect( 0 );
+        gameLocal.ServerClientBegin( 0 );
+        tickReconcile( 5 );
+        g_artificialPlayerCount.SetInteger( 2 );
+        gameLocal.ServerClientDisconnect( 0 );
+        networkStore.clientAddresses[ 0 ].clear();
+        tickReconcile( 5 );
+        check( gameLocal.NumArtificialPlayers() == 2 && g_artificialPlayerCount.GetInteger() == 2,
+               "direct g_artificialPlayerCount 2 did not hold 2 bots after human left" );
+        Cmd_RemoveBot_f( idCmdArgs{ "removebot" } );
+        check( g_artificialPlayerCount.GetInteger() == 1 && gameLocal.NumArtificialPlayers() == 1,
+               "removebot after direct g_artificialPlayerCount raise did not lower count" );
+        tickReconcile( 3 );
+        check( gameLocal.NumArtificialPlayers() == 1,
+               "reconciler respawned a bot removed after direct g_artificialPlayerCount raise" );
+
         gameLocal.ClearState();
         std::puts( "game bot reconcile pending lifecycle: PASS" );
         return 0;
@@ -1387,13 +1609,20 @@ def build_timer_source() -> str:
 def build_game_reconcile_source() -> str:
     game_local = (ROOT / "src/game/Game_local.cpp").read_text(encoding="utf-8")
     game_network = (ROOT / "src/game/Game_network.cpp").read_text(encoding="utf-8")
+    sys_cmds = (ROOT / "src/game/gamesys/SysCmds.cpp").read_text(encoding="utf-8")
     helpers = function_body(game_local, "static bool IsRemoteHumanClientAddress(")
     methods = "\n\n".join((
         function_body(game_local, "void idGameLocal::SyncServerRunId("),
+        function_body(game_local, "bool idGameLocal::RemoveArtificialPlayer("),
         function_body(game_local, "void idGameLocal::ReconcileArtificialPlayers("),
         function_body(game_network, "void idGameLocal::ServerClientConnect("),
         function_body(game_network, "void idGameLocal::ServerClientBegin("),
         function_body(game_network, "void idGameLocal::ServerClientDisconnect("),
+        function_body(sys_cmds, "void Cmd_SpawnArtificialPlayer_f("),
+        function_body(sys_cmds, "static bool BotCommandServerOk("),
+        function_body(sys_cmds, "static void Cmd_AddBot_f("),
+        function_body(sys_cmds, "static void Cmd_RemoveBot_f("),
+        function_body(sys_cmds, "static void Cmd_RemoveBots_f("),
     ))
     return (
         GAME_RECONCILE_SUPPORT

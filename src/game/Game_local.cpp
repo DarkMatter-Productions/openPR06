@@ -3504,7 +3504,7 @@ void idGameLocal::GetAPUserInfo( idDict &dict, int clientNum,
 	dict.SetInt( "ui_modelNum", idMath::ClampInt( 0, 18, modelNum ) );
 }
 
-bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLevel ) {
+bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLevel, bool autoFilled ) {
 	idEntity	*ent;
 	idDict		dict;
 	idDict		apUI;
@@ -3570,6 +3570,7 @@ bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLev
 	}
 
 	hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( ent );
+	bot->SetBotAutoFilled( autoFilled );
 	const idDict *spawnedUI = GetUserInfo( clientNum );
 	if ( spawnedUI ) {
 		apUI.Copy( *spawnedUI );
@@ -3611,8 +3612,10 @@ void idGameLocal::SyncActiveArtificialPlayers( void ) const {
 	g_artificialPlayersActive.SetInteger( count );
 }
 
-bool idGameLocal::RemoveArtificialPlayer( const char *name ) {
+bool idGameLocal::RemoveArtificialPlayer( const char *name, botRemovePreference_t preference, bool *removedAutoFilled ) {
 	const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
+	int targetSlot = -1;
+	int fallbackSlot = -1;
 	for ( int i = maxClients - 1; i >= 0; --i ) {
 		if ( !entities[i] || !entities[i]->IsType( hhArtificialPlayer::Type ) ) {
 			continue;
@@ -3624,9 +3627,31 @@ bool idGameLocal::RemoveArtificialPlayer( const char *name ) {
 			idStr::Icmp( name, bot->GetBotCharacterName() ) ) {
 			continue;
 		}
+		if ( fallbackSlot < 0 ) {
+			fallbackSlot = i;
+		}
+		const bool matchesPreference =
+			preference == BOT_REMOVE_ANY ||
+			( preference == BOT_REMOVE_PREFER_AUTOFILL && bot->IsBotAutoFilled() ) ||
+			( preference == BOT_REMOVE_PREFER_MANUAL && !bot->IsBotAutoFilled() );
+		if ( matchesPreference ) {
+			targetSlot = i;
+			break;
+		}
+	}
+	if ( targetSlot < 0 ) {
+		targetSlot = fallbackSlot;
+	}
+	if ( targetSlot >= 0 ) {
+		hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( entities[targetSlot] );
+		const idDict *info = GetUserInfo( targetSlot );
+		const char *displayName = info ? info->GetString( "ui_name" ) : bot->GetBotCharacterName();
+		if ( removedAutoFilled != NULL ) {
+			*removedAutoFilled = bot->IsBotAutoFilled();
+		}
 		idStr removedName = displayName;
 		bot->SayBotFarewell();
-		ServerClientDisconnect( i );
+		ServerClientDisconnect( targetSlot );
 		while ( numClients > 0 && !entities[numClients - 1] ) {
 			--numClients;
 		}
@@ -3747,6 +3772,7 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 			}
 		}
 		int numExistingAP = 0;
+		int numFixedAP = 0;
 		int numPlayerSlots = 0;
 		const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
 
@@ -3763,6 +3789,9 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 				if (entities[i]->IsType(hhPlayer::Type)) {
 					if (entities[i]->IsType(hhArtificialPlayer::Type)) {
 						numExistingAP++;
+						if ( !static_cast<const hhArtificialPlayer *>( entities[i] )->IsBotAutoFilled() ) {
+							numFixedAP++;
+						}
 					}
 					numPlayerSlots++;
 				}
@@ -3781,15 +3810,17 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 		if ( minPlayers > 0 && ( !bot_withHumans.GetBool() || numPeople > 0 ) ) {
 			fillBots = minPlayers - numPeople;
 		}
+		const int fixedBots = Max( 0, g_artificialPlayerCount.GetInteger() );
 		const int desiredBots = idMath::ClampInt( 0, maxClients,
-			Max( g_artificialPlayerCount.GetInteger(), fillBots ) );
+			Max( fixedBots, fillBots ) );
 
 		// Reconcile one slot per frame so joins, leaves and cvar edits cannot cause
 		// a burst of entity/snapshot churn in one server tick.
 		if ( numExistingAP < desiredBots && numPlayerSlots < maxClients ) {
-			SpawnArtificialPlayer();
+			const bool spawnAsAutoFill = numFixedAP >= fixedBots;
+			SpawnArtificialPlayer( NULL, -1, spawnAsAutoFill );
 		} else if ( numExistingAP > desiredBots ) {
-			RemoveArtificialPlayer();
+			RemoveArtificialPlayer( NULL, BOT_REMOVE_PREFER_AUTOFILL );
 		}
 		SyncActiveArtificialPlayers();
 	}

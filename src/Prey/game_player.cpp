@@ -8870,6 +8870,7 @@ hhArtificialPlayer::hhArtificialPlayer(void) {
 	botCharacter = NULL;
 	botSkill = 3;
 	effectiveBotSkill = 3.0f;
+	botAutoFilled = false;
 	botLastSeenPosition = vec3_origin;
 	botBelievedTarget = vec3_origin;
 	botBelievedVelocity = vec3_origin;

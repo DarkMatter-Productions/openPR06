@@ -426,6 +426,12 @@ ID_INLINE int idEntityPtr<type>::GetEntityNum( void ) const {
 
 //============================================================================
 
+enum botRemovePreference_t {
+	BOT_REMOVE_ANY = 0,
+	BOT_REMOVE_PREFER_AUTOFILL,
+	BOT_REMOVE_PREFER_MANUAL
+};
+
 class idGameLocal : public idGame {
 public:
 	idDict					serverInfo;				// all the tunable parameters, like numclients, etc
@@ -764,8 +770,10 @@ public:
 	void					GetAPUserInfo( idDict &dict, int clientNum,
 							const rvBotCharacter *character = NULL, int skillLevel = -1 );
 	bool					SpawnArtificialPlayer( const char *characterName = NULL,
-							int skillLevel = -1 );
-	bool					RemoveArtificialPlayer( const char *name = NULL );
+							int skillLevel = -1, bool autoFilled = false );
+	bool					RemoveArtificialPlayer( const char *name = NULL,
+							botRemovePreference_t preference = BOT_REMOVE_ANY,
+							bool *removedAutoFilled = NULL );
 	int					RemoveArtificialPlayers( void );
 	int					NumArtificialPlayers( void ) const;
 	void					SyncActiveArtificialPlayers( void ) const;

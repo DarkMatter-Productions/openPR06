@@ -913,6 +913,8 @@ public:
 	const char *		GetBotCharacterName( void ) const { return botCharacterName.c_str(); }
 	int					GetBotSkill( void ) const { return botSkill; }
 	float				GetEffectiveBotSkill( void ) const { return effectiveBotSkill; }
+	bool				IsBotAutoFilled( void ) const { return botAutoFilled; }
+	void				SetBotAutoFilled( bool autoFilled ) { botAutoFilled = autoFilled; }
 
 	bool				QueueBotChat( rvBotChatEvent event, const idPlayer *other = NULL,
 							const char *weaponName = NULL, const char *itemName = NULL );
@@ -959,6 +961,7 @@ protected:
 	botTraits_t			botTraits;
 	int					botSkill;
 	float				effectiveBotSkill;
+	bool				botAutoFilled;
 
 	idEntityPtr<hhPlayer>	botEnemy;
 	idEntityPtr<idEntity>	botItemGoal;

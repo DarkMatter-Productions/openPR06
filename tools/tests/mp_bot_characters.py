@@ -1641,11 +1641,31 @@ def validate_cvars_and_commands() -> None:
             "idGameLocal::InitConsoleCommands",
         )
 
-    # addbot grew an optional per-bot skill override; the handler has to read it.
+    # addbot grew an optional per-bot skill override; the handler has to read it
+    # and increment the fixed count without locking in bot_minPlayers autofill bots.
     handler = source[source.index("Cmd_AddBot_f") :][:1800]
     require(handler, "args.Argv( 2 )", "Cmd_AddBot_f skill argument")
     require(handler, "BOT_SKILL_LEVELS", "Cmd_AddBot_f skill argument")
     require(handler, "SpawnArtificialPlayer( character, skill )", "Cmd_AddBot_f spawn")
+    addbot_body = braced_body(source, source.index("static void Cmd_AddBot_f"), "Cmd_AddBot_f")
+    if "NumArtificialPlayers()" in addbot_body:
+        raise AssertionError(
+            "Cmd_AddBot_f writes total NumArtificialPlayers() to g_artificialPlayerCount, "
+            "which converts bot_minPlayers autofill bots into permanent bots"
+        )
+    spawn_ap_body = braced_body(
+        source, source.index("void Cmd_SpawnArtificialPlayer_f"), "Cmd_SpawnArtificialPlayer_f"
+    )
+    if "NumArtificialPlayers()" in spawn_ap_body:
+        raise AssertionError(
+            "Cmd_SpawnArtificialPlayer_f writes total NumArtificialPlayers() to "
+            "g_artificialPlayerCount, which converts autofill bots into permanent bots"
+        )
+    removebot_body = braced_body(
+        source, source.index("static void Cmd_RemoveBot_f"), "Cmd_RemoveBot_f"
+    )
+    for needle in ("BOT_REMOVE_PREFER_MANUAL", "removedAutoFilled", "Min("):
+        require(removebot_body, needle, "Cmd_RemoveBot_f autofill-safe count update")
 
     for function in (
         "Cmd_RemoveBot_f",
@@ -2191,6 +2211,8 @@ def validate_bot_runtime_regressions() -> None:
     for needle in (
         "SyncServerRunId()",
         "IsRemoteHumanClientAddress(",
+        "IsBotAutoFilled()",
+        "BOT_REMOVE_PREFER_AUTOFILL",
         "bot_withHumans.GetBool()",
         "numPeople > 0",
         "bot_minPlayers.GetInteger()",

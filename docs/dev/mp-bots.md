@@ -70,8 +70,10 @@ MultiPrey's Create Server sets `bot_minPlayers` from its Bots tab (Minimum
 Players), beside `bot_skill`, `bot_skillVariance`, `bot_chat` and
 `bot_characters`, and clears `g_artificialPlayerCount` as the server starts,
 so a fixed count left from an earlier server does not add to it. The
-named commands below update that count after a manual change so the automatic
-reconciler does not immediately undo the command. It is explicitly non-cheat,
+named commands below update that count for manual bots only, so `addbot` and
+`removebot` do not convert `bot_minPlayers` autofill bots into permanent bots
+and the automatic reconciler does not immediately undo a manual change. It is
+explicitly non-cheat,
 so those count updates work on an ordinary multiplayer server without enabling
 developer cheats. A real network connection reserves its client slot from
 `ServerClientConnect` until `ServerClientBegin` has created the human player;
