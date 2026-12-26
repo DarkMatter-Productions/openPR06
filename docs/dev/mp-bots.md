@@ -58,12 +58,22 @@ take). `bot_minPlayers` (archived, 0 to 32) asks for more where people are
 few: the reconciler wants at least that many players less the people in
 (a connection still being made counts as one), so a bot leaves as a person
 arrives and comes back once they go; the larger of the two counts wins.
+`bot_withHumans` (archived, default 0) leaves that Minimum Players fill
+unchanged. Set it to 1 and `bot_minPlayers` asks for bots only while at
+least one human player or pending human connection is present; when the
+last person leaves, that fill target drops to zero, the bots are removed
+one per frame, and an empty dedicated server can enter its idle pause.
+A fixed `g_artificialPlayerCount` or a manual `addbot` still keeps bots
+on an empty server. Arena Campaign sets `bot_minPlayers` to 0 and adds
+its authored bots with `addbot`, so the campaign roster is unaffected.
 MultiPrey's Create Server sets `bot_minPlayers` from its Bots tab (Minimum
 Players), beside `bot_skill`, `bot_skillVariance`, `bot_chat` and
 `bot_characters`, and clears `g_artificialPlayerCount` as the server starts,
 so a fixed count left from an earlier server does not add to it. The
-named commands below update that count after a manual change so the automatic
-reconciler does not immediately undo the command. It is explicitly non-cheat,
+named commands below update that count for manual bots only, so `addbot` and
+`removebot` do not convert `bot_minPlayers` autofill bots into permanent bots
+and the automatic reconciler does not immediately undo a manual change. It is
+explicitly non-cheat,
 so those count updates work on an ordinary multiplayer server without enabling
 developer cheats. A real network connection reserves its client slot from
 `ServerClientConnect` until `ServerClientBegin` has created the human player;
@@ -613,6 +623,8 @@ Quote names that contain spaces, for example `addbot "Elite Hunter" 5` or
 
 | Cvar | Default | Effect |
 | --- | --- | --- |
+| `bot_minPlayers` | `0` | Fill the server with bots until it holds this many players, leaving as people join and returning as they leave. |
+| `bot_withHumans` | `0` | When set, `bot_minPlayers` fills only while a human player or pending human connection is present; an empty dedicated server then drops its bots and can idle-pause. |
 | `bot_skill` | `3` | Baseline difficulty from 1 (easiest) through 5 (hardest). |
 | `bot_characters` | `1` | Enable named style/model/voice content; 0 uses only the baseline curve. |
 | `bot_forceCharacter` | `` | Session-only tuning name that makes automatic selection choose one character. |
@@ -657,7 +669,7 @@ checks:
   turn;
 - portal goals and the post-portal ignore window;
 - display names for `$weapon` and `$map`;
-- the seven documented cvars and the registered commands; and
+- the nine documented cvars and the registered commands; and
 - packed-content and non-fatal parser contracts.
 
 `tools/tests/mp_bot_navigation.py` remains explicitly deferred. The current

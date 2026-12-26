@@ -187,10 +187,14 @@ public:
 	virtual float			ClientGetIncomingPacketLoss( void );
 
 	// openPR06: appended after Prey's v7 vtable prefix so every v7 slot keeps
-	// its offset while allowing the in-tree game module to send voice across
-	// the DLL boundary.
+	// its offset while allowing the in-tree game module to send voice and
+	// query live client addresses across the DLL boundary.
 	virtual bool			ClientSendVoice( const idBitMsg &msg );
 	virtual bool			ServerSendVoice( int clientNum, const idBitMsg &msg );
+	// openQ4 MP-18: a connected remote client's endpoint as Sys_NetAdrToString
+	// prints it; "" for a free slot, the listen server's own player and an
+	// inactive server. A bot reads "bot".
+	virtual const char *	GetClientAddress( int clientNum );
 
 	// Engine-only helpers below are deliberately non-virtual. Adding them to the
 	// vtable would shift every Prey idNetworkSystem call across the DLL boundary.
@@ -215,12 +219,6 @@ public:
 
 	// RAVEN BEGIN
 // ddynerman: added some utility functions
-	// uses a static buffer, copy it before calling in game again
-	// openQ4 MP-18: a connected remote client's endpoint as Sys_NetAdrToString
-	// prints it; "" for a free slot, the listen server's own player and an
-	// inactive server. A bot reads "bot". Non-virtual in openPR06: Prey's v7
-	// vtable ends at ClientGetIncomingPacketLoss.
-	const char*		GetClientAddress(int clientNum);
 	void			AddFriend(int clientNum) { }
 	void			RemoveFriend(int clientNum) { }
 	// for MP games

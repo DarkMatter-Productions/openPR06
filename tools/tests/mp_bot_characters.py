@@ -1548,6 +1548,8 @@ def validate_cvars_and_commands() -> None:
     cvar_table = cvar_table[: cvar_table.index("\n## ", 1)]
     documented = re.findall(r"^\|\s*`(bot_\w+)`\s*\|\s*`([^`]*)`\s*\|", cvar_table, re.MULTILINE)
     expected_defaults = {
+        "bot_minPlayers": "0",
+        "bot_withHumans": "0",
         "bot_skill": "3",
         "bot_characters": "1",
         "bot_forceCharacter": "",
@@ -1559,7 +1561,7 @@ def validate_cvars_and_commands() -> None:
     documented_defaults = {name: default.strip('"') for name, default in documented}
     if len(documented) != len(expected_defaults) or documented_defaults != expected_defaults:
         raise AssertionError(
-            "docs/dev/mp-bots.md bot cvars/defaults differ from the seven-cvar contract; "
+            "docs/dev/mp-bots.md bot cvars/defaults differ from the nine-cvar contract; "
             f"expected {expected_defaults}, found {documented_defaults}"
         )
 
@@ -1639,11 +1641,31 @@ def validate_cvars_and_commands() -> None:
             "idGameLocal::InitConsoleCommands",
         )
 
-    # addbot grew an optional per-bot skill override; the handler has to read it.
+    # addbot grew an optional per-bot skill override; the handler has to read it
+    # and increment the fixed count without locking in bot_minPlayers autofill bots.
     handler = source[source.index("Cmd_AddBot_f") :][:1800]
     require(handler, "args.Argv( 2 )", "Cmd_AddBot_f skill argument")
     require(handler, "BOT_SKILL_LEVELS", "Cmd_AddBot_f skill argument")
     require(handler, "SpawnArtificialPlayer( character, skill )", "Cmd_AddBot_f spawn")
+    addbot_body = braced_body(source, source.index("static void Cmd_AddBot_f"), "Cmd_AddBot_f")
+    if "NumArtificialPlayers()" in addbot_body:
+        raise AssertionError(
+            "Cmd_AddBot_f writes total NumArtificialPlayers() to g_artificialPlayerCount, "
+            "which converts bot_minPlayers autofill bots into permanent bots"
+        )
+    spawn_ap_body = braced_body(
+        source, source.index("void Cmd_SpawnArtificialPlayer_f"), "Cmd_SpawnArtificialPlayer_f"
+    )
+    if "NumArtificialPlayers()" in spawn_ap_body:
+        raise AssertionError(
+            "Cmd_SpawnArtificialPlayer_f writes total NumArtificialPlayers() to "
+            "g_artificialPlayerCount, which converts autofill bots into permanent bots"
+        )
+    removebot_body = braced_body(
+        source, source.index("static void Cmd_RemoveBot_f"), "Cmd_RemoveBot_f"
+    )
+    for needle in ("BOT_REMOVE_PREFER_MANUAL", "removedAutoFilled", "Min("):
+        require(removebot_body, needle, "Cmd_RemoveBot_f autofill-safe count update")
 
     for function in (
         "Cmd_RemoveBot_f",
@@ -2132,6 +2154,11 @@ def validate_bot_runtime_regressions() -> None:
         r"\bbool\s+clientConnectionPending\s*\[\s*MAX_CLIENTS\s*\]",
         "pending async-client slot state",
     )
+    require_regex(
+        game_header,
+        r"\bint\s+lastServerRunId\s*;",
+        "server run-id tracking for pending async-client slots",
+    )
     require(
         game_local,
         "memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) )",
@@ -2146,6 +2173,63 @@ def validate_bot_runtime_regressions() -> None:
         game_local,
         "if ( clientConnectionPending[i] )",
         "bot reconciler counts pending async-client slots",
+    )
+    sync_run_at = game_local.index("void idGameLocal::SyncServerRunId")
+    sync_run = braced_body(game_local, sync_run_at, "idGameLocal::SyncServerRunId")
+    require(sync_run, '"net_serverRunId"', "pending-slot reset reads net_serverRunId")
+    require(
+        sync_run,
+        "memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) )",
+        "pending-slot reset clears clientConnectionPending on new server",
+    )
+    addr_at = game_local.index("static bool IsRemoteHumanClientAddress")
+    addr_helper = braced_body(game_local, addr_at, "IsRemoteHumanClientAddress")
+    for needle in ('networkSystem->GetClientAddress(', '"bot"', '"bad"'):
+        require(addr_helper, needle, "live remote human client address check")
+    network_header = strip_comments(read(ROOT / "src" / "framework" / "async" / "NetworkSystem.h"))
+    require_regex(
+        network_header,
+        r"\bvirtual\s+const\s+char\s*\*\s*GetClientAddress\s*\(\s*int\s+clientNum\s*\)",
+        "virtual GetClientAddress exposed across game boundary",
+    )
+    require_order(
+        network_header,
+        "ServerSendVoice(",
+        "GetClientAddress(",
+        "GetClientAddress appended after v7 prefix and voice virtuals",
+    )
+    require_order(
+        connect,
+        "SyncServerRunId()",
+        "clientConnectionPending[ clientNum ] = true",
+        "ServerClientConnect syncs net_serverRunId before marking a slot pending",
+    )
+    reconcile_at = game_local.index("void idGameLocal::ReconcileArtificialPlayers")
+    reconcile = braced_body(
+        game_local, reconcile_at, "idGameLocal::ReconcileArtificialPlayers"
+    )
+    for needle in (
+        "SyncServerRunId()",
+        "IsRemoteHumanClientAddress(",
+        "IsBotAutoFilled()",
+        "BOT_REMOVE_PREFER_AUTOFILL",
+        "bot_withHumans.GetBool()",
+        "numPeople > 0",
+        "bot_minPlayers.GetInteger()",
+        "g_artificialPlayerCount.GetInteger()",
+    ):
+        require(reconcile, needle, "Minimum Players fill gated by bot_withHumans")
+    require_order(
+        reconcile,
+        "bot_withHumans.GetBool()",
+        "fillBots = minPlayers - numPeople",
+        "bot_withHumans must decide whether Minimum Players requests bots",
+    )
+    require_order(
+        reconcile,
+        "numPeople > 0",
+        "fillBots = minPlayers - numPeople",
+        "pending or live humans must keep Minimum Players fill active",
     )
     pending_slot = game_local.index("if ( clientConnectionPending[i] )")
     pending_body = braced_body(

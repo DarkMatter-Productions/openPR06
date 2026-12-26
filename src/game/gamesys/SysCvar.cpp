@@ -208,6 +208,9 @@ idCVar g_artificialPlayerCount(		"g_artificialPlayerCount",	"0",			CVAR_GAME | C
 // (idGameLocal::ReconcileArtificialPlayers); g_artificialPlayerCount's fixed
 // bots count toward it.
 idCVar bot_minPlayers(					"bot_minPlayers",			"0",			CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "bots fill the server until it holds this many players, leaving as people join", 0, MAX_CLIENTS );
+// openPR06: when set, bot_minPlayers only fills while a person is in or still
+// connecting, so an empty dedicated server can drop its bots and idle-pause.
+idCVar bot_withHumans(					"bot_withHumans",			"0",			CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE, "only fill bot_minPlayers while a human player or pending human connection is present" );
 
 // A named character layers its play style and voice over the baseline skill
 // curve, so bots at the same difficulty can still feel distinct.

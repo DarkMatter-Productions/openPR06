@@ -4230,6 +4230,12 @@ bool idAsyncServer::ShouldPauseEmptyDedicated( void ) const {
 	if ( idAsyncNetwork::serverDedicated.GetInteger() == 0 ) {
 		return false;
 	}
+	if ( gameFrame == 0 ) {
+		// Run at least one post-map-load game frame before pausing an empty
+		// dedicated server so idMultiplayerGame::Run() can leave INACTIVE and
+		// set pureReady after ExecuteMapChange() has locked pure checksums.
+		return false;
+	}
 	for ( int i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		if ( clients[ i ].clientState >= SCS_PUREWAIT ) {
 			return false;
@@ -4242,9 +4248,16 @@ bool idAsyncServer::ShouldPauseEmptyDedicated( void ) const {
 		// Prey's hhArtificialPlayer bots are game-side entities that do not
 		// claim idAsyncServer::clients slots, so keep ticking whenever automatic
 		// bot filling, fixed artificial player counts, or live bots are active.
-		if ( cvarSystem->GetCVarInteger( "bot_minPlayers" ) > 0 ||
-			 cvarSystem->GetCVarInteger( "g_artificialPlayerCount" ) > 0 ||
+		// bot_withHumans leaves Minimum Players idle on an empty server: once
+		// the last person is gone the fill target is zero, remaining bots keep
+		// the server ticking through g_artificialPlayersActive, and the pause
+		// starts after they are reconciled out.
+		if ( cvarSystem->GetCVarInteger( "g_artificialPlayerCount" ) > 0 ||
 			 cvarSystem->GetCVarInteger( "g_artificialPlayersActive" ) > 0 ) {
+			return false;
+		}
+		if ( cvarSystem->GetCVarInteger( "bot_minPlayers" ) > 0 &&
+			 cvarSystem->GetCVarInteger( "bot_withHumans" ) == 0 ) {
 			return false;
 		}
 	}
@@ -4438,6 +4451,11 @@ void idAsyncServer::RunFrame( bool allowBlocking ) {
 		// (nextGameFrameMsec below); only the label the game sees changes.
 		gameTime = gameFrame * common->GetUserCmdMSec();
 		gameTimeResidual -= nextGameFrameMsec;
+
+		if ( ShouldPauseEmptyDedicated() ) {
+			gameTimeResidual = 0;
+			break;
+		}
 	}
 
 	// duplicate usercmds so there is always at least one available to send with snapshots

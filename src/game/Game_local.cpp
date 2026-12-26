@@ -199,6 +199,7 @@ void idGameLocal::Clear( void ) {
 		persistentPlayerInfo[i].Clear();
 	}
 	memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+	lastServerRunId = -1;
 	memset( usercmds, 0, sizeof( usercmds ) );
 	memset( entities, 0, sizeof( entities ) );
 	memset( spawnIds, -1, sizeof( spawnIds ) );
@@ -1586,6 +1587,12 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	this->isServer = isServer;
 	this->isClient = isClient;
 	this->isMultiplayer = nextMultiplayer;
+	if ( isServer ) {
+		SyncServerRunId();
+	} else {
+		memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+		lastServerRunId = -1;
+	}
 
 	Printf( "----------- Game Map Init ------------\n" );
 
@@ -1676,6 +1683,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	isMultiplayer = false;
 	isCoop = false;
 	gameType = GAME_SP;
+	memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+	lastServerRunId = -1;
 
 	Printf( "------- Game Map Init SaveGame -------\n" );
 
@@ -3495,7 +3504,7 @@ void idGameLocal::GetAPUserInfo( idDict &dict, int clientNum,
 	dict.SetInt( "ui_modelNum", idMath::ClampInt( 0, 18, modelNum ) );
 }
 
-bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLevel ) {
+bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLevel, bool autoFilled ) {
 	idEntity	*ent;
 	idDict		dict;
 	idDict		apUI;
@@ -3532,6 +3541,7 @@ bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLev
 		}
 	}
 
+	SyncServerRunId();
 	for (clientNum = 0; clientNum < maxClients; clientNum++) {
 		if (!entities[clientNum] && !clientConnectionPending[clientNum]) {
 			break;
@@ -3560,6 +3570,7 @@ bool idGameLocal::SpawnArtificialPlayer( const char *characterName, int skillLev
 	}
 
 	hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( ent );
+	bot->SetBotAutoFilled( autoFilled );
 	const idDict *spawnedUI = GetUserInfo( clientNum );
 	if ( spawnedUI ) {
 		apUI.Copy( *spawnedUI );
@@ -3601,8 +3612,10 @@ void idGameLocal::SyncActiveArtificialPlayers( void ) const {
 	g_artificialPlayersActive.SetInteger( count );
 }
 
-bool idGameLocal::RemoveArtificialPlayer( const char *name ) {
+bool idGameLocal::RemoveArtificialPlayer( const char *name, botRemovePreference_t preference, bool *removedAutoFilled ) {
 	const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
+	int targetSlot = -1;
+	int fallbackSlot = -1;
 	for ( int i = maxClients - 1; i >= 0; --i ) {
 		if ( !entities[i] || !entities[i]->IsType( hhArtificialPlayer::Type ) ) {
 			continue;
@@ -3614,9 +3627,31 @@ bool idGameLocal::RemoveArtificialPlayer( const char *name ) {
 			idStr::Icmp( name, bot->GetBotCharacterName() ) ) {
 			continue;
 		}
+		if ( fallbackSlot < 0 ) {
+			fallbackSlot = i;
+		}
+		const bool matchesPreference =
+			preference == BOT_REMOVE_ANY ||
+			( preference == BOT_REMOVE_PREFER_AUTOFILL && bot->IsBotAutoFilled() ) ||
+			( preference == BOT_REMOVE_PREFER_MANUAL && !bot->IsBotAutoFilled() );
+		if ( matchesPreference ) {
+			targetSlot = i;
+			break;
+		}
+	}
+	if ( targetSlot < 0 ) {
+		targetSlot = fallbackSlot;
+	}
+	if ( targetSlot >= 0 ) {
+		hhArtificialPlayer *bot = static_cast<hhArtificialPlayer *>( entities[targetSlot] );
+		const idDict *info = GetUserInfo( targetSlot );
+		const char *displayName = info ? info->GetString( "ui_name" ) : bot->GetBotCharacterName();
+		if ( removedAutoFilled != NULL ) {
+			*removedAutoFilled = bot->IsBotAutoFilled();
+		}
 		idStr removedName = displayName;
 		bot->SayBotFarewell();
-		ServerClientDisconnect( i );
+		ServerClientDisconnect( targetSlot );
 		while ( numClients > 0 && !entities[numClients - 1] ) {
 			--numClients;
 		}
@@ -3674,6 +3709,37 @@ void idGameLocal::RebindArtificialPlayers( void ) {
 }
 //HUMANHEAD END
 
+static bool IsRemoteHumanClientAddress( int clientNum ) {
+	if ( networkSystem == NULL ) {
+		return false;
+	}
+	const char *addr = networkSystem->GetClientAddress( clientNum );
+	return addr != NULL && addr[0] != '\0' &&
+		idStr::Icmp( addr, "bot" ) != 0 &&
+		idStr::Icmp( addr, "bad" ) != 0;
+}
+
+/*
+================
+idGameLocal::SyncServerRunId
+
+openPR06: idAsyncServer::Kill() skips ServerClientDisconnect on a shut-down
+map and does not unload the game module. Clear pending client reservations
+whenever net_serverRunId advances for a new server, while preserving them
+across map changes within the same server run.
+================
+*/
+void idGameLocal::SyncServerRunId( void ) {
+	if ( cvarSystem == NULL ) {
+		return;
+	}
+	const int currentRunId = cvarSystem->GetCVarInteger( "net_serverRunId" );
+	if ( currentRunId != lastServerRunId ) {
+		memset( clientConnectionPending, 0, sizeof( clientConnectionPending ) );
+		lastServerRunId = currentRunId;
+	}
+}
+
 /*
 ================
 idGameLocal::ReconcileArtificialPlayers
@@ -3681,7 +3747,9 @@ idGameLocal::ReconcileArtificialPlayers
 openPR06: a multiplayer server's artificial players, one added or removed
 each frame until they number g_artificialPlayerCount, or more where
 bot_minPlayers asks for more players than people are in (at most the free
-player slots), once a listen server's own player is in. It ran inside
+player slots), once a listen server's own player is in. bot_withHumans
+holds that Minimum Players fill until a person is in or still connecting,
+so an empty dedicated server can drop its bots and idle-pause. It ran inside
 RunDebugInfo, which a GOLD build leaves at once without developer 1, so the
 count (Create Server's Bots) did nothing in ordinary play; it runs every
 frame now.
@@ -3690,6 +3758,7 @@ frame now.
 void idGameLocal::ReconcileArtificialPlayers( void ) {
 	//HUMANHEAD rww
 	if (isMultiplayer && isServer) {
+		SyncServerRunId();
 		// openPR06: a listen server's own player begins after the map change's
 		// settling frames, in the first free slot. A bot reconciled in before it
 		// took that slot, and the host's arrival then removed the bot and
@@ -3703,18 +3772,26 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 			}
 		}
 		int numExistingAP = 0;
+		int numFixedAP = 0;
 		int numPlayerSlots = 0;
 		const int maxClients = serverInfo.GetInt( "si_maxPlayers" );
 
 		for (int i = 0; i < maxClients; i++) {
 			if ( clientConnectionPending[i] ) {
-				++numPlayerSlots;
-				continue;
+				const bool hasBotEntity = entities[i] != NULL && entities[i]->IsType( hhArtificialPlayer::Type );
+				if ( !hasBotEntity && IsRemoteHumanClientAddress( i ) ) {
+					++numPlayerSlots;
+					continue;
+				}
+				clientConnectionPending[i] = false;
 			}
 			if (entities[i]) {
 				if (entities[i]->IsType(hhPlayer::Type)) {
 					if (entities[i]->IsType(hhArtificialPlayer::Type)) {
 						numExistingAP++;
+						if ( !static_cast<const hhArtificialPlayer *>( entities[i] )->IsBotAutoFilled() ) {
+							numFixedAP++;
+						}
 					}
 					numPlayerSlots++;
 				}
@@ -3723,17 +3800,27 @@ void idGameLocal::ReconcileArtificialPlayers( void ) {
 
 		// Minimum Players counts people, a connection still being made among
 		// them, so a bot leaves as a person arrives and returns once they go.
+		// bot_withHumans keeps that fill off an empty server: with nobody in
+		// and nobody connecting, the Minimum Players target is zero so the
+		// bots leave and a dedicated server can idle-pause. A fixed
+		// g_artificialPlayerCount (addbot) still stands on its own.
 		const int numPeople = numPlayerSlots - numExistingAP;
-		const int fillBots = idMath::ClampInt( 0, maxClients, bot_minPlayers.GetInteger() ) - numPeople;
+		int fillBots = 0;
+		const int minPlayers = idMath::ClampInt( 0, maxClients, bot_minPlayers.GetInteger() );
+		if ( minPlayers > 0 && ( !bot_withHumans.GetBool() || numPeople > 0 ) ) {
+			fillBots = minPlayers - numPeople;
+		}
+		const int fixedBots = Max( 0, g_artificialPlayerCount.GetInteger() );
 		const int desiredBots = idMath::ClampInt( 0, maxClients,
-			Max( g_artificialPlayerCount.GetInteger(), fillBots ) );
+			Max( fixedBots, fillBots ) );
 
 		// Reconcile one slot per frame so joins, leaves and cvar edits cannot cause
 		// a burst of entity/snapshot churn in one server tick.
 		if ( numExistingAP < desiredBots && numPlayerSlots < maxClients ) {
-			SpawnArtificialPlayer();
+			const bool spawnAsAutoFill = numFixedAP >= fixedBots;
+			SpawnArtificialPlayer( NULL, -1, spawnAsAutoFill );
 		} else if ( numExistingAP > desiredBots ) {
-			RemoveArtificialPlayer();
+			RemoveArtificialPlayer( NULL, BOT_REMOVE_PREFER_AUTOFILL );
 		}
 		SyncActiveArtificialPlayers();
 	}

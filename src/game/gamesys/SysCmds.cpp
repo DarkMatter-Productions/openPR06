@@ -1007,7 +1007,9 @@ void Cmd_SpawnArtificialPlayer_f(const idCmdArgs &args) {
 	}
 
 	if ( gameLocal.SpawnArtificialPlayer() ) {
-		g_artificialPlayerCount.SetInteger( gameLocal.NumArtificialPlayers() );
+		const int maxClients = Max( 0, gameLocal.serverInfo.GetInt( "si_maxPlayers" ) );
+		g_artificialPlayerCount.SetInteger(
+			idMath::ClampInt( 0, maxClients, Max( 0, g_artificialPlayerCount.GetInteger() ) + 1 ) );
 	}
 }
 
@@ -1040,7 +1042,9 @@ static void Cmd_AddBot_f( const idCmdArgs &args ) {
 		}
 	}
 	if ( gameLocal.SpawnArtificialPlayer( character, skill ) ) {
-		g_artificialPlayerCount.SetInteger( gameLocal.NumArtificialPlayers() );
+		const int maxClients = Max( 0, gameLocal.serverInfo.GetInt( "si_maxPlayers" ) );
+		g_artificialPlayerCount.SetInteger(
+			idMath::ClampInt( 0, maxClients, Max( 0, g_artificialPlayerCount.GetInteger() ) + 1 ) );
 	}
 }
 
@@ -1050,8 +1054,17 @@ static void Cmd_RemoveBot_f( const idCmdArgs &args ) {
 		return;
 	}
 	const char *name = args.Argc() > 1 ? args.Argv( 1 ) : NULL;
-	if ( gameLocal.RemoveArtificialPlayer( name ) ) {
-		g_artificialPlayerCount.SetInteger( gameLocal.NumArtificialPlayers() );
+	const botRemovePreference_t preference = ( name == NULL && g_artificialPlayerCount.GetInteger() > 0 )
+		? BOT_REMOVE_PREFER_MANUAL
+		: BOT_REMOVE_ANY;
+	bool removedAutoFilled = false;
+	if ( gameLocal.RemoveArtificialPlayer( name, preference, &removedAutoFilled ) ) {
+		const int oldCount = Max( 0, g_artificialPlayerCount.GetInteger() );
+		const int remainingBots = gameLocal.NumArtificialPlayers();
+		const int nextCount = removedAutoFilled
+			? Min( oldCount, remainingBots )
+			: Min( Max( 0, oldCount - 1 ), remainingBots );
+		g_artificialPlayerCount.SetInteger( nextCount );
 	}
 }
 

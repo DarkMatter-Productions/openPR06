@@ -426,12 +426,19 @@ ID_INLINE int idEntityPtr<type>::GetEntityNum( void ) const {
 
 //============================================================================
 
+enum botRemovePreference_t {
+	BOT_REMOVE_ANY = 0,
+	BOT_REMOVE_PREFER_AUTOFILL,
+	BOT_REMOVE_PREFER_MANUAL
+};
+
 class idGameLocal : public idGame {
 public:
 	idDict					serverInfo;				// all the tunable parameters, like numclients, etc
 	int						numClients;				// pulled from serverInfo and verified
 	idDict					userInfo[MAX_CLIENTS];	// client specific settings
 	bool					clientConnectionPending[MAX_CLIENTS]; // async slot reserved between connect and begin
+	int						lastServerRunId;		// net_serverRunId last synced against clientConnectionPending
 	usercmd_t				usercmds[MAX_CLIENTS];	// client input commands
 	idDict					persistentPlayerInfo[MAX_CLIENTS];
 	//HUMANHEAD rww - introducing client entities.
@@ -763,8 +770,10 @@ public:
 	void					GetAPUserInfo( idDict &dict, int clientNum,
 							const rvBotCharacter *character = NULL, int skillLevel = -1 );
 	bool					SpawnArtificialPlayer( const char *characterName = NULL,
-							int skillLevel = -1 );
-	bool					RemoveArtificialPlayer( const char *name = NULL );
+							int skillLevel = -1, bool autoFilled = false );
+	bool					RemoveArtificialPlayer( const char *name = NULL,
+							botRemovePreference_t preference = BOT_REMOVE_ANY,
+							bool *removedAutoFilled = NULL );
 	int					RemoveArtificialPlayers( void );
 	int					NumArtificialPlayers( void ) const;
 	void					SyncActiveArtificialPlayers( void ) const;
@@ -881,6 +890,7 @@ protected:	// HUMANHEAD
 	void					RegisterLocationsWithSoundWorld();
 	//HUMANHEAD END
 	void					ShowTargets( void );
+	void					SyncServerRunId( void );			// openPR06
 	void					ReconcileArtificialPlayers( void );	// openPR06
 	void					RunDebugInfo( void );
 

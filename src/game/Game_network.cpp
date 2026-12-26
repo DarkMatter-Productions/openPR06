@@ -275,6 +275,8 @@ idGameLocal::ServerClientConnect
 ================
 */
 void idGameLocal::ServerClientConnect( int clientNum ) {
+	SyncServerRunId();
+
 	// The async layer has claimed this slot, but its player entity is not born
 	// until ServerClientBegin.  Keep game-side bot spawning out of that gap.
 	clientConnectionPending[ clientNum ] = true;
@@ -285,9 +287,13 @@ void idGameLocal::ServerClientConnect( int clientNum ) {
 			// A real connection is claiming a synthetic client's slot.  Lower the
 			// desired count before deletion so the per-frame reconciler cannot put
 			// a bot straight back into this SCS_CONNECTED handshake slot.
+			const hhArtificialPlayer *displacedBot = static_cast<const hhArtificialPlayer *>( entities[ clientNum ] );
 			const int remainingBots = Max( 0, NumArtificialPlayers() - 1 );
-			g_artificialPlayerCount.SetInteger(
-				Min( Max( 0, g_artificialPlayerCount.GetInteger() ), remainingBots ) );
+			const int currentCount = Max( 0, g_artificialPlayerCount.GetInteger() );
+			const int nextCount = displacedBot->IsBotAutoFilled()
+				? Min( currentCount, remainingBots )
+				: Min( Max( 0, currentCount - 1 ), remainingBots );
+			g_artificialPlayerCount.SetInteger( nextCount );
 
 			// Client-slot entities do not emit the normal idEntity destructor delete.
 			// Retire the old AP explicitly so existing clients discard its concrete

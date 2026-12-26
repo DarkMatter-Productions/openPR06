@@ -595,7 +595,7 @@ static void Net_CaptureServerReloadCVars( bool preservePure ) {
 	static const char *const extraHostCVars[] = {
 		"si_map", "si_gameType", "si_hordeWaves", "si_hordeStartWave",
 		"si_hordeDifficulty", "si_hordeLives", "si_hordeAwakening",
-		"bot_minPlayers", "bot_skill", "g_matchProfile", "g_mapDatabase",
+		"bot_minPlayers", "bot_withHumans", "bot_skill", "g_matchProfile", "g_mapDatabase",
 		"g_mapRotation", "g_mapCycleFile", "g_mapUsePlayerBounds", "g_mapPick",
 		"g_gameReviewPause", "g_mapQueue", "g_mapCycle", "g_allowVoting", "g_votePercent",
 		"g_voteLimit", "g_spectatorChat", "g_casterAccess", "g_hitFeedback",
